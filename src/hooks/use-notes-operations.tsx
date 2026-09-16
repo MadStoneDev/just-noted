@@ -720,6 +720,18 @@ export function useNotesOperations(
           setSaveError(noteId, false);
         } else {
           setSaveError(noteId, true);
+          // A soft failure ({success:false}) is still a failed write — queue it
+          // for retry so the edit survives, instead of relying only on the
+          // in-editor retry (which is lost if the user navigates away).
+          enqueue({
+            type: "update",
+            noteId,
+            source: targetNote.source,
+            userId,
+            content,
+            goal,
+            goalType,
+          });
         }
 
         return result;

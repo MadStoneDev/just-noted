@@ -25,6 +25,7 @@ interface Props {
   distractionFreeMode?: boolean;
   className?: string;
   isCollapsed?: boolean;
+  readOnly?: boolean;
   [key: string]: any;
 }
 
@@ -77,6 +78,7 @@ export default function LazyTextBlock({
   distractionFreeMode = false,
   className = "",
   isCollapsed = false,
+  readOnly = false,
 }: Props) {
   const [localValue, setLocalValue] = useState(value);
   const [localFormat, setLocalFormat] = useState<ContentFormat>(contentFormat);
@@ -86,6 +88,11 @@ export default function LazyTextBlock({
   const lastExternalValueRef = useRef(value);
   const isInternalChangeRef = useRef(false);
   const onChangeRef = useRef(onChange);
+  const readOnlyRef = useRef(readOnly);
+
+  useEffect(() => {
+    readOnlyRef.current = readOnly;
+  }, [readOnly]);
 
   const isEditing = useNotesStore((state) =>
     noteId ? state.isEditing.has(noteId) : false,
@@ -102,6 +109,7 @@ export default function LazyTextBlock({
   }, [isCollapsed, hasBeenExpanded]);
 
   const handleChange = useCallback((newContent: string) => {
+    if (readOnlyRef.current) return;
     isInternalChangeRef.current = true;
 
     setLocalValue(newContent);
@@ -159,6 +167,7 @@ export default function LazyTextBlock({
           contentFormat={localFormat}
           onChange={handleChange}
           placeholder={placeholder}
+          readOnly={readOnly}
         />
       </Suspense>
     </div>
