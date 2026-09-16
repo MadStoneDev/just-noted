@@ -480,24 +480,27 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
         onClick={() => setSidebarOpen(false)}
       />
 
-      {/* Sidebar — single element, animates between 48px (rail) and 248px (expanded) on desktop */}
+      {/* Sidebar — 308px expanded (redesign); collapses to 0 (the rail persists) */}
       <aside
         ref={sidebarRef}
-        className="fixed md:relative top-0 left-0 h-full z-50 md:z-auto bg-[var(--color-bg-secondary)] border-r border-[var(--color-border-secondary)] transition-all duration-[var(--duration-slow)] overflow-hidden"
+        className="fixed md:relative top-0 left-0 h-full z-50 md:z-auto bg-[var(--color-panel)] border-r border-[var(--color-hairline)] transition-all duration-[var(--duration-slow)] overflow-hidden"
         style={{
           transitionTimingFunction: "var(--ease-spring)",
           flexShrink: 0,
-          width: sidebarOpen ? 248 : 0,
+          width: sidebarOpen ? 308 : 0,
         }}
       >
         {/* Mobile: slide off-screen when closed. Desktop: handled by width. */}
         <div
           className="flex flex-col h-full"
-          style={{ width: 248, minWidth: 248 }}
+          style={{ width: 308, minWidth: 308 }}
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-3 py-3 border-b border-[var(--color-border-secondary)]">
-            <h2 className="text-sm font-semibold text-[var(--color-text-primary)] tracking-tight">Notes</h2>
+          <div className="flex items-center justify-between px-3 py-3 border-b border-[var(--color-hairline-soft)]">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-[17px] font-semibold text-[var(--color-ink)] tracking-tight">All notes</h2>
+              <span className="text-[12px] font-[family-name:var(--font-meta)] text-[var(--color-ink-5)]">{notes.length}</span>
+            </div>
             <div className="flex items-center gap-0.5">
               <button
                 onClick={onNewNote}
@@ -521,7 +524,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
 
           {/* Notebook Switcher (authenticated users only) */}
           {isAuthenticated && (
-            <div className="px-3 py-3 border-b border-[var(--color-border-secondary)]">
+            <div className="px-3 py-3 border-b border-[var(--color-hairline-soft)]">
               <NotebookSwitcher
                 onNewNotebook={handleNewNotebook}
                 onEditNotebook={handleEditNotebook}
@@ -534,11 +537,11 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
           {isAuthenticated && activeNotebookId && <NotebookCoverHeader />}
 
           {/* Search */}
-          <div className="px-3 py-3 border-b border-[var(--color-border-secondary)]">
+          <div className="px-3 py-3 border-b border-[var(--color-hairline-soft)]">
             <div className="relative">
               <IconSearch
-                size={15}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-tertiary)]"
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-ink-5)]"
               />
               <input
                 ref={searchInputRef}
@@ -546,7 +549,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                 placeholder="Search notes..."
                 value={localSearchQuery}
                 onChange={handleSearchChange}
-                className="w-full pl-9 pr-9 py-2 text-sm bg-[var(--color-bg-tertiary)] rounded-[var(--radius-md)] border border-transparent focus:border-[var(--color-border-focus)] focus:bg-[var(--color-bg-primary)] focus:outline-none transition-all duration-[var(--duration-fast)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)]"
+                className="w-full pl-9 pr-9 py-2 text-[13px] bg-[var(--color-raised)] rounded-[var(--radius-8)] border border-[var(--color-border-control)] focus:border-[var(--color-accent-tint-border)] focus:outline-none transition-all duration-[var(--duration-fast)] text-[var(--color-ink)] placeholder:text-[var(--color-ink-5)]"
               />
               {localSearchQuery && (
                 <button
@@ -560,7 +563,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
           </div>
 
           {/* Filters */}
-          <div className="px-3 py-3 border-b border-[var(--color-border-secondary)] space-y-2.5">
+          <div className="px-3 py-3 border-b border-[var(--color-hairline-soft)] space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-[var(--color-text-tertiary)] uppercase tracking-wider">Filters</span>
               <div className="flex items-center gap-2">
@@ -652,7 +655,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
 
             {/* Select mode toggle */}
             {isAuthenticated && (
-              <div className="pt-2 border-t border-[var(--color-border-secondary)]">
+              <div className="pt-2 border-t border-[var(--color-hairline-soft)]">
                 <button
                   onClick={handleToggleSelectMode}
                   className={`flex items-center gap-2 px-3 py-2 text-xs rounded-[var(--radius-md)] transition-colors duration-[var(--duration-fast)] ${
@@ -727,19 +730,14 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                     className={dragOverNoteId === note.id ? "border-t border-[var(--color-accent)]" : ""}
                   >
                     <div
-                      className={`group/note relative w-full px-1 py-2.5 text-left transition-colors duration-[var(--duration-fast)] rounded-[var(--radius-md)] ${
+                      className={`group/note relative w-full px-3 py-2.5 text-left transition-colors duration-[var(--duration-fast)] rounded-[var(--radius-10)] border ${
                         draggedNoteId === note.id ? "opacity-40" : ""
                       } ${
-                        isSelected
-                          ? "bg-[var(--color-selected)]"
-                          : isActive
-                            ? "bg-[var(--color-selected)]"
-                            : "hover:bg-[var(--color-hover)]"
+                        isSelected || isActive
+                          ? "bg-[var(--color-accent-tint)] border-[var(--color-accent-tint-border)]"
+                          : "border-transparent hover:bg-[var(--color-raised-soft)]"
                       }`}
                     >
-                      {isActive && !selectMode && (
-                        <div className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-[var(--color-accent)]" />
-                      )}
                       {shortcutKey !== null && !selectMode && (
                         <span className="absolute top-1 right-1 text-[8px] font-mono text-[var(--color-text-tertiary)] opacity-0 group-hover/note:opacity-50 transition-opacity" title={`Ctrl+Alt+${shortcutKey}`}>
                           {shortcutKey}
@@ -777,9 +775,9 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                         >
                           <div className="flex items-center gap-1.5">
                             {note.isPinned && (
-                              <IconPinFilled size={10} className="text-[var(--color-accent)] flex-shrink-0" />
+                              <IconPinFilled size={10} className="text-[var(--color-accent-text)] flex-shrink-0" />
                             )}
-                            <h3 className="text-[13px] font-medium text-[var(--color-text-primary)] truncate">
+                            <h3 className="text-[14px] font-semibold text-[var(--color-ink-1)] truncate">
                               {note.title}
                             </h3>
                           </div>
@@ -787,7 +785,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                             const notebook = notebooks.find((nb) => nb.id === note.notebookId);
                             if (notebook) {
                               return (
-                                <span className="inline-flex items-center gap-0.5 mt-0.5 px-1.5 py-px text-[9px] font-medium rounded-[var(--radius-sm)] bg-[var(--color-accent-subtle)] text-[var(--color-accent)] truncate max-w-[130px]">
+                                <span className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-px text-[11px] rounded-[var(--radius-5)] bg-[var(--color-raised-soft)] text-[var(--color-ink-3)] truncate max-w-[130px]">
                                   <IconNotebook size={8} className="shrink-0" />
                                   {notebook.name}
                                 </span>
@@ -795,16 +793,16 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                             }
                             return null;
                           })()}
-                          <p className="text-[11px] text-[var(--color-text-tertiary)] truncate mt-0.5 leading-relaxed">
+                          <p className="text-[12.5px] text-[var(--color-ink-4)] truncate mt-0.5 leading-relaxed">
                             {getPreview(note.content) || "Empty note"}
                           </p>
-                          <div className="flex items-center gap-1 mt-0.5">
+                          <div className="flex items-center gap-1 mt-1">
                             {note.source === "supabase" ? (
-                              <IconCloud size={9} className="text-[var(--color-info)] flex-shrink-0" />
+                              <IconCloud size={10} className="text-[var(--color-ink-5)] flex-shrink-0" />
                             ) : (
-                              <IconDeviceDesktop size={9} className="text-[var(--color-warning)] flex-shrink-0" />
+                              <IconDeviceDesktop size={10} className="text-[var(--color-ink-5)] flex-shrink-0" />
                             )}
-                            <p className="text-[9px] text-[var(--color-text-tertiary)] opacity-50">
+                            <p className="text-[11px] font-[family-name:var(--font-meta)] text-[var(--color-ink-5)]">
                               {relativeTime(note.updatedAt)}
                             </p>
                           </div>
@@ -887,25 +885,25 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
 
           {/* Writing session indicator */}
           {isAuthenticated && !selectMode && (
-            <div className="px-3 py-1.5 border-t border-[var(--color-border-secondary)]">
+            <div className="px-3 py-1.5 border-t border-[var(--color-hairline-soft)]">
               <WritingSessionIndicator />
             </div>
           )}
 
           {/* Footer */}
           {!selectMode && (
-            <div className="px-3 py-2.5 border-t border-[var(--color-border-secondary)] flex items-center justify-between text-[10px] text-[var(--color-text-tertiary)]">
+            <div className="px-3 py-2.5 border-t border-[var(--color-hairline-soft)] flex items-center justify-between text-[11px] font-[family-name:var(--font-meta)] text-[var(--color-ink-5)]">
               <span>
                 {notes.length} note{notes.length !== 1 ? "s" : ""}
                 {hasActiveFilters && ` · ${filteredNotes.length} shown`}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 text-[var(--color-ink-3)]">
                 <button
                   onClick={() => onOpenTrash?.()}
-                  className="hover:text-[var(--color-text-secondary)] transition-colors flex items-center gap-0.5"
+                  className="hover:text-[var(--color-ink-1)] transition-colors flex items-center gap-0.5"
                   title="Trash"
                 >
-                  <IconTrash size={10} />
+                  <IconTrash size={12} />
                   Trash
                 </button>
                 <span>·</span>
@@ -915,7 +913,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                       exportAsMarkdownZip(notes);
                     });
                   }}
-                  className="hover:text-[var(--color-text-secondary)] transition-colors"
+                  className="hover:text-[var(--color-ink-1)] transition-colors"
                   title="Export all notes"
                 >
                   Export
