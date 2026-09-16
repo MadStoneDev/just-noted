@@ -5,6 +5,7 @@ import React, { useState, useCallback, useMemo, useEffect } from "react";
 import Sidebar from "@/components/sidebar";
 import ActiveNoteEditor from "@/components/active-note-editor";
 import GlobalHeader from "@/components/global-header";
+import Rail from "@/components/shell/rail";
 import SearchModal from "@/components/search-modal";
 import TrashView from "@/components/trash-view";
 import DistractionFreeNoteBlock from "@/components/distraction-free-note-block";
@@ -20,11 +21,9 @@ import {
   IconArrowsMinimize,
   IconViewportNarrow,
   IconViewportWide,
-  IconLayoutSidebarLeftCollapse,
-  IconSearch,
-  IconPlus,
 } from "@tabler/icons-react";
 
+import { useRouter } from "next/navigation";
 import { CombinedNote } from "@/types/combined-notes";
 import { NotesErrorBoundary } from "@/components/error-boundary";
 import { useNotesSync } from "@/hooks/use-notes-sync";
@@ -34,6 +33,7 @@ import { useNotesStore } from "@/stores/notes-store";
 import { SkipLinks } from "@/hooks/use-accessibility";
 
 export default function NoteWrapper() {
+  const router = useRouter();
   const {
     userId,
     isAuthenticated,
@@ -202,41 +202,17 @@ export default function NoteWrapper() {
 
       {/* Two-panel layout: rail + sidebar + editor */}
       <div className="flex mt-14 h-[calc(100dvh-56px)]">
-        {/* Collapsed rail — visible on desktop when sidebar is closed */}
-        <div
-          className={`hidden md:flex flex-col items-center py-3 gap-1.5 bg-[var(--color-bg-secondary)] border-r border-[var(--color-border-secondary)] flex-shrink-0 transition-all duration-[var(--duration-slow)] ${
-            sidebarOpen ? "w-0 opacity-0 border-r-0 overflow-hidden pointer-events-none" : "w-12 opacity-100"
-          }`}
-          style={{ transitionTimingFunction: "var(--ease-spring)" }}
-        >
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="p-2 rounded-[var(--radius-md)] hover:bg-[var(--color-hover)] transition-colors duration-[var(--duration-fast)] text-[var(--color-text-tertiary)]"
-            aria-label="Expand sidebar (Ctrl+\)"
-            title="Expand sidebar (Ctrl+\)"
-          >
-            <IconLayoutSidebarLeftCollapse size={16} className="rotate-180" />
-          </button>
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="p-2 rounded-[var(--radius-md)] hover:bg-[var(--color-hover)] transition-colors duration-[var(--duration-fast)] text-[var(--color-text-tertiary)]"
-            aria-label="Search notes"
-            title="Search"
-          >
-            <IconSearch size={16} />
-          </button>
-          <button
-            onClick={() => {
-              setSidebarOpen(true);
-              notesOperations.addNote();
-            }}
-            className="p-2 rounded-[var(--radius-md)] hover:bg-[var(--color-hover)] transition-colors duration-[var(--duration-fast)] text-[var(--color-text-tertiary)]"
-            aria-label="New note (Ctrl+J)"
-            title="New note (Ctrl+J)"
-          >
-            <IconPlus size={16} />
-          </button>
-        </div>
+        {/* Permanent navigation rail — owns primary navigation (redesign) */}
+        <Rail
+          active="notes"
+          onNotes={() => setSidebarOpen(true)}
+          onNotebooks={() => setSidebarOpen(true)}
+          onShared={() => router.push("/profile")}
+          onSearch={() => setShowSearch(true)}
+          onSettings={() => router.push("/profile")}
+          onHelp={() => router.push("/the-how")}
+          onNewNote={() => notesOperations.addNote()}
+        />
 
         {/* Sidebar */}
         <Sidebar
