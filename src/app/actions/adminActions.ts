@@ -89,3 +89,87 @@ export async function declineSuggestion(id: string): Promise<{ success: boolean 
     .eq("id", id);
   return { success: !error };
 }
+
+// ---------------------------------------------------------------------------
+// Roadmap items CRUD (manage the board directly — add/edit/restatus/reorder).
+// ---------------------------------------------------------------------------
+
+export const ROADMAP_STATUSES = [
+  "under_review",
+  "planned",
+  "in_progress",
+  "shipped",
+  "declined",
+] as const;
+export type RoadmapStatusValue = (typeof ROADMAP_STATUSES)[number];
+
+export interface AdminRoadmapItem {
+  id: string;
+  title: string;
+  body: string;
+  status: string;
+  source: string;
+  is_public: boolean;
+  vote_count: number;
+  sort_order: number;
+}
+
+export async function getAllRoadmapItems(): Promise<AdminRoadmapItem[]> {
+  await assertAdmin();
+  const svc = createServiceRoleClient();
+  const { data } = await svc
+    .from("roadmap_items")
+    .select("id, title, body, status, source, is_public, vote_count, sort_order")
+    .order("sort_order", { ascending: true })
+    .order("created_at", { ascending: false });
+  return (data ?? []) as AdminRoadmapItem[];
+}
+
+export interface RoadmapItemInput {
+  title: string;
+  body?: string;
+  status?: RoadmapStatusValue;
+  is_public?: boolean;
+  sort_order?: number;
+}
+
+export async function createRoadmapItem(
+  fields: RoadmapItemInput,
+): Promise<{ success: boolean; error?: string }> {
+  await assertAdmin();
+  const title = (fields.title || "").trim().slice(0, 120);
+  if (!title) return { success: false, error: "Title is required." };
+  const svc = createServiceRoleClient();
+  const { error } = await svc.from("roadmap_items").insert({
+    title,
+    body: (fields.body || "").trim().slice(0, 2000),
+    status: fields.status ?? "planned",
+    source: "official",
+    is_public: fields.is_public ?? true,
+    sort_order: fields.sort_order ?? 0,
+  } as any);
+  return { success: !error };
+}
+
+export async function updateRoadmapItem(
+  id: string,
+  fields: Partial<RoadmapItemInput>,
+): Promise<{ success: boolean }> {
+  await assertAdmin();
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (fields.title !== undefined) patch.title = fields.title.trim().slice(0, 120);
+  if (fields.body !== undefined) patch.body = fields.body.trim().slice(0, 2000);
+  if (fields.status !== undefined) patch.status = fields.status;
+  if (fields.is_public !== undefined) patch.is_public = fields.is_public;
+  if (fields.sort_order !== undefined) patch.sort_order = fields.sort_order;
+  const svc = createServiceRoleClient();
+  const { error } = await svc.from("roadmap_items").update(patch as any).eq("id", id);
+  return { success: !error };
+}
+
+export async function deleteRoadmapItem(id: string): Promise<{ success: boolean }> {
+  await assertAdmin();
+  const svc = createServiceRoleClient();
+  const { error } = await svc.from("roadmap_items").delete().eq("id", id);
+  return { success: !error };
+}
