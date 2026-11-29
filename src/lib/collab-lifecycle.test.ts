@@ -33,7 +33,13 @@ function from(table: string) {
   return b;
 }
 
-vi.mock("@/utils/supabase/server", () => ({ createServiceRoleClient: () => ({ from }) }));
+let serviceClientThrows = false;
+vi.mock("@/utils/supabase/server", () => ({
+  createServiceRoleClient: () => {
+    if (serviceClientThrows) throw new Error("Missing Supabase URL or service role key");
+    return { from };
+  },
+}));
 
 const { afterOwnerContentSave, dropCollabDocIfNotCollaborative, noteIsCollaborative, readCurrentCollabDoc } =
   await import("./collab-lifecycle");
@@ -97,6 +103,18 @@ describe("unsharing", () => {
 });
 
 describe("after the owner's content save", () => {
+  it("never throws: the note's row is already written, so a failure here must not fail the save", async () => {
+    setup({ editor: true, docAgo: hour });
+    serviceClientThrows = true;
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(afterOwnerContentSave(NOTE, true)).resolves.toBeUndefined();
+      await expect(afterOwnerContentSave(NOTE, false)).resolves.toBeUndefined();
+    } finally {
+      serviceClientThrows = false;
+      quiet.mockRestore();
+    }
+  });
   it("a save through the doc marks it current", async () => {
     setup({ editor: true, docAgo: hour });
     await afterOwnerContentSave(NOTE, true);

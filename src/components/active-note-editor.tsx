@@ -14,7 +14,7 @@ import { fetchCollabState } from "@/lib/collab-client";
 import { colorForUser } from "@/hooks/use-presence";
 import { exportNote, EXPORT_FORMATS } from "@/utils/export-note";
 import { useNotesStore, useNotebooks, useNoteById } from "@/stores/notes-store";
-import { useAutoSave } from "@/hooks/use-auto-save";
+import { useAutoSave, type SaveAttempt } from "@/hooks/use-auto-save";
 import { saveNoteToLocal, getLocalNote } from "@/utils/notes-idb-cache";
 import { decideEditorChange, localEditForReturn } from "@/utils/editor-save-decision";
 import { decideNoteSwitch, readNoteSwitchContext } from "@/utils/note-switch-focus";
@@ -420,8 +420,12 @@ export function NoteEditor({
   const [isSaving, setIsSaving] = useState(false);
   // Honest save status: "Synced" is shown ONLY after a confirmed write. While
   // there are unsaved edits it reads "Saving…", and a failed/queued write reads
-  // "Not saved" rather than falsely claiming success.
-  const [saveState, setSaveState] = useState<"clean" | "dirty" | "saving" | "error">("clean");
+  // "Not saved" rather than falsely claiming success. "retrying": an attempt
+  // failed and a quick retry is coming (useAutoSave backs off 1-2-4 s), still
+  // shown as "Saving…". "Not saved" is only for a failure with no retry left:
+  // a blip must not claim the edit is lost, since the retry that gets through
+  // often finds the first attempt had landed.
+  const [saveState, setSaveState] = useState<"clean" | "dirty" | "saving" | "retrying" | "error">("clean");
   const saveStateRef = useRef(saveState);
   saveStateRef.current = saveState;
   // Global sync-problem flag from the offline queue — queued edits are safe on
@@ -816,7 +820,9 @@ export function NoteEditor({
 
   // One upload path: only once this editor owns the note (writerReady).
   const saveContentNow = useCallback(
-    async (newContent: string) => {
+    async (newContent: string, attempt?: SaveAttempt) => {
+      // Failed, but useAutoSave retries shortly: keep "Saving…" up.
+      const failedState = (attempt?.retriesLeft ?? 0) > 0 ? "retrying" : "error";
       await writerReadyRef.current!.promise;
       if (newContent === lastSavedContentRef.current) return true;
       const startedAt = queueClock();
@@ -847,7 +853,7 @@ export function NoteEditor({
           // propagate so useAutoSave keeps the content dirty and retries.
           // Do NOT advance lastSavedContentRef or report success here.
           if (result && result.success === false) {
-            setSaveState("error");
+            setSaveState(failedState);
             return false;
           }
           // Advance the pinned base to the version the server now holds.
@@ -868,7 +874,7 @@ export function NoteEditor({
         }
         return true;
       } catch {
-        setSaveState("error");
+        setSaveState(failedState);
         return false;
       } finally {
         setIsSaving(false);
@@ -880,9 +886,9 @@ export function NoteEditor({
   // Every save of this note's text by this editor. Tracked so the edit lock is
   // held until the last one has landed (see the ownership effect).
   const saveContent = useCallback(
-    (newContent: string): Promise<boolean> => {
+    (newContent: string, _isManual?: boolean, attempt?: SaveAttempt): Promise<boolean> => {
       if (newContent === lastSavedContentRef.current) return Promise.resolve(true);
-      const run = saveContentNow(newContent);
+      const run = saveContentNow(newContent, attempt);
       savesInFlightRef.current.add(run);
       run.finally(() => savesInFlightRef.current.delete(run));
       return run;
@@ -1057,12 +1063,20 @@ export function NoteEditor({
         // from open (unsynced stays unsynced); queue entries from before open
         // are never touched.
         const state = saveStateRef.current;
-        if ((state === "dirty" || state === "error") && savesInFlightRef.current.size === 0) {
+        if ((state === "dirty" || state === "error" || state === "retrying") && savesInFlightRef.current.size === 0) {
           const confirmed = confirmedSaveRef.current;
           const onConfirmed = !!confirmed && sameNoteContent(confirmed.content, value);
           // After a failed save the baseline may itself be unsynced (it was
           // never confirmed here): keep the queue and the "Not saved" state.
-          if (state === "error" && !onConfirmed) return;
+          // A waiting quick retry would now find nothing to save and never
+          // report back, so settle it as the failure it is.
+          if ((state === "error" || state === "retrying") && !onConfirmed) {
+            if (state === "retrying") {
+              cancelSave();
+              setSaveState("error");
+            }
+            return;
+          }
           cancelSave();
           if (localPersistTimerRef.current) {
             clearTimeout(localPersistTimerRef.current);
@@ -2103,7 +2117,7 @@ export function NoteEditor({
                 <span className="text-[var(--color-warn)]" title="You're connected, but syncing is failing. Your changes are safe on this device and will sync once it clears.">Sync problem</span>
               ) : saveState === "error" ? (
                 <span className="text-[var(--color-warn)]" title="Your last edit hasn't been saved yet. It's queued and will retry.">Not saved</span>
-              ) : saveState === "saving" || saveState === "dirty" ? (
+              ) : saveState === "saving" || saveState === "dirty" || saveState === "retrying" ? (
                 <span className="text-[var(--color-ink-4)]">Saving…</span>
               ) : noteSource === "supabase" ? (
                 <span className="text-[var(--color-accent-text)]">Synced</span>

@@ -88,12 +88,21 @@ export async function dropCollabDocIfNotCollaborative(noteId: string): Promise<v
  * note that is still collaborative also counts as current — the owner's
  * editor carries that text into the doc when it binds — while one on a note
  * that isn't means the doc no longer matches: it is deleted.
+ *
+ * Never throws. It runs after the note's row is already written, and a throw
+ * here used to turn that landed save into a reported failure: the editor said
+ * "Not saved" (and queued a retry) for text the server already had. Upkeep
+ * that fails is caught later by the load-time stale check (readCurrentCollabDoc).
  */
 export async function afterOwnerContentSave(noteId: string, viaDoc: boolean): Promise<void> {
-  const svc = createServiceRoleClient();
-  if (!(await hasCollabDoc(svc, noteId))) return;
-  if (viaDoc || (await noteIsCollaborative(svc, noteId))) await touchCollabDoc(svc, noteId);
-  else await deleteCollabDoc(svc, noteId);
+  try {
+    const svc = createServiceRoleClient();
+    if (!(await hasCollabDoc(svc, noteId))) return;
+    if (viaDoc || (await noteIsCollaborative(svc, noteId))) await touchCollabDoc(svc, noteId);
+    else await deleteCollabDoc(svc, noteId);
+  } catch (error) {
+    console.error(`[collab-lifecycle] after-save upkeep failed note=${noteId}:`, error);
+  }
 }
 
 /**

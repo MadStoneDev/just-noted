@@ -10,9 +10,27 @@ import { DEBOUNCE_DELAY } from "@/constants/app";
 export const DIRTY_RETRY_BASE_MS = 30_000;
 export const DIRTY_RETRY_MAX_MS = 5 * 60_000;
 
+// A failed save's quick retries, spaced out. They used to fire back to back
+// (all four attempts inside ~50 ms), so any blip longer than that, such as a
+// lost response or a slow cold start, left "Not saved" up until the 30 s timer
+// above, even when the first attempt had in fact landed. Spaced like this they
+// ride out a few seconds of trouble, and the retry that gets through confirms
+// the save.
+export const QUICK_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
+
+/** Passed to the save function on each attempt. */
+export interface SaveAttempt {
+  /**
+   * Quick retries still to come if this attempt fails. 0 means a failure is
+   * final for now (only the slow DIRTY_RETRY timer or a new edit tries again),
+   * so that is when the caller should report the save as failed.
+   */
+  retriesLeft: number;
+}
+
 export function useAutoSave(
   noteContent: string,
-  saveFunction: (content: string, isManual?: boolean) => Promise<boolean | void>,
+  saveFunction: (content: string, isManual?: boolean, attempt?: SaveAttempt) => Promise<boolean | void>,
   delay: number = DEBOUNCE_DELAY,
   options: {
     /**
@@ -64,7 +82,12 @@ export function useAutoSave(
   }, [noteContent]);
 
   const retryCountRef = useRef(0);
-  const MAX_RETRIES = 3;
+  const MAX_RETRIES = QUICK_RETRY_DELAYS_MS.length;
+  const quickRetryTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const clearQuickRetry = () => {
+    if (quickRetryTimerRef.current) clearTimeout(quickRetryTimerRef.current);
+    quickRetryTimerRef.current = null;
+  };
 
   const isDirty = useCallback(
     () => latestContentRef.current !== lastSavedContentRef.current,
@@ -91,6 +114,7 @@ export function useAutoSave(
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     if (dirtyTimerRef.current) clearTimeout(dirtyTimerRef.current);
     dirtyTimerRef.current = null;
+    clearQuickRetry();
     retryCountRef.current = 0; // a fresh round of retries
     void executeSaveRef.current();
   };
@@ -118,6 +142,7 @@ export function useAutoSave(
       window.removeEventListener("focus", retryDirtyNow);
       document.removeEventListener("visibilitychange", onVisible);
       if (dirtyTimerRef.current) clearTimeout(dirtyTimerRef.current);
+      clearQuickRetry();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -128,6 +153,7 @@ export function useAutoSave(
     // Don't save if content hasn't changed
     if (contentToSave === lastSavedContentRef.current) {
       retryCountRef.current = 0;
+      clearQuickRetry();
       return;
     }
 
@@ -137,10 +163,12 @@ export function useAutoSave(
       return;
     }
 
+    // This attempt replaces any quick retry still waiting.
+    clearQuickRetry();
     try {
       saveInProgressRef.current = true;
       pendingRetryRef.current = false;
-      const promise = saveFunction(contentToSave, false);
+      const promise = saveFunction(contentToSave, false, { retriesLeft: MAX_RETRIES - retryCountRef.current });
       savePromiseRef.current = promise;
       const result = await promise;
 
@@ -154,12 +182,24 @@ export function useAutoSave(
       const hasNewContent = pendingRetryRef.current || latestContentRef.current !== contentToSave;
       const shouldRetryFailure = result === false && retryCountRef.current < MAX_RETRIES;
 
-      if (hasNewContent || shouldRetryFailure) {
-        if (result === false) retryCountRef.current++;
+      if (shouldRetryFailure) {
+        // Back off before retrying (see QUICK_RETRY_DELAYS_MS). A new edit's
+        // debounced save, or a flush, may run first; it cancels this timer.
+        const delay = QUICK_RETRY_DELAYS_MS[retryCountRef.current];
+        retryCountRef.current++;
+        pendingRetryRef.current = false;
+        quickRetryTimerRef.current = setTimeout(() => {
+          quickRetryTimerRef.current = null;
+          void executeSaveRef.current();
+        }, delay);
+        return;
+      }
+
+      if (hasNewContent) {
         pendingRetryRef.current = false;
         saveInProgressRef.current = false;
         savePromiseRef.current = null;
-        // Retry with latest content
+        // Save the latest content now
         await executeSave();
         return;
       }
@@ -196,11 +236,12 @@ export function useAutoSave(
 
   const flushSave = useCallback(async () => {
     runBeforeFlush();
-    // Cancel pending auto-save
+    // Cancel pending auto-save (and a waiting quick retry: this save replaces it)
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
+    clearQuickRetry();
 
     // If save is in progress, wait for it to complete first
     if (saveInProgressRef.current && savePromiseRef.current) {
@@ -216,7 +257,7 @@ export function useAutoSave(
     if (contentToSave !== lastSavedContentRef.current && !saveInProgressRef.current) {
       try {
         saveInProgressRef.current = true;
-        const promise = saveFunction(contentToSave, false);
+        const promise = saveFunction(contentToSave, false, { retriesLeft: 0 });
         savePromiseRef.current = promise;
         const result = await promise;
         // Same rule as executeSave: an explicit false is a failed save — the
@@ -237,6 +278,8 @@ export function useAutoSave(
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
+    clearQuickRetry();
+    retryCountRef.current = 0;
   }, []);
 
   // Cleanup on unmount — flush pending saves and add beforeunload backup.
@@ -268,6 +311,7 @@ export function useAutoSave(
 
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
+      clearQuickRetry();
       // Runs before the editor's own cleanup (ancestor effects unmount first),
       // so the editor is still alive to hand over its last keystrokes.
       runBeforeFlush();
