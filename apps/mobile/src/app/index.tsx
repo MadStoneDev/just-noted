@@ -1,123 +1,306 @@
+// The main screen: the open note in the editor, with the two-stage drawer over
+// it (navigation/drawer.tsx).
 import type { CombinedNote } from "@justnoted/core";
-import { getPlainTextPreview } from "@justnoted/core";
-import { router, Stack } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
-import { useAuth } from "@/lib/auth";
-import { clearLoadedNotes, fetchNotes } from "@/lib/notes";
+import { IconAlertTriangle, IconCloudUpload, IconDots, IconMenu2, IconPin, IconPinFilled } from "@/components/icons";
+import * as Haptics from "expo-haptics";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NoteEditor, type NoteEditorHandle } from "@/editor/note-editor";
+import { TwoStageDrawer, useDrawer } from "@/navigation/drawer";
+import { NotebooksPanel, NotesPanel, noteActions, SharedPanel } from "@/navigation/panels";
+import { Rail, type PanelId } from "@/navigation/rail";
+import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 
-export default function NotesList() {
-  const { session, signOut } = useAuth();
-  const theme = useTheme();
-  const s = styles(theme);
-  const userId = session?.user.id;
+export default function Main() {
+  const notes = useNotes();
+  const [panel, setPanel] = useState<PanelId>("notes");
+  const [notebookId, setNotebookId] = useState<string | null>(null);
+  const [focusNew, setFocusNew] = useState(false);
+  const editor = useRef<NoteEditorHandle>(null);
 
-  const [notes, setNotes] = useState<CombinedNote[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const active = notes.activeNoteId ? notes.getNote(notes.activeNoteId) : null;
 
-  const load = useCallback(async () => {
-    if (!userId) return;
-    try {
-      setNotes(await fetchNotes(userId));
-      setError(null);
-    } catch {
-      setError("Couldn't load your notes. Pull down to try again.");
-    }
-  }, [userId]);
-
+  // Nothing open (first launch, or the open note was deleted): open the first note.
   useEffect(() => {
-    load();
-  }, [load]);
+    if (!active && !notes.loading && notes.notes.length > 0) notes.setActiveNoteId(notes.notes[0].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, notes.loading, notes.notes.length]);
 
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }, [load]);
-
-  const confirmSignOut = () =>
-    Alert.alert("Sign out?", session?.user.email ?? undefined, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Sign out",
-        style: "destructive",
-        onPress: async () => {
-          clearLoadedNotes();
-          await signOut();
+  // Offer to move local notes into the account right after the first sign-in here.
+  const offered = useRef<string | null>(null);
+  useEffect(() => {
+    const acct = notes.accountId;
+    if (!acct || offered.current === acct) return;
+    const local = notes.notes.filter((n) => n.source === "redis");
+    const guest = notes.engineFor("redis");
+    const key = `moveOffered:${acct}`;
+    if (!guest || local.length === 0 || guest.store.getMeta(key)) return;
+    offered.current = acct;
+    guest.store.setMeta(key, "1");
+    Alert.alert(
+      "Move your local notes into your account?",
+      `You have ${local.length} ${local.length === 1 ? "note" : "notes"} on this phone that aren't in an account. Moved notes sync to all your devices.`,
+      [
+        { text: "Not now", style: "cancel" },
+        {
+          text: "Move all",
+          onPress: async () => {
+            const r = await notes.moveToAccount(local.map((n) => n.id));
+            if (!r) return;
+            if (r.failed.length) {
+              Alert.alert(
+                `${r.moved.length} moved, ${r.failed.length} not yet`,
+                "The rest are still in your local notes (unsynced ones move once they've synced). Try again from a note's menu.",
+              );
+            }
+          },
         },
-      },
-    ]);
+      ],
+    );
+  }, [notes.accountId, notes.notes, notes]);
+
+  const newNote = useCallback(() => {
+    const id = notes.newNote();
+    setFocusNew(true);
+    notes.setActiveNoteId(id);
+  }, [notes]);
 
   return (
-    <>
-      <Stack.Screen
-        options={{
-          headerRight: () => (
-            <Pressable onPress={confirmSignOut} hitSlop={8} accessibilityRole="button">
-              <Text style={s.headerButton}>Sign out</Text>
-            </Pressable>
-          ),
-        }}
-      />
-      <FlatList
-        style={s.list}
-        contentInsetAdjustmentBehavior="automatic"
-        data={notes ?? []}
-        keyExtractor={(n) => n.id}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.accentText} />
-        }
-        ItemSeparatorComponent={() => <View style={s.separator} />}
-        ListHeaderComponent={error ? <Text style={s.error}>{error}</Text> : undefined}
-        ListEmptyComponent={
-          error ? undefined : notes === null ? (
-            <View style={s.loading} accessibilityLabel="Loading notes">
-              <ActivityIndicator color={theme.colors.accentText} />
-              <Text style={s.loadingText}>Loading your notes…</Text>
-            </View>
-          ) : (
-            <Text style={s.empty}>No notes yet.</Text>
-          )
-        }
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => router.push(`/note/${item.id}`)}
-            style={({ pressed }) => [s.row, pressed && s.rowPressed]}
-            accessibilityRole="button"
-          >
-            <View style={s.rowTop}>
-              <Text style={s.title} numberOfLines={1}>
-                {item.title || "Untitled"}
-              </Text>
-              {item.isPinned ? <Text style={s.pin}>Pinned</Text> : null}
-            </View>
-            <Text style={s.preview} numberOfLines={2}>
-              {getPlainTextPreview(item.content, 160, item.contentFormat) || " "}
-            </Text>
-            <Text style={s.meta}>{new Date(item.updatedAt).toLocaleDateString()}</Text>
-          </Pressable>
-        )}
-      />
-    </>
+    <TwoStageDrawer
+      rail={<RailContainer panel={panel} setPanel={setPanel} onNewNote={newNote} />}
+      panel={
+        <PanelContainer
+          panel={panel}
+          notebookId={notebookId}
+          setNotebookId={setNotebookId}
+          setPanel={setPanel}
+          onOpen={(n) => {
+            setFocusNew(false);
+            notes.setActiveNoteId(n.id);
+          }}
+          onNewNote={newNote}
+        />
+      }
+    >
+      <EditorScreen note={active} editorRef={editor} focusOnOpen={focusNew} onNewNote={newNote} />
+    </TwoStageDrawer>
   );
 }
 
-const styles = ({ colors, type, space }: Theme) =>
+function RailContainer({ panel, setPanel, onNewNote }: { panel: PanelId; setPanel: (p: PanelId) => void; onNewNote: () => void }) {
+  const drawer = useDrawer();
+  return (
+    <Rail
+      panel={panel}
+      onPanel={(p) => {
+        setPanel(p);
+        drawer.open(1);
+      }}
+      onNewNote={() => {
+        onNewNote();
+        drawer.close();
+      }}
+      onNavigate={drawer.close}
+    />
+  );
+}
+
+function PanelContainer(props: {
+  panel: PanelId;
+  notebookId: string | null;
+  setNotebookId: (id: string | null) => void;
+  setPanel: (p: PanelId) => void;
+  onOpen: (n: CombinedNote) => void;
+  onNewNote: () => void;
+}) {
+  const drawer = useDrawer();
+  if (props.panel === "notebooks") {
+    return (
+      <NotebooksPanel
+        onPick={(id) => {
+          props.setNotebookId(id);
+          props.setPanel("notes");
+        }}
+      />
+    );
+  }
+  if (props.panel === "shared") return <SharedPanel />;
+  return (
+    <NotesPanel
+      notebookId={props.notebookId}
+      onClearNotebook={() => props.setNotebookId(null)}
+      onOpen={(n) => {
+        props.onOpen(n);
+        drawer.close();
+      }}
+      onNewNote={() => {
+        props.onNewNote();
+        drawer.close();
+      }}
+    />
+  );
+}
+
+function EditorScreen({
+  note,
+  editorRef,
+  focusOnOpen,
+  onNewNote,
+}: {
+  note: CombinedNote | null;
+  editorRef: React.RefObject<NoteEditorHandle | null>;
+  focusOnOpen: boolean;
+  onNewNote: () => void;
+}) {
+  const notes = useNotes();
+  const drawer = useDrawer();
+  const theme = useTheme();
+  const s = styles(theme);
+  const insets = useSafeAreaInsets();
+  const [title, setTitle] = useState(note?.title ?? "");
+  const editingTitle = useRef(false);
+
+  useEffect(() => {
+    if (!editingTitle.current) setTitle(note?.title ?? "");
+  }, [note?.id, note?.title]);
+
+  const saveTitle = () => {
+    editingTitle.current = false;
+    if (!note) return;
+    const t = title.trim() || "Untitled";
+    if (t !== note.title) notes.setFields(note, { title: t });
+    setTitle(t);
+  };
+
+  const state = note ? notes.syncState(note) : "synced";
+
+  return (
+    <View style={[s.screen, { paddingTop: insets.top }]}>
+      <View style={s.header}>
+        <Pressable
+          onPress={() => {
+            editorRef.current?.blur();
+            drawer.open(1);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Open menu"
+          hitSlop={8}
+          style={s.iconBtn}
+        >
+          <IconMenu2 size={24} color={theme.colors.ink2} strokeWidth={1.8} />
+        </Pressable>
+        {note ? (
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            onFocus={() => (editingTitle.current = true)}
+            onBlur={saveTitle}
+            onSubmitEditing={saveTitle}
+            returnKeyType="done"
+            style={s.title}
+            placeholder="Untitled"
+            placeholderTextColor={theme.colors.ink5}
+            accessibilityLabel="Note title"
+            maxLength={500}
+          />
+        ) : (
+          <Text style={[s.title, s.titleEmpty]}>JustNoted</Text>
+        )}
+        {note ? (
+          <>
+            {state !== "synced" ? (
+              <Pressable
+                onPress={() =>
+                  Alert.alert(
+                    state === "problem" ? "Sync problem" : "Not synced yet",
+                    state === "problem"
+                      ? "This note hasn't reached the server after several tries. It's safe on this phone and keeps retrying."
+                      : "Saved on this phone. It syncs as soon as there's a connection.",
+                  )
+                }
+                accessibilityRole="button"
+                accessibilityLabel={state === "problem" ? "Sync problem" : "Not synced yet"}
+                hitSlop={8}
+                style={s.iconBtn}
+              >
+                {state === "problem" ? (
+                  <IconAlertTriangle size={20} color={theme.colors.warn} />
+                ) : (
+                  <IconCloudUpload size={20} color={theme.colors.ink5} />
+                )}
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                notes.setFields(note, { isPinned: !note.isPinned });
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={note.isPinned ? "Unpin" : "Pin"}
+              accessibilityState={{ selected: note.isPinned }}
+              hitSlop={8}
+              style={s.iconBtn}
+            >
+              {note.isPinned ? (
+                <IconPinFilled size={20} color={theme.colors.accentText} />
+              ) : (
+                <IconPin size={20} color={theme.colors.ink3} strokeWidth={1.8} />
+              )}
+            </Pressable>
+            <Pressable
+              onPress={() => noteActions(notes, note)}
+              accessibilityRole="button"
+              accessibilityLabel="More actions"
+              hitSlop={8}
+              style={s.iconBtn}
+            >
+              <IconDots size={20} color={theme.colors.ink3} />
+            </Pressable>
+          </>
+        ) : null}
+      </View>
+      {note || notes.loading ? (
+        <View style={{ flex: 1 }}>
+          <NoteEditor ref={editorRef} note={note} focusOnOpen={focusOnOpen} />
+          {notes.loading ? (
+            <View style={[StyleSheet.absoluteFill, s.loading]} accessibilityLabel="Loading your notes">
+              <ActivityIndicator color={theme.colors.accentText} />
+              <Text style={s.emptyText}>Loading your notes…</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <View style={s.empty}>
+          <Text style={s.emptyText}>No note open.</Text>
+          <Pressable onPress={onNewNote} style={s.emptyBtn} accessibilityRole="button">
+            <Text style={s.emptyBtnText}>New note</Text>
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = ({ colors, space, type, radius }: Theme) =>
   StyleSheet.create({
-    list: { flex: 1, backgroundColor: colors.canvas },
-    headerButton: { color: colors.accentText, fontSize: type.body },
-    row: { paddingHorizontal: space.lg, paddingVertical: space.md, backgroundColor: colors.canvas },
-    rowPressed: { backgroundColor: colors.accentTint },
-    rowTop: { flexDirection: "row", alignItems: "center", gap: space.sm },
-    title: { flex: 1, color: colors.ink, fontSize: type.title, fontWeight: "600" },
-    pin: { color: colors.accentText, fontSize: type.label, fontWeight: "600" },
-    preview: { color: colors.ink3, fontSize: type.meta + 1, marginTop: 2, lineHeight: 19 },
-    meta: { color: colors.ink4, fontSize: type.label, marginTop: space.xs },
-    separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.hairline, marginLeft: space.lg },
-    error: { color: colors.dangerStrong, backgroundColor: colors.dangerTint, padding: space.md, fontSize: type.meta },
-    loading: { alignItems: "center", marginTop: space.xxl, gap: space.sm },
-    loadingText: { color: colors.ink4, fontSize: type.meta },
-    empty: { color: colors.ink4, textAlign: "center", marginTop: space.xxl, fontSize: type.body },
+    screen: { flex: 1, backgroundColor: colors.canvas },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: space.sm,
+      height: 52,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+      backgroundColor: colors.canvas,
+    },
+    iconBtn: { padding: space.sm },
+    title: { flex: 1, color: colors.ink, fontSize: type.title, fontWeight: "600", paddingHorizontal: space.xs, paddingVertical: 6 },
+    titleEmpty: { color: colors.ink3 },
+    empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.lg },
+    loading: { alignItems: "center", justifyContent: "center", gap: space.sm, backgroundColor: colors.canvas },
+    emptyText: { color: colors.ink4, fontSize: type.body },
+    emptyBtn: { backgroundColor: colors.accentFill, paddingHorizontal: space.xl, paddingVertical: space.md, borderRadius: radius.md },
+    emptyBtnText: { color: colors.accentOnFill, fontSize: type.body, fontWeight: "600" },
   });

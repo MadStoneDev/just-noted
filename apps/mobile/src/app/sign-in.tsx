@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Turnstile } from "@/components/turnstile";
 import { env } from "@/lib/env";
@@ -78,7 +79,11 @@ export default function SignIn() {
     if (err) {
       setCode("");
       setError(otpErrorMessage(err.message, "verify"));
+      return;
     }
+    // Signed in: back to the notes (this screen is a modal over them).
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
   };
 
   const onCodeChange = (v: string) => {
@@ -91,6 +96,9 @@ export default function SignIn() {
     <SafeAreaView style={s.safe}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={s.container} keyboardShouldPersistTaps="handled">
+          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} accessibilityRole="button" hitSlop={8} style={s.close}>
+            <Text style={s.closeText}>Not now</Text>
+          </Pressable>
           <Text style={s.brand}>JustNoted</Text>
 
           {step === "email" ? (
@@ -220,6 +228,8 @@ const styles = ({ colors, type, space, radius }: Theme) =>
   StyleSheet.create({
     safe: { flex: 1, backgroundColor: colors.canvas },
     container: { flexGrow: 1, justifyContent: "center", padding: space.xl, gap: space.lg },
+    close: { alignSelf: "flex-end" },
+    closeText: { color: colors.ink3, fontSize: type.body },
     brand: { color: colors.accentText, fontSize: type.title, fontWeight: "700", letterSpacing: 0.3 },
     heading: { color: colors.ink, fontSize: type.display, fontWeight: "700" },
     sub: { color: colors.ink3, fontSize: type.body, lineHeight: 22 },

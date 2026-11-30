@@ -1,0 +1,36 @@
+// Icons, one module each: importing the @tabler/icons-react-native barrel pulls
+// in all ~5,000 icons (a 13 MB bundle). Same icon set as the website.
+export { default as IconAlertTriangle } from "@tabler/icons-react-native/IconAlertTriangle";
+export { default as IconArrowBackUp } from "@tabler/icons-react-native/IconArrowBackUp";
+export { default as IconArrowForwardUp } from "@tabler/icons-react-native/IconArrowForwardUp";
+export { default as IconBell } from "@tabler/icons-react-native/IconBell";
+export { default as IconBlockquote } from "@tabler/icons-react-native/IconBlockquote";
+export { default as IconBold } from "@tabler/icons-react-native/IconBold";
+export { default as IconCloudUpload } from "@tabler/icons-react-native/IconCloudUpload";
+export { default as IconCode } from "@tabler/icons-react-native/IconCode";
+export { default as IconDots } from "@tabler/icons-react-native/IconDots";
+export { default as IconH1 } from "@tabler/icons-react-native/IconH1";
+export { default as IconH2 } from "@tabler/icons-react-native/IconH2";
+export { default as IconH3 } from "@tabler/icons-react-native/IconH3";
+export { default as IconIndentDecrease } from "@tabler/icons-react-native/IconIndentDecrease";
+export { default as IconIndentIncrease } from "@tabler/icons-react-native/IconIndentIncrease";
+export { default as IconItalic } from "@tabler/icons-react-native/IconItalic";
+export { default as IconKeyboardHide } from "@tabler/icons-react-native/IconKeyboardHide";
+export { default as IconLink } from "@tabler/icons-react-native/IconLink";
+export { default as IconList } from "@tabler/icons-react-native/IconList";
+export { default as IconListCheck } from "@tabler/icons-react-native/IconListCheck";
+export { default as IconListNumbers } from "@tabler/icons-react-native/IconListNumbers";
+export { default as IconMenu2 } from "@tabler/icons-react-native/IconMenu2";
+export { default as IconNotebook } from "@tabler/icons-react-native/IconNotebook";
+export { default as IconNotes } from "@tabler/icons-react-native/IconNotes";
+export { default as IconPin } from "@tabler/icons-react-native/IconPin";
+export { default as IconPinFilled } from "@tabler/icons-react-native/IconPinFilled";
+export { default as IconPlus } from "@tabler/icons-react-native/IconPlus";
+export { default as IconRoute } from "@tabler/icons-react-native/IconRoute";
+export { default as IconSearch } from "@tabler/icons-react-native/IconSearch";
+export { default as IconSettings } from "@tabler/icons-react-native/IconSettings";
+export { default as IconStrikethrough } from "@tabler/icons-react-native/IconStrikethrough";
+export { default as IconTrash } from "@tabler/icons-react-native/IconTrash";
+export { default as IconUser } from "@tabler/icons-react-native/IconUser";
+export { default as IconUsers } from "@tabler/icons-react-native/IconUsers";
+export { default as IconX } from "@tabler/icons-react-native/IconX";

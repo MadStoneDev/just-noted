@@ -23,4 +23,8 @@ export const env = {
    * site key allows in the Cloudflare dashboard (the website's own domain is).
    */
   turnstileBaseUrl: process.env.EXPO_PUBLIC_TURNSTILE_BASE_URL || "https://justnoted.app",
+  /** The web app that serves /api/v1 (note saves, guest notes). No trailing slash. */
+  apiUrl: (process.env.EXPO_PUBLIC_API_URL || "https://justnoted.app").replace(/\/+$/, ""),
+  /** The website, for pages the app links to (roadmap). */
+  webUrl: "https://justnoted.app",
 };

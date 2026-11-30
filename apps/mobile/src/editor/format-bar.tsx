@@ -1,0 +1,125 @@
+// The native formatting bar above the keyboard (PLAN.md §2). Each button sends
+// a `command` over the bridge; the editor runs the web toolbar's own command
+// (packages/editor-web/format-commands.ts) and reports input first, so a tap
+// in the first second after opening still saves. Lit buttons follow the
+// editor's `selection` messages.
+import type { ActiveState } from "@justnoted/editor-web/active-state";
+import type { FormatCommand } from "@justnoted/editor-web/bridge";
+import {
+  IconArrowBackUp,
+  IconArrowForwardUp,
+  IconBlockquote,
+  IconBold,
+  IconCode,
+  IconH1,
+  IconH2,
+  IconH3,
+  IconIndentDecrease,
+  IconIndentIncrease,
+  IconItalic,
+  IconKeyboardHide,
+  IconLink,
+  IconList,
+  IconListCheck,
+  IconListNumbers,
+  IconStrikethrough,
+} from "@/components/icons";
+import * as Haptics from "expo-haptics";
+import type { ComponentType } from "react";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useTheme, type Theme } from "@/theme";
+
+type Icon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
+
+interface Button {
+  key: string;
+  label: string;
+  icon: Icon;
+  command: FormatCommand;
+  active?: (a: ActiveState) => boolean;
+}
+
+const BUTTONS: Button[] = [
+  { key: "undo", label: "Undo", icon: IconArrowBackUp, command: { name: "undo" } },
+  { key: "redo", label: "Redo", icon: IconArrowForwardUp, command: { name: "redo" } },
+  { key: "bold", label: "Bold", icon: IconBold, command: { name: "bold" }, active: (a) => a.strong },
+  { key: "italic", label: "Italic", icon: IconItalic, command: { name: "italic" }, active: (a) => a.emphasis },
+  { key: "strike", label: "Strikethrough", icon: IconStrikethrough, command: { name: "strike" }, active: (a) => a.strike },
+  { key: "h1", label: "Heading 1", icon: IconH1, command: { name: "heading", level: 1 }, active: (a) => a.heading === 1 },
+  { key: "h2", label: "Heading 2", icon: IconH2, command: { name: "heading", level: 2 }, active: (a) => a.heading === 2 },
+  { key: "h3", label: "Heading 3", icon: IconH3, command: { name: "heading", level: 3 }, active: (a) => a.heading === 3 },
+  { key: "bullet", label: "Bulleted list", icon: IconList, command: { name: "list", kind: "bullet" }, active: (a) => a.bulletList && !a.task },
+  { key: "ordered", label: "Numbered list", icon: IconListNumbers, command: { name: "list", kind: "ordered" }, active: (a) => a.orderedList },
+  { key: "task", label: "Task list", icon: IconListCheck, command: { name: "list", kind: "task" }, active: (a) => a.task },
+  { key: "outdent", label: "Outdent", icon: IconIndentDecrease, command: { name: "outdent" } },
+  { key: "indent", label: "Indent", icon: IconIndentIncrease, command: { name: "indent" } },
+  { key: "quote", label: "Quote", icon: IconBlockquote, command: { name: "blockquote" }, active: (a) => a.blockquote },
+  { key: "code", label: "Inline code", icon: IconCode, command: { name: "code" }, active: (a) => a.code },
+  { key: "link", label: "Link", icon: IconLink, command: { name: "link" }, active: (a) => a.link },
+];
+
+export function FormatBar({
+  active,
+  onCommand,
+  onDismissKeyboard,
+}: {
+  active: ActiveState | null;
+  onCommand: (c: FormatCommand) => void;
+  onDismissKeyboard: () => void;
+}) {
+  const theme = useTheme();
+  const s = styles(theme);
+  return (
+    <View style={s.bar} accessibilityRole="toolbar">
+      <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
+        {BUTTONS.map((b) => {
+          const on = !!(active && b.active?.(active));
+          const I = b.icon;
+          return (
+            <Pressable
+              key={b.key}
+              onPress={() => {
+                void Haptics.selectionAsync().catch(() => {});
+                onCommand(b.command);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={b.label}
+              accessibilityState={{ selected: on }}
+              hitSlop={4}
+              style={({ pressed }) => [s.btn, on && s.btnOn, pressed && s.btnPressed]}
+            >
+              <I size={20} strokeWidth={1.8} color={on ? theme.colors.accentText : theme.colors.ink2} />
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <Pressable onPress={onDismissKeyboard} accessibilityRole="button" accessibilityLabel="Hide keyboard" hitSlop={4} style={s.hide}>
+        <IconKeyboardHide size={20} strokeWidth={1.8} color={theme.colors.ink3} />
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = ({ colors, space, radius }: Theme) =>
+  StyleSheet.create({
+    bar: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: colors.panel,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+      minHeight: 46,
+    },
+    row: { paddingHorizontal: space.xs, alignItems: "center" },
+    btn: { width: 42, height: 38, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, marginHorizontal: 1 },
+    btnOn: { backgroundColor: colors.accentTint },
+    btnPressed: { backgroundColor: colors.raisedSoft },
+    hide: {
+      width: 46,
+      height: 46,
+      alignItems: "center",
+      justifyContent: "center",
+      borderLeftWidth: StyleSheet.hairlineWidth,
+      borderLeftColor: colors.hairline,
+    },
+  });
