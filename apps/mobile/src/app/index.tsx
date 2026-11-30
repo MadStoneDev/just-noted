@@ -2,7 +2,7 @@ import type { CombinedNote } from "@justnoted/core";
 import { getPlainTextPreview } from "@justnoted/core";
 import { router, Stack } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "@/lib/auth";
 import { clearLoadedNotes, fetchNotes } from "@/lib/notes";
 import { useTheme, type Theme } from "@/theme";
@@ -72,7 +72,14 @@ export default function NotesList() {
         ItemSeparatorComponent={() => <View style={s.separator} />}
         ListHeaderComponent={error ? <Text style={s.error}>{error}</Text> : undefined}
         ListEmptyComponent={
-          notes === null || error ? undefined : <Text style={s.empty}>No notes yet.</Text>
+          error ? undefined : notes === null ? (
+            <View style={s.loading} accessibilityLabel="Loading notes">
+              <ActivityIndicator color={theme.colors.accentText} />
+              <Text style={s.loadingText}>Loading your notes…</Text>
+            </View>
+          ) : (
+            <Text style={s.empty}>No notes yet.</Text>
+          )
         }
         renderItem={({ item }) => (
           <Pressable
@@ -110,5 +117,7 @@ const styles = ({ colors, type, space }: Theme) =>
     meta: { color: colors.ink4, fontSize: type.label, marginTop: space.xs },
     separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.hairline, marginLeft: space.lg },
     error: { color: colors.dangerStrong, backgroundColor: colors.dangerTint, padding: space.md, fontSize: type.meta },
+    loading: { alignItems: "center", marginTop: space.xxl, gap: space.sm },
+    loadingText: { color: colors.ink4, fontSize: type.meta },
     empty: { color: colors.ink4, textAlign: "center", marginTop: space.xxl, fontSize: type.body },
   });

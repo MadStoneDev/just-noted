@@ -5,7 +5,7 @@
 import type { CombinedNote } from "./combined-notes";
 import { stripEmptyLineMarkers } from "./empty-line-marker";
 import type { Notebook } from "./notebook";
-import { sortNotes } from "./notes-utils";
+import { normaliseOrdering, sortNotes } from "./notes-utils";
 
 export type SortBy = "manual" | "edited" | "created" | "title" | "notebook";
 export type FilterSource = "all" | "local" | "cloud";
@@ -152,4 +152,26 @@ export function filterAndSortNotes(
   const pinned = filtered.filter((n) => n.isPinned);
   const unpinned = filtered.filter((n) => !n.isPinned);
   return [...pinned, ...unpinned];
+}
+
+/**
+ * The web's whole note-list pipeline, for a list read fresh from storage:
+ * normaliseOrdering (what use-notes-sync does to every loaded list before it
+ * reaches the store), then filterAndSortNotes (what the sidebar shows).
+ *
+ * Rows straight from the database can carry `order = 0` (the column's default;
+ * notes created before ordering existed, or by another client). The manual
+ * sort ranks order-0 notes above everything, as "new, not yet synced", so
+ * calling filterAndSortNotes on raw rows put them above pinned notes. The web
+ * never sees raw order 0 because normaliseOrdering renumbers the list first,
+ * keeping pinned notes on top. Use this for any list loaded from the server or
+ * a local cache.
+ */
+export function listNotes(
+  notes: CombinedNote[],
+  notebooks: Notebook[],
+  noteTagMap: Record<string, string[]>,
+  opts: NoteFilterOpts,
+): CombinedNote[] {
+  return filterAndSortNotes(sortNotes(normaliseOrdering(notes), null), notebooks, noteTagMap, opts);
 }

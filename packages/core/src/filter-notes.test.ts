@@ -3,8 +3,10 @@ import {
   filterAndSortNotes,
   getDescendantNotebookIds,
   getEffectivelyHiddenNotebookIds,
+  listNotes,
   type NoteFilterOpts,
 } from "./filter-notes";
+import { normaliseOrdering, sortNotes } from "./notes-utils";
 import { note, notebook } from "./test-helpers";
 
 const ALL: NoteFilterOpts = {
@@ -137,5 +139,41 @@ describe("notebook helpers", () => {
     const nbs = [notebook({ id: "p", isHidden: true }), notebook({ id: "c", parentId: "p" }), notebook({ id: "x" })];
     expect(getDescendantNotebookIds("p", nbs)).toEqual(["c"]);
     expect([...getEffectivelyHiddenNotebookIds(nbs)].sort()).toEqual(["c", "p"]);
+  });
+});
+
+describe("listNotes (the web's load pipeline)", () => {
+  it("pinned notes come first even when unpinned rows have order 0 straight from the database", () => {
+    // The Android (a) bug: raw rows with order 0 sorted above pinned notes.
+    const rows = [
+      note({ id: "raw-a", order: 0, createdAt: 30, updatedAt: 30 }),
+      note({ id: "raw-b", order: 0, createdAt: 20, updatedAt: 20 }),
+      note({ id: "pin-1", order: 0, isPinned: true, createdAt: 10 }),
+      note({ id: "pin-2", order: 4, isPinned: true }),
+      note({ id: "o2", order: 2 }),
+      note({ id: "o1", order: 1 }),
+    ];
+    const out = ids(listNotes(rows, [], {}, ALL));
+    expect(out.slice(0, 2).sort()).toEqual(["pin-1", "pin-2"]);
+    expect(out).toEqual(["pin-2", "pin-1", "raw-a", "raw-b", "o1", "o2"]);
+  });
+
+  it("matches the web: normaliseOrdering, sortNotes, then filterAndSortNotes", () => {
+    const rows = [
+      note({ id: "x", order: 3 }),
+      note({ id: "p", order: 7, isPinned: true }),
+      note({ id: "y", order: 1 }),
+      note({ id: "z", order: 0, createdAt: 99 }),
+    ];
+    const web = filterAndSortNotes(sortNotes(normaliseOrdering(rows), null), [], {}, ALL);
+    expect(ids(listNotes(rows, [], {}, ALL))).toEqual(ids(web));
+    expect(ids(web)[0]).toBe("p");
+  });
+
+  it("keeps pinned first for every sort", () => {
+    const rows = [note({ id: "a", order: 0, updatedAt: 9 }), note({ id: "pin", order: 0, isPinned: true, updatedAt: 1 })];
+    for (const sortBy of ["manual", "edited", "created", "title"] as const) {
+      expect(ids(listNotes(rows, [], {}, { ...ALL, sortBy }))[0]).toBe("pin");
+    }
   });
 });

@@ -1,5 +1,5 @@
 import {
-  filterAndSortNotes,
+  listNotes,
   notebookRowToNotebook,
   supabaseToCombi,
   type CombinedNote,
@@ -24,8 +24,8 @@ const loaded = new Map<string, CombinedNote>();
 
 /**
  * The signed-in user's notes, read straight from Supabase under RLS with the
- * same query as the web (getNotesByUserId), then filtered and sorted with the
- * web's own rules from packages/core. Notebooks are read too, because the web's
+ * same query as the web (getNotesByUserId), then ordered, filtered and sorted
+ * with the web's own pipeline from packages/core (listNotes). Notebooks are read too, because the web's
  * All Notes view hides notes in hidden notebooks.
  */
 export async function fetchNotes(userId: string): Promise<CombinedNote[]> {
@@ -45,7 +45,9 @@ export async function fetchNotes(userId: string): Promise<CombinedNote[]> {
 
   const notes = notesRes.data.map(supabaseToCombi);
   const notebooks = (notebooksRes.data as unknown as NotebookRow[]).map(notebookRowToNotebook);
-  const list = filterAndSortNotes(notes, notebooks, {}, DEFAULT_LIST);
+  // listNotes, not filterAndSortNotes: raw rows can have order 0, which the
+  // manual sort would rank above pinned notes (the web normalises first).
+  const list = listNotes(notes, notebooks, {}, DEFAULT_LIST);
 
   loaded.clear();
   for (const n of list) loaded.set(n.id, n);
