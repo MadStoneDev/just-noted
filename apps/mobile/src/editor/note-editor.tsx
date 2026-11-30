@@ -16,17 +16,30 @@
 //    user isn't mid-typing. Live co-editing is milestone (e).
 
 import { EMPTY_ACTIVE, type ActiveState } from "@justnoted/editor-web/active-state";
-import { BRIDGE_VERSION, parseFromEditor, type EditorTheme, type FormatCommand, type ToEditor } from "@justnoted/editor-web/bridge";
+import {
+  BRIDGE_VERSION,
+  parseFromEditor,
+  type EditorTheme,
+  type FormatCommand,
+  type HScrollRect,
+  type ToEditor,
+} from "@justnoted/editor-web/bridge";
 import type { CombinedNote } from "@justnoted/core";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentRef } from "react";
+import * as Haptics from "expo-haptics";
 import { AppState, Keyboard, Linking, StyleSheet, View } from "react-native";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { GestureDetector } from "react-native-gesture-handler";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDrawer } from "@/navigation/drawer";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 import { EDITOR_HTML, EDITOR_HTML_HASH } from "./editor-html.generated";
 import { EditorSession } from "./editor-session";
-import { FormatBar } from "./format-bar";
+import { barBottomPadding } from "./bar-inset";
+import { FORMAT_BAR_HEIGHT, FormatBar } from "./format-bar";
 import { UrlPrompt } from "./url-prompt";
 
 export interface NoteEditorHandle {
@@ -38,7 +51,7 @@ export interface NoteEditorHandle {
 /** If the user typed in the last this-many ms, a remote copy waits rather than replacing the text. */
 const TYPING_QUIET_MS = 2500;
 
-function editorTheme(theme: Theme, bottomInset: number): EditorTheme {
+function editorTheme(theme: Theme, bottomInset: number, reduceMotion: boolean): EditorTheme {
   const c = theme.colors;
   return {
     scheme: theme.scheme,
@@ -58,6 +71,7 @@ function editorTheme(theme: Theme, bottomInset: number): EditorTheme {
     },
     fontSize: 18,
     bottomInset,
+    reduceMotion,
   };
 }
 
@@ -78,6 +92,53 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
     const flushSeq = useRef(0);
     const notesRef = useRef(notes);
     notesRef.current = notes;
+
+    // ── Layout around the keyboard ────────────────────────────────────────
+    // The note area ends above the formatting bar; the bar sits directly on
+    // the keyboard and follows it frame by frame (keyboard-controller's
+    // height is negative: how far up the keyboard reaches). With the keyboard
+    // down, the bar clears the OS gesture bar / 3-button bar / home indicator.
+    const insets = useSafeAreaInsets();
+    const keyboard = useReanimatedKeyboardAnimation();
+    const barShown = useSharedValue(0);
+    useEffect(() => {
+      barShown.value = focused ? 1 : 0;
+    }, [focused, barShown]);
+    const contentStyle = useAnimatedStyle(() => {
+      const lift = Math.max(0, -keyboard.height.value);
+      const bar = barShown.value ? FORMAT_BAR_HEIGHT + barBottomPadding(insets.bottom, keyboard.progress.value) : 0;
+      return { paddingBottom: lift + bar };
+    });
+    const barStyle = useAnimatedStyle(() => ({
+      transform: [{ translateY: Math.min(0, keyboard.height.value) }],
+      paddingBottom: barBottomPadding(insets.bottom, keyboard.progress.value),
+    }));
+
+    // ── The drawer: open with a rightward swipe on the note, but never from a
+    // wide table or code block (their positions come from the editor).
+    const drawer = useDrawer();
+    const webOrigin = useRef({ x: 0, y: 0 });
+    const lastRects = useRef<HScrollRect[]>([]);
+    const scrollable = drawer.scrollableRects;
+    const pushRects = useCallback(() => {
+      if (!scrollable) return;
+      const o = webOrigin.current;
+      scrollable.value = lastRects.current.map((r) => ({ x: r.x + o.x, y: r.y + o.y, w: r.w, h: r.h }));
+    }, [scrollable]);
+    const onScrollableRects = useCallback(
+      (rects: HScrollRect[]) => {
+        lastRects.current = rects;
+        pushRects();
+      },
+      [pushRects],
+    );
+    const webBox = useRef<ComponentRef<typeof View>>(null);
+    const measureWeb = useCallback(() => {
+      webBox.current?.measureInWindow((x, y) => {
+        webOrigin.current = { x, y };
+        pushRects();
+      });
+    }, [pushRects]);
 
     const send = useCallback((msg: ToEditor) => {
       web.current?.injectJavaScript(`window.__jn && window.__jn.receive(${JSON.stringify(JSON.stringify(msg))}); true;`);
@@ -170,7 +231,10 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
     );
 
     // Theme (and the first paint's background, before the bundle runs).
-    const themeMsg = useMemo(() => editorTheme(theme, 120), [theme]);
+    // A small fixed space below the last line: the formatting bar sits outside
+    // the WebView, so the note never needs to scroll under it.
+    const reduceMotion = useReducedMotion();
+    const themeMsg = useMemo(() => editorTheme(theme, 24, reduceMotion), [theme, reduceMotion]);
     useEffect(() => {
       if (ready) send({ type: "theme", theme: themeMsg });
     }, [ready, themeMsg, send]);
@@ -228,12 +292,18 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
           case "askUrl":
             setUrlAsk({ requestId: m.requestId, label: m.label });
             return;
+          case "haptic":
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            return;
+          case "hscrollRects":
+            onScrollableRects(m.rects);
+            return;
           case "error":
             console.warn("[editor]", m.message);
             return;
         }
       },
-      [onFocusChange],
+      [onFocusChange, onScrollableRects],
     );
 
     // The renderer died: remount and reload the note from SQLite.
@@ -251,9 +321,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
       [send],
     );
 
-    return (
-      <KeyboardAvoidingView behavior="padding" style={styles.fill} keyboardVerticalOffset={0}>
-        <View style={[styles.fill, { backgroundColor: theme.colors.canvas }]}>
+    const webView = (
           <WebView
             key={webKey}
             ref={web}
@@ -286,16 +354,34 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
               return false;
             }}
           />
-        </View>
+    );
+
+    return (
+      <View style={styles.fill}>
+        <Animated.View style={[styles.fill, contentStyle, { backgroundColor: theme.colors.canvas }]}>
+          {drawer.openGestures ? (
+            <GestureDetector gesture={drawer.openGestures.content}>
+              <View ref={webBox} style={styles.fill} onLayout={measureWeb} collapsable={false}>
+                {webView}
+              </View>
+            </GestureDetector>
+          ) : (
+            <View ref={webBox} style={styles.fill} onLayout={measureWeb} collapsable={false}>
+              {webView}
+            </View>
+          )}
+        </Animated.View>
         {focused ? (
-          <FormatBar
-            active={active}
-            onCommand={onCommand}
-            onDismissKeyboard={() => {
-              send({ type: "blur" });
-              Keyboard.dismiss();
-            }}
-          />
+          <Animated.View style={[styles.bar, { backgroundColor: theme.colors.panel }, barStyle]}>
+            <FormatBar
+              active={active}
+              onCommand={onCommand}
+              onDismissKeyboard={() => {
+                send({ type: "blur" });
+                Keyboard.dismiss();
+              }}
+            />
+          </Animated.View>
         ) : null}
         <UrlPrompt
           label={urlAsk?.label ?? null}
@@ -304,9 +390,12 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
             setUrlAsk(null);
           }}
         />
-      </KeyboardAvoidingView>
+      </View>
     );
   },
 );
 
-const styles = StyleSheet.create({ fill: { flex: 1 } });
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  bar: { position: "absolute", left: 0, right: 0, bottom: 0 },
+});

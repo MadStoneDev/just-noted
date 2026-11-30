@@ -17,7 +17,7 @@
   --accentTint: #e2f3f1;
   --warnTint: #fdf6e3;
   --editor-font-size: 18px;
-  --bottom-inset: 120px;
+  --bottom-inset: 24px;
   --font-editor: "Newsreader", Georgia, serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, "Roboto Mono", monospace;
   color-scheme: light;
@@ -27,16 +27,28 @@
 html, body {
   margin: 0;
   padding: 0;
+  height: 100%;
   background: var(--canvas);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
 
+/* The note fills the WebView (tapping below the text focuses it) without
+   ever being taller than its content plus a small fixed margin. 100vh used to
+   size this: on Android it isn't the WebView's current height while the
+   keyboard resizes it, so scrolling down revealed a growing empty gap. */
 #editor {
   padding: 8px 20px var(--bottom-inset);
-  min-height: 100vh;
+  min-height: 100%;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+#editor > .milkdown {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .milkdown, .milkdown .ProseMirror {
@@ -49,7 +61,7 @@ html, body {
   line-height: 1.72;
 }
 .milkdown .ProseMirror {
-  min-height: calc(100vh - var(--bottom-inset));
+  flex: 1 0 auto;
   padding: 0.5rem 0;
   word-wrap: break-word;
   white-space: pre-wrap;
@@ -84,7 +96,9 @@ html, body {
 .milkdown ul:has(> li[data-item-type="task"]):not(:has(> li:not([data-item-type="task"]))) { padding-left: 0; }
 .milkdown ul:has(> li:not([data-item-type="task"])) > li[data-item-type="task"] { padding-left: 0; }
 .milkdown ul:has(> li:not([data-item-type="task"])) > li[data-item-type="task"]::before { left: -1.4rem; }
-.milkdown li[data-item-type="task"] { list-style: none; position: relative; padding-left: 1.6rem; }
+/* touch-action: a horizontal swipe on a task reaches the editor (swipe left
+   to tick) instead of the page; vertical swipes still scroll. */
+.milkdown li[data-item-type="task"] { list-style: none; position: relative; padding-left: 1.6rem; touch-action: pan-y; }
 .milkdown li[data-item-type="task"]::before {
   content: "";
   position: absolute;
@@ -105,6 +119,24 @@ html, body {
   background-position: center;
 }
 .milkdown li[data-item-type="task"][data-checked="true"] > p { text-decoration: line-through; color: var(--ink4); }
+
+/* Just ticked (tap or swipe): the box pops, the line draws in. Same as the web. */
+.milkdown li.jn-task-ticked::before { animation: jn-tick-pop 320ms cubic-bezier(0.3, 1.4, 0.6, 1); }
+.milkdown li.jn-task-ticked > p { animation: jn-strike 380ms ease-out; }
+@keyframes jn-tick-pop {
+  0% { transform: scale(0.7); }
+  60% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+@keyframes jn-strike {
+  from { text-decoration-color: transparent; color: var(--ink2); }
+  to { text-decoration-color: currentColor; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .milkdown li.jn-task-ticked::before, .milkdown li.jn-task-ticked > p { animation: none; }
+}
+:root[data-reduce-motion] .milkdown li.jn-task-ticked::before,
+:root[data-reduce-motion] .milkdown li.jn-task-ticked > p { animation: none; }
 
 .milkdown blockquote {
   border-left: 3px solid var(--accentText);

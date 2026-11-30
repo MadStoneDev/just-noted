@@ -92,3 +92,42 @@ describe("drawer widths", () => {
     expect(drawerLayout(400, 72).stages).toEqual([0, 328, 400]);
   });
 });
+
+import { openSwipeDecision, pointInRects, OPEN_ACTIVATE_DX, OPEN_LONG_PRESS_MS } from "./drawer-math";
+
+describe("opening the drawer (rightward swipe from anywhere)", () => {
+  it("a clear rightward swipe opens it, wherever it starts", () => {
+    expect(openSwipeDecision(5, 1, 30, false)).toBe("wait");
+    expect(openSwipeDecision(OPEN_ACTIVATE_DX, 2, 60, false)).toBe("activate");
+    expect(openSwipeDecision(40, 10, 80, false)).toBe("activate");
+  });
+
+  it("leftward swipes never open it (tick a task, scroll a table back)", () => {
+    expect(openSwipeDecision(-9, 0, 30, false)).toBe("fail");
+    expect(openSwipeDecision(-60, 2, 80, false)).toBe("fail");
+  });
+
+  it("vertical scrolling isn't an opening swipe", () => {
+    expect(openSwipeDecision(4, 20, 40, false)).toBe("fail");
+    expect(openSwipeDecision(16, 30, 60, false)).toBe("fail");
+    expect(openSwipeDecision(20, 18, 60, false)).toBe("wait"); // diagonal: not yet clear
+  });
+
+  it("a swipe that starts on a horizontally scrollable table or code block scrolls it instead", () => {
+    expect(openSwipeDecision(80, 0, 60, true)).toBe("fail");
+  });
+
+  it("a long-press followed by a drag is text selection, not the drawer", () => {
+    expect(openSwipeDecision(2, 1, OPEN_LONG_PRESS_MS + 50, false)).toBe("fail");
+    expect(openSwipeDecision(OPEN_ACTIVATE_DX + 1, 0, OPEN_LONG_PRESS_MS + 50, false)).toBe("fail");
+    // A fast, decisive swipe after a short pause still opens it.
+    expect(openSwipeDecision(60, 2, OPEN_LONG_PRESS_MS + 50, false)).toBe("activate");
+  });
+
+  it("pointInRects", () => {
+    const rects = [{ x: 20, y: 300, w: 300, h: 120 }];
+    expect(pointInRects(100, 350, rects)).toBe(true);
+    expect(pointInRects(100, 450, rects)).toBe(false);
+    expect(pointInRects(100, 350, [])).toBe(false);
+  });
+});

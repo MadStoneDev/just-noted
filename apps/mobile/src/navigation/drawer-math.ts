@@ -89,3 +89,47 @@ export function drawerTranslateX(pos: number, layout: DrawerLayout): number {
   "worklet";
   return pos - layout.total;
 }
+
+// ── Opening the closed drawer: a rightward swipe from anywhere ─────────────
+// Not edge-only: Android's Back gesture owns the screen edges. The swipe
+// activates only once it's clearly rightward and horizontal, so taps,
+// vertical scrolling, text selection and leftward swipes (tick a task) are
+// left alone, and never when it starts on something that scrolls sideways
+// (a wide table or code block in the note). The formatting bar isn't covered
+// by the opening gesture at all (navigation/drawer.tsx).
+
+export const OPEN_ACTIVATE_DX = 16;
+export const OPEN_FAIL_DY = 12;
+/** A press held this long before moving is a long-press (text selection), not a swipe. */
+export const OPEN_LONG_PRESS_MS = 350;
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function pointInRects(x: number, y: number, rects: readonly Rect[]): boolean {
+  "worklet";
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
+  }
+  return false;
+}
+
+export type OpenDecision = "wait" | "activate" | "fail";
+
+export function openSwipeDecision(dx: number, dy: number, msSinceDown: number, startsOnScrollable: boolean): OpenDecision {
+  "worklet";
+  if (startsOnScrollable) return "fail";
+  if (dx < -8) return "fail"; // leftward: a task swipe, scrolling, selecting
+  if (Math.abs(dy) > OPEN_FAIL_DY && Math.abs(dy) > Math.abs(dx)) return "fail"; // vertical scroll
+  if (dx >= OPEN_ACTIVATE_DX && dx > Math.abs(dy) * 1.5) {
+    // Moved only after a long-press: dragging a selection, not opening the drawer.
+    return msSinceDown > OPEN_LONG_PRESS_MS && dx < OPEN_ACTIVATE_DX + 4 ? "fail" : "activate";
+  }
+  if (msSinceDown > OPEN_LONG_PRESS_MS && Math.abs(dx) < 6 && Math.abs(dy) < 6) return "fail";
+  return "wait";
+}

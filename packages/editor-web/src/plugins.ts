@@ -5,8 +5,10 @@
 import { parserCtx } from "@milkdown/core";
 import { $prose } from "@milkdown/utils";
 import { keymap } from "@milkdown/prose/keymap";
-import { Plugin, PluginKey } from "@milkdown/prose/state";
+import { Plugin, PluginKey, TextSelection, type Command, type Transaction } from "@milkdown/prose/state";
 import { Slice } from "@milkdown/prose/model";
+import { joinBackward, joinTextblockBackward } from "@milkdown/prose/commands";
+import { Decoration, DecorationSet, type EditorView } from "@milkdown/prose/view";
 
 // Markdown-on-paste. When someone pastes plain text that contains Markdown
 // (### headings, **bold**, - lists, > quotes, ``` fences, [links](…)), convert
@@ -175,3 +177,184 @@ export const inputRuleUndo = $prose(
       },
     }),
 );
+
+// ── Soft line break (Shift+Enter) everywhere ────────────────────────────────
+// Desktop Shift+Enter reaches Milkdown's hardbreak keymap as a keydown. On
+// Android, Gboard's Shift+Enter arrives as a `beforeinput` with inputType
+// "insertLineBreak" and no usable keydown; ProseMirror then read the DOM's
+// own <br>, which in a list item happened to become a hard break and in a
+// plain paragraph didn't. Handle the input event the same way everywhere.
+export const softBreak = $prose(
+  () =>
+    new Plugin({
+      key: new PluginKey("jn-soft-break"),
+      props: {
+        handleDOMEvents: {
+          beforeinput: (view, event) => {
+            if ((event as InputEvent).inputType !== "insertLineBreak" || !view.editable) return false;
+            const br = view.state.schema.nodes.hardbreak;
+            if (!br) return false;
+            event.preventDefault();
+            view.dispatch(view.state.tr.replaceSelectionWith(br.create()).scrollIntoView());
+            return true;
+          },
+        },
+      },
+    }),
+);
+
+// ── Backspace at the start of a list item joins it onto the previous line ───
+// ProseMirror's joinBackward merges the item into the previous one as a
+// second paragraph (a paragraph-sized gap inside one bullet). Join the text
+// onto the end of the previous item's line instead, as word processors do;
+// any nested list the item had comes along. Only for the first paragraph of
+// a list item that has a previous sibling; everything else is untouched.
+export const joinListItemBackward: Command = (state, dispatch) => {
+  const sel = state.selection;
+  if (!(sel instanceof TextSelection) || !sel.empty) return false;
+  const { $from } = sel;
+  if ($from.parentOffset !== 0 || !$from.parent.isTextblock) return false;
+  const d = $from.depth;
+  if (d < 2) return false;
+  const item = $from.node(d - 1);
+  if (item.type.name !== "list_item" || $from.index(d - 1) !== 0) return false;
+  if ($from.index(d - 2) === 0) return false; // first item: Milkdown's lift applies
+  let first: Transaction | null = null;
+  if (!joinBackward(state, (t) => (first = t))) return false;
+  if (!first) return false;
+  const firstTr = first as Transaction;
+  const mid = state.apply(firstTr);
+  let second: Transaction | null = null;
+  joinTextblockBackward(mid, (t) => (second = t));
+  if (!dispatch) return true;
+  if (!second) {
+    dispatch(firstTr.scrollIntoView());
+    return true;
+  }
+  const secondTr = second as Transaction;
+  const tr = state.tr;
+  for (const step of firstTr.steps) tr.step(step);
+  for (const step of secondTr.steps) tr.step(step);
+  tr.setSelection(TextSelection.create(tr.doc, secondTr.selection.from));
+  dispatch(tr.scrollIntoView());
+  return true;
+};
+
+export const listItemBackspace = $prose(() => keymap({ Backspace: joinListItemBackward }));
+
+// ── Task checkboxes: tap to tick ────────────────────────────────────────────
+// The checkbox is the task item's ::before, in the item's left padding (an
+// all-task list) or in the bullet gutter left of it (a list mixing bullets and
+// tasks). Handled on mousedown / touchstart, before ProseMirror moves the caret,
+// so ticking never opens the keyboard or jumps the cursor.
+
+export interface TaskToggleOptions {
+  /** Called before the change is dispatched (the host's "user input" signal). */
+  onBeforeEdit?: () => void;
+  /** Called after a task was ticked (true) or unticked (false). */
+  onToggled?: (checked: boolean) => void;
+}
+
+/** Whether a point (client coordinates) hits a task item's checkbox. */
+export function taskCheckboxHit(li: HTMLElement, clientX: number): boolean {
+  const rect = li.getBoundingClientRect();
+  const x = clientX - rect.left;
+  const padded = parseFloat(getComputedStyle(li).paddingLeft) > 0;
+  return padded ? x >= -4 && x <= 28 : x >= -28 && x <= 2;
+}
+
+/** Tick / untick the task item whose DOM is `li`. True if it toggled. */
+export function toggleTaskItem(view: EditorView, li: HTMLElement, opts: TaskToggleOptions = {}): boolean {
+  if (!view.editable) return false;
+  let pos: number;
+  try {
+    pos = view.posAtDOM(li, 0);
+  } catch {
+    return false;
+  }
+  const $pos = view.state.doc.resolve(pos);
+  for (let d = $pos.depth; d > 0; d--) {
+    const node = $pos.node(d);
+    if (node.type.name !== "list_item" || node.attrs.checked == null) continue;
+    const from = $pos.before(d);
+    const checked = !node.attrs.checked;
+    opts.onBeforeEdit?.();
+    const tr = view.state.tr.setNodeMarkup(from, undefined, { ...node.attrs, checked });
+    // A short tick + strike-through animation (CSS: .jn-task-ticked), as a
+    // node decoration: a class set on the DOM by hand is undone by
+    // ProseMirror's own redraw.
+    if (checked) tr.setMeta(taskTickKey, { add: from });
+    view.dispatch(tr);
+    if (checked) {
+      setTimeout(() => {
+        try {
+          view.dispatch(view.state.tr.setMeta(taskTickKey, { clear: true }).setMeta("addToHistory", false));
+        } catch {
+          // editor gone
+        }
+      }, TICK_MS);
+    }
+    opts.onToggled?.(checked);
+    return true;
+  }
+  return false;
+}
+
+const TICK_MS = 450;
+const taskTickKey = new PluginKey<DecorationSet>("jn-task-tick");
+const taskTickDecorations = $prose(
+  () =>
+    new Plugin<DecorationSet>({
+      key: taskTickKey,
+      state: {
+        init: () => DecorationSet.empty,
+        apply(tr, set) {
+          const meta = tr.getMeta(taskTickKey) as { add?: number; clear?: boolean } | undefined;
+          if (meta?.clear) return DecorationSet.empty;
+          set = set.map(tr.mapping, tr.doc);
+          if (meta?.add !== undefined) {
+            const node = tr.doc.nodeAt(meta.add);
+            if (node) set = set.add(tr.doc, [Decoration.node(meta.add, meta.add + node.nodeSize, { class: "jn-task-ticked" })]);
+          }
+          return set;
+        },
+      },
+      props: { decorations: (state) => taskTickKey.getState(state) },
+    }),
+);
+
+export function taskCheckbox(opts: TaskToggleOptions = {}) {
+  // A tap is touchstart … then the browser's emulated mousedown. ProseMirror's
+  // touchstart listener is passive, so preventDefault can't stop the second
+  // one: ignore a mouse press that follows a touch toggle.
+  let lastTouchToggle = 0;
+  const press = (view: EditorView, event: Event, clientX: number, touch: boolean): boolean => {
+    const target = event.target as HTMLElement | null;
+    const li = target?.closest?.("li[data-item-type='task']") as HTMLElement | null;
+    if (!li || !view.dom.contains(li) || !view.editable) return false;
+    if (!taskCheckboxHit(li, clientX)) return false;
+    if (event.cancelable) event.preventDefault();
+    if (!touch && Date.now() - lastTouchToggle < 800) return true;
+    const done = toggleTaskItem(view, li, opts);
+    if (done && touch) lastTouchToggle = Date.now();
+    return done;
+  };
+  return [
+    taskTickDecorations,
+    $prose(
+    () =>
+      new Plugin({
+        key: new PluginKey("jn-task-checkbox"),
+        props: {
+          handleDOMEvents: {
+            mousedown: (view, event) => press(view, event, (event as MouseEvent).clientX, false),
+            touchstart: (view, event) => {
+              const t = (event as TouchEvent).touches[0];
+              return t ? press(view, event, t.clientX, true) : false;
+            },
+          },
+        },
+      }),
+    ),
+  ];
+}

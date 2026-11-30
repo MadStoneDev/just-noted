@@ -8,7 +8,10 @@
 //            Notifications, Roadmap, Settings, account)
 //
 // Gestures (react-native-gesture-handler 3 + Reanimated 4, on the UI thread):
-//  - Closed: a swipe that starts at the left edge opens the panel.
+//  - Closed: a clear rightward swipe anywhere on the header or the note opens
+//    the panel (not edge-only: Android's Back gesture owns the edges). Never
+//    from the formatting bar, a wide table or a code block: their sideways
+//    scrolling wins.
 //  - Open: a swipe anywhere on the drawer or the dimmed editor moves it.
 //    A slow swipe moves one stage (rail first when closing); a fling closing
 //    closes both at once. Rules and thresholds: drawer-math.ts.
@@ -20,8 +23,16 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { BackHandler, StyleSheet, useWindowDimensions, View } from "react-native";
-import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
+import {
+  GestureDetector,
+  GestureStateManager,
+  useCompetingGestures,
+  usePanGesture,
+  useTapGesture,
+  type PanGesture,
+} from "react-native-gesture-handler";
 import Animated, {
+  type SharedValue,
   Easing,
   interpolate,
   useAnimatedStyle,
@@ -31,11 +42,18 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { clampDrag, drawerLayout, drawerTranslateX, settleTarget, stagePositions } from "./drawer-math";
+import {
+  clampDrag,
+  drawerLayout,
+  drawerTranslateX,
+  openSwipeDecision,
+  pointInRects,
+  settleTarget,
+  stagePositions,
+  type Rect,
+} from "./drawer-math";
 
 export const RAIL_WIDTH = 72;
-/** How far from the left edge a swipe may start to open the closed drawer. */
-const EDGE_WIDTH = 24;
 const DURATION = 240;
 
 export type DrawerStage = 0 | 1 | 2;
@@ -44,9 +62,23 @@ interface DrawerControl {
   stage: DrawerStage;
   open: (stage?: 1 | 2) => void;
   close: () => void;
+  /**
+   * Opening gestures for the closed drawer: wrap the header and the note area
+   * in a GestureDetector with these (one gesture per detector). Not the
+   * formatting bar: its own horizontal scrolling always wins there.
+   */
+  openGestures: { header: PanGesture; content: PanGesture } | null;
+  /** Areas (window coordinates) where a swipe scrolls sideways and must not open the drawer. */
+  scrollableRects: SharedValue<Rect[]> | null;
 }
 
-const DrawerCtx = createContext<DrawerControl>({ stage: 0, open: () => {}, close: () => {} });
+const DrawerCtx = createContext<DrawerControl>({
+  stage: 0,
+  open: () => {},
+  close: () => {},
+  openGestures: null,
+  scrollableRects: null,
+});
 export const useDrawer = () => useContext(DrawerCtx);
 
 export function TwoStageDrawer({
@@ -95,13 +127,62 @@ export function TwoStageDrawer({
     [pos, reduceMotion, settledAt],
   );
 
+  // ── Opening the closed drawer: a clear rightward swipe from anywhere
+  // (drawer-math.ts openSwipeDecision). Manually activated, so the note keeps
+  // every touch (taps, scrolling, selecting, leftward task swipes) until the
+  // swipe is unmistakably the drawer's.
+  const scrollableRects = useSharedValue<Rect[]>([]);
+  const downX = useSharedValue(0);
+  const downY = useSharedValue(0);
+  const downAt = useSharedValue(0);
+  const downOnScrollable = useSharedValue(false);
+  const openCallbacks = {
+    manualActivation: true,
+    onTouchesDown: (e: { allTouches: { absoluteX: number; absoluteY: number }[] }) => {
+      "worklet";
+      const t = e.allTouches[0];
+      if (!t) return;
+      downX.value = t.absoluteX;
+      downY.value = t.absoluteY;
+      downAt.value = Date.now();
+      downOnScrollable.value = pointInRects(t.absoluteX, t.absoluteY, scrollableRects.value);
+    },
+    onTouchesMove: (e: { handlerTag: number; allTouches: { absoluteX: number; absoluteY: number }[] }) => {
+      "worklet";
+      const t = e.allTouches[0];
+      if (!t || e.allTouches.length > 1) {
+        GestureStateManager.fail(e.handlerTag);
+        return;
+      }
+      const d = openSwipeDecision(t.absoluteX - downX.value, t.absoluteY - downY.value, Date.now() - downAt.value, downOnScrollable.value);
+      if (d === "activate") GestureStateManager.activate(e.handlerTag);
+      else if (d === "fail") GestureStateManager.fail(e.handlerTag);
+    },
+    onBegin: () => {
+      "worklet";
+      start.value = pos.value;
+    },
+    onUpdate: (e: { translationX: number }) => {
+      "worklet";
+      pos.value = clampDrag(start.value, e.translationX, panelW, RAIL_WIDTH);
+    },
+    onDeactivate: (e: { velocityX: number }) => {
+      "worklet";
+      settleUI(settleTarget(start.value, pos.value, e.velocityX, panelW, RAIL_WIDTH));
+    },
+  };
+  const headerOpen = usePanGesture(openCallbacks);
+  const contentOpen = usePanGesture(openCallbacks);
+
   const control = useMemo<DrawerControl>(
     () => ({
       stage,
       open: (s = 1) => goTo(stagePositions(panelW, RAIL_WIDTH)[s]),
       close: () => goTo(0),
+      openGestures: { header: headerOpen, content: contentOpen },
+      scrollableRects,
     }),
-    [stage, goTo, panelW],
+    [stage, goTo, panelW, headerOpen, contentOpen, scrollableRects],
   );
 
   // Android back: one stage at a time.
@@ -136,8 +217,7 @@ export function TwoStageDrawer({
       settleUI(settleTarget(start.value, pos.value, e.velocityX, panelW, RAIL_WIDTH));
     },
   };
-  // Two detectors, one per surface: the edge strip (closed) and the drawer + scrim (open).
-  const edgePan = usePanGesture(callbacks);
+  // The open drawer and its scrim: drag either way (drawer-math settleTarget).
   const drawerPan = usePanGesture(callbacks);
   // The dimmed editor: drag it like the drawer, or tap it to close.
   const scrimPan = usePanGesture(callbacks);
@@ -161,12 +241,6 @@ export function TwoStageDrawer({
     <DrawerCtx.Provider value={control}>
       <View style={styles.fill}>
         {children}
-
-        {stage === 0 ? (
-          <GestureDetector gesture={edgePan}>
-            <View style={[styles.edge, { top: insets.top + 56 }]} accessible={false} />
-          </GestureDetector>
-        ) : null}
 
         <GestureDetector gesture={scrimGesture}>
           <Animated.View
@@ -202,7 +276,6 @@ export function TwoStageDrawer({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  edge: { position: "absolute", left: 0, bottom: 0, width: EDGE_WIDTH },
   scrim: { backgroundColor: "#000" },
   drawer: {
     position: "absolute",

@@ -36,10 +36,19 @@ import type { EditorView } from "@milkdown/prose/view";
 import { EDITING_INPUT_EVENTS, isEditingInputEvent } from "@justnoted/core/editor-save-decision";
 import { cleanCorruptedMarkdown, markdownStringifyOptions, emptyLineMarker } from "../markdown-io";
 import { highlight } from "../highlight-plugin";
-import { markdownPaste, codeBlockEscape, inputRuleUndo } from "../plugins";
+import {
+  markdownPaste,
+  codeBlockEscape,
+  inputRuleUndo,
+  softBreak,
+  listItemBackspace,
+  taskCheckbox,
+  toggleTaskItem,
+} from "../plugins";
+import { taskSwipeCommits, taskSwipeMove, taskSwipeShift, type TaskSwipeState } from "../task-swipe";
 import { htmlToMarkdown } from "../html-to-markdown";
 import { computeActive, createFormatActions, type ActiveState } from "../format-commands";
-import { BRIDGE_VERSION, type EditorTheme, type FormatCommand, type FromEditor, type ToEditor } from "../bridge";
+import { BRIDGE_VERSION, type EditorTheme, type FormatCommand, type FromEditor, type HScrollRect, type ToEditor } from "../bridge";
 
 declare global {
   interface Window {
@@ -68,6 +77,8 @@ function applyTheme(t: EditorTheme): void {
   r.setProperty("--editor-font-size", `${t.fontSize}px`);
   r.setProperty("--bottom-inset", `${t.bottomInset}px`);
   document.documentElement.dataset.scheme = t.scheme;
+  if (t.reduceMotion) document.documentElement.dataset.reduceMotion = "1";
+  else delete document.documentElement.dataset.reduceMotion;
 }
 if (window.__jnTheme) applyTheme(window.__jnTheme);
 
@@ -114,25 +125,10 @@ const seedEmittedDoc = $prose(
     }),
 );
 
-// Tap a task item's checkbox (drawn with ::before in the left gutter) to tick it.
-const taskToggle = $prose(
-  () =>
-    new Plugin({
-      key: new PluginKey("JN_TASK_TOGGLE"),
-      props: {
-        handleClickOn(view, _pos, node, nodePos, event, direct) {
-          if (readOnly || node.type.name !== "list_item" || node.attrs.checked == null) return false;
-          const dom = view.nodeDOM(nodePos) as HTMLElement | null;
-          if (!dom || !direct) return false;
-          const rect = dom.getBoundingClientRect();
-          if (event.clientX - rect.left > 28) return false;
-          inputSeen();
-          view.dispatch(view.state.tr.setNodeMarkup(nodePos, undefined, { ...node.attrs, checked: !node.attrs.checked }));
-          return true;
-        },
-      },
-    }),
-);
+const taskOpts = {
+  onBeforeEdit: () => inputSeen(),
+  onToggled: () => post({ type: "haptic", style: "light" }),
+};
 
 function reportSelection(view: EditorView): void {
   if (!noteId) return;
@@ -197,9 +193,10 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
       ctx.set(editorViewOptionsCtx, {
         editable: () => !readOnly,
         attributes: { spellcheck: "true", autocapitalize: "sentences", autocorrect: "on" },
-        // Keep the caret clear of the formatting bar / keyboard edge.
-        scrollMargin: { top: 24, bottom: 96, left: 0, right: 0 },
-        scrollThreshold: { top: 24, bottom: 96, left: 0, right: 0 },
+        // A small, fixed margin between the caret line and the bottom of the
+        // WebView (which ends at the formatting bar).
+        scrollMargin: { top: 24, bottom: 24, left: 0, right: 0 },
+        scrollThreshold: { top: 24, bottom: 24, left: 0, right: 0 },
       });
       ctx.set(defaultValueCtx, initial);
       ctx.set(remarkStringifyOptionsCtx, markdownStringifyOptions);
@@ -231,7 +228,9 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
     .use(cursor)
     .use(codeBlockEscape)
     .use(inputRuleUndo)
-    .use(taskToggle)
+    .use(listItemBackspace)
+    .use(softBreak)
+    .use(taskCheckbox(taskOpts))
     .use(seedEmittedDoc);
 
   const created = await made.create();
@@ -242,6 +241,7 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
   editor = created;
   noteId = id;
   post({ type: "loaded", noteId: id });
+  scheduleRects();
   if (msg.focus && !readOnly) focusEnd();
 }
 
@@ -283,6 +283,8 @@ function runCommand(c: FormatCommand): void {
     case "outdent": return actions.outdent();
     case "heading": return actions.heading(c.level);
     case "list": return actions.list(c.kind);
+    case "lineBreak": return actions.lineBreak();
+    case "checklist": return actions.checklist();
     case "undo":
     case "redo":
       inputSeen();
@@ -305,6 +307,86 @@ for (const t of EDITING_INPUT_EVENTS) {
     true,
   );
 }
+
+// ── Swipe left on a task item to tick it (again to untick) ─────────────────
+// Leftward only (the app's drawer opens on rightward swipes). Task items are
+// `touch-action: pan-y` (editor.css), so a horizontal move reaches us instead
+// of the page; vertical moves still scroll.
+let swipe: { li: HTMLElement; x: number; y: number; state: TaskSwipeState } | null = null;
+
+host.addEventListener(
+  "touchstart",
+  (e) => {
+    swipe = null;
+    const t = e.touches[0];
+    if (!t || e.touches.length > 1 || readOnly) return;
+    const li = (e.target as HTMLElement | null)?.closest?.("li[data-item-type='task']") as HTMLElement | null;
+    if (li) swipe = { li, x: t.clientX, y: t.clientY, state: "undecided" };
+  },
+  { passive: true },
+);
+
+host.addEventListener(
+  "touchmove",
+  (e) => {
+    if (!swipe) return;
+    const t = e.touches[0];
+    if (!t) return;
+    const dx = t.clientX - swipe.x;
+    const dy = t.clientY - swipe.y;
+    swipe.state = taskSwipeMove(swipe.state, dx, dy);
+    if (swipe.state !== "swiping") return;
+    e.preventDefault();
+    swipe.li.style.transition = "none";
+    swipe.li.style.transform = document.documentElement.dataset.reduceMotion ? "" : `translateX(${taskSwipeShift(dx)}px)`;
+  },
+  { passive: false },
+);
+
+const endSwipe = (e: TouchEvent, cancelled: boolean) => {
+  const s = swipe;
+  swipe = null;
+  if (!s || s.state !== "swiping") return;
+  const t = e.changedTouches[0];
+  const dx = t ? t.clientX - s.x : 0;
+  // No caret move, no keyboard: this touch was a swipe.
+  if (e.cancelable) e.preventDefault();
+  s.li.style.transition = document.documentElement.dataset.reduceMotion ? "none" : "transform 180ms ease-out";
+  s.li.style.transform = "";
+  const v = view();
+  if (!cancelled && v && taskSwipeCommits(s.state, dx)) toggleTaskItem(v, s.li, taskOpts);
+};
+host.addEventListener("touchend", (e) => endSwipe(e, false), { passive: false });
+host.addEventListener("touchcancel", (e) => endSwipe(e, true), { passive: false });
+
+// ── Horizontally scrollable regions, for the app's drawer gesture ──────────
+// A wide table or code block scrolls sideways; a swipe that starts on one must
+// scroll it, never open the drawer. Their on-screen rectangles go to the app
+// whenever they change (load, edits, scrolling, resizing).
+let lastRects = "";
+let rectsQueued = false;
+function sendRects(): void {
+  rectsQueued = false;
+  const rects: HScrollRect[] = [];
+  host.querySelectorAll<HTMLElement>("table, pre, .tableWrapper").forEach((el) => {
+    if (el.scrollWidth <= el.clientWidth + 1) return;
+    const r = el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) return;
+    rects.push({ x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) });
+  });
+  const key = JSON.stringify(rects);
+  if (key === lastRects) return;
+  lastRects = key;
+  post({ type: "hscrollRects", rects });
+}
+function scheduleRects(): void {
+  if (rectsQueued) return;
+  rectsQueued = true;
+  requestAnimationFrame(sendRects);
+}
+window.addEventListener("scroll", scheduleRects, { passive: true });
+window.addEventListener("resize", scheduleRects);
+new MutationObserver(scheduleRects).observe(host, { childList: true, subtree: true, characterData: true });
 
 // The keyboard opening shrinks the WebView: keep the caret in view.
 let resizeTimer: ReturnType<typeof setTimeout> | null = null;

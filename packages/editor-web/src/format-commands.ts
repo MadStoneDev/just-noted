@@ -24,6 +24,7 @@ import {
   wrapInOrderedListCommand,
   wrapInBlockquoteCommand,
   insertHrCommand,
+  insertHardbreakCommand,
   insertImageCommand,
   turnIntoTextCommand,
   createCodeBlockCommand,
@@ -107,6 +108,13 @@ export interface FormatActions {
   table: () => void;
   image: () => void;
   hr: () => void;
+  /** A soft line break, the same as Shift+Enter. */
+  lineBreak: () => void;
+  /**
+   * The selected lines (or the caret's) become task items; when every list
+   * item in the selection is already a task, they go back to bullets.
+   */
+  checklist: () => void;
 }
 
 export interface FormatOptions {
@@ -311,7 +319,56 @@ export function createFormatActions(getEditor: () => Editor | undefined, opts: F
     });
   };
 
+  const listItemsIn = (state: EditorState): { pos: number; checked: unknown }[] => {
+    const out: { pos: number; checked: unknown }[] = [];
+    const { from, to, $from } = state.selection;
+    // The caret's own item counts even when the selection is empty.
+    const lo = Math.min(from, $from.start($from.depth));
+    state.doc.nodesBetween(lo, Math.max(to, from), (node, pos) => {
+      if (node.type.name === "list_item") out.push({ pos, checked: node.attrs.checked });
+      return true;
+    });
+    // Only items whose own first line is in the selection (not every ancestor).
+    return out.filter((it) => {
+      const node = state.doc.nodeAt(it.pos);
+      if (!node) return false;
+      const end = it.pos + 1 + (node.firstChild?.nodeSize ?? 0);
+      return end >= from && it.pos <= Math.max(to, from);
+    });
+  };
+
+  const checklist = () => {
+    withView((view, state) => {
+      const items = listItemsIn(state);
+      if (items.length === 0) {
+        // Plain lines: make them a list first, then tick-boxes.
+        run(wrapInBulletListCommand.key);
+        setTimeout(() => {
+          const s2 = view.state;
+          let tr = s2.tr;
+          for (const it of listItemsIn(s2)) {
+            const node = tr.doc.nodeAt(it.pos);
+            if (node) tr = tr.setNodeMarkup(it.pos, undefined, { ...node.attrs, checked: false });
+          }
+          if (tr.docChanged) view.dispatch(tr);
+        }, 0);
+        return;
+      }
+      const allTasks = items.every((it) => it.checked != null);
+      let tr = state.tr;
+      for (const it of items) {
+        const node = tr.doc.nodeAt(it.pos);
+        if (!node) continue;
+        if (allTasks) tr = tr.setNodeMarkup(it.pos, undefined, { ...node.attrs, checked: null });
+        else if (node.attrs.checked == null) tr = tr.setNodeMarkup(it.pos, undefined, { ...node.attrs, checked: false });
+      }
+      if (tr.docChanged) view.dispatch(tr);
+    });
+  };
+
   return {
+    lineBreak: () => run(insertHardbreakCommand.key),
+    checklist,
     bold: () => run(toggleStrongCommand.key),
     italic: () => run(toggleEmphasisCommand.key),
     strike: () => run(toggleStrikethroughCommand.key),

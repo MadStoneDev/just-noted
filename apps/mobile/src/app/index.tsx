@@ -5,6 +5,7 @@ import { IconAlertTriangle, IconCloudUpload, IconDots, IconMenu2, IconPin, IconP
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BackendBadge } from "@/components/backend-badge";
 import { NoteEditor, type NoteEditorHandle } from "@/editor/note-editor";
@@ -162,6 +163,13 @@ function ActivePanel(props: {
   );
 }
 
+// The header takes part in the drawer's opening swipe too (rightward, from anywhere).
+function HeaderGesture({ children }: { children: React.ReactNode }) {
+  const drawer = useDrawer();
+  if (!drawer.openGestures) return <>{children}</>;
+  return <GestureDetector gesture={drawer.openGestures.header}>{children}</GestureDetector>;
+}
+
 function EditorScreen({
   note,
   editorRef,
@@ -197,90 +205,92 @@ function EditorScreen({
 
   return (
     <View style={[s.screen, { paddingTop: insets.top }]}>
-      <View style={s.header}>
-        <Pressable
-          onPress={() => {
-            editorRef.current?.blur();
-            drawer.open(1);
-          }}
-          accessibilityRole="button"
-          accessibilityLabel="Open menu"
-          hitSlop={8}
-          style={s.iconBtn}
-        >
-          <IconMenu2 size={24} color={theme.colors.ink2} strokeWidth={1.8} />
-        </Pressable>
-        <BackendBadge />
-        {note ? (
-          <TextInput
-            value={title}
-            onChangeText={setTitle}
-            onFocus={() => (editingTitle.current = true)}
-            onBlur={saveTitle}
-            onSubmitEditing={saveTitle}
-            returnKeyType="done"
-            style={s.title}
-            placeholder="Untitled"
-            placeholderTextColor={theme.colors.ink5}
-            accessibilityLabel="Note title"
-            maxLength={500}
-          />
-        ) : (
-          <Text style={[s.title, s.titleEmpty]}>JustNoted</Text>
-        )}
-        {note ? (
-          <>
-            {state !== "synced" ? (
+      <HeaderGesture>
+        <View style={s.header}>
+          <Pressable
+            onPress={() => {
+              editorRef.current?.blur();
+              drawer.open(1);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Open menu"
+            hitSlop={8}
+            style={s.iconBtn}
+          >
+            <IconMenu2 size={24} color={theme.colors.ink2} strokeWidth={1.8} />
+          </Pressable>
+          <BackendBadge />
+          {note ? (
+            <TextInput
+              value={title}
+              onChangeText={setTitle}
+              onFocus={() => (editingTitle.current = true)}
+              onBlur={saveTitle}
+              onSubmitEditing={saveTitle}
+              returnKeyType="done"
+              style={s.title}
+              placeholder="Untitled"
+              placeholderTextColor={theme.colors.ink5}
+              accessibilityLabel="Note title"
+              maxLength={500}
+            />
+          ) : (
+            <Text style={[s.title, s.titleEmpty]}>JustNoted</Text>
+          )}
+          {note ? (
+            <>
+              {state !== "synced" ? (
+                <Pressable
+                  onPress={() =>
+                    Alert.alert(
+                      state === "problem" ? "Sync problem" : "Not synced yet",
+                      state === "problem"
+                        ? "This note hasn't reached the server after several tries. It's safe on this phone and keeps retrying."
+                        : "Saved on this phone. It syncs as soon as there's a connection.",
+                    )
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={state === "problem" ? "Sync problem" : "Not synced yet"}
+                  hitSlop={8}
+                  style={s.iconBtn}
+                >
+                  {state === "problem" ? (
+                    <IconAlertTriangle size={20} color={theme.colors.warn} />
+                  ) : (
+                    <IconCloudUpload size={20} color={theme.colors.ink5} />
+                  )}
+                </Pressable>
+              ) : null}
               <Pressable
-                onPress={() =>
-                  Alert.alert(
-                    state === "problem" ? "Sync problem" : "Not synced yet",
-                    state === "problem"
-                      ? "This note hasn't reached the server after several tries. It's safe on this phone and keeps retrying."
-                      : "Saved on this phone. It syncs as soon as there's a connection.",
-                  )
-                }
+                onPress={() => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  notes.setFields(note, { isPinned: !note.isPinned });
+                }}
                 accessibilityRole="button"
-                accessibilityLabel={state === "problem" ? "Sync problem" : "Not synced yet"}
+                accessibilityLabel={note.isPinned ? "Unpin" : "Pin"}
+                accessibilityState={{ selected: note.isPinned }}
                 hitSlop={8}
                 style={s.iconBtn}
               >
-                {state === "problem" ? (
-                  <IconAlertTriangle size={20} color={theme.colors.warn} />
+                {note.isPinned ? (
+                  <IconPinFilled size={20} color={theme.colors.accentText} />
                 ) : (
-                  <IconCloudUpload size={20} color={theme.colors.ink5} />
+                  <IconPin size={20} color={theme.colors.ink3} strokeWidth={1.8} />
                 )}
               </Pressable>
-            ) : null}
-            <Pressable
-              onPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                notes.setFields(note, { isPinned: !note.isPinned });
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={note.isPinned ? "Unpin" : "Pin"}
-              accessibilityState={{ selected: note.isPinned }}
-              hitSlop={8}
-              style={s.iconBtn}
-            >
-              {note.isPinned ? (
-                <IconPinFilled size={20} color={theme.colors.accentText} />
-              ) : (
-                <IconPin size={20} color={theme.colors.ink3} strokeWidth={1.8} />
-              )}
-            </Pressable>
-            <Pressable
-              onPress={() => noteActions(notes, note)}
-              accessibilityRole="button"
-              accessibilityLabel="More actions"
-              hitSlop={8}
-              style={s.iconBtn}
-            >
-              <IconDots size={20} color={theme.colors.ink3} />
-            </Pressable>
-          </>
-        ) : null}
-      </View>
+              <Pressable
+                onPress={() => noteActions(notes, note)}
+                accessibilityRole="button"
+                accessibilityLabel="More actions"
+                hitSlop={8}
+                style={s.iconBtn}
+              >
+                <IconDots size={20} color={theme.colors.ink3} />
+              </Pressable>
+            </>
+          ) : null}
+        </View>
+      </HeaderGesture>
       {note || notes.loading ? (
         <View style={{ flex: 1 }}>
           <NoteEditor ref={editorRef} note={note} focusOnOpen={focusOnOpen} />

@@ -14,7 +14,7 @@
 import type { ActiveState } from "./active-state";
 
 /** Bump when a message changes shape. The app refuses a bundle with another version. */
-export const BRIDGE_VERSION = 1;
+export const BRIDGE_VERSION = 2;
 
 export interface EditorTheme {
   scheme: "light" | "dark";
@@ -35,12 +35,22 @@ export interface EditorTheme {
   };
   /** Body text size in px (the web's default is 18). */
   fontSize: number;
-  /** Bottom padding in px, so the last line can scroll above the formatting bar. */
+  /** Space below the last line, in px (the formatting bar sits outside the WebView). */
   bottomInset: number;
+  /** The OS's reduce-motion setting: no tick / strike / swipe animations. */
+  reduceMotion?: boolean;
+}
+
+/** A horizontally scrollable region (wide table, code block), in WebView viewport px. */
+export interface HScrollRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export type FormatCommand =
-  | { name: "bold" | "italic" | "strike" | "code" | "link" | "paragraph" | "blockquote" | "codeBlock" | "hr" | "indent" | "outdent" | "undo" | "redo" }
+  | { name: "bold" | "italic" | "strike" | "code" | "link" | "paragraph" | "blockquote" | "codeBlock" | "hr" | "indent" | "outdent" | "undo" | "redo" | "lineBreak" | "checklist" }
   | { name: "heading"; level: 1 | 2 | 3 }
   | { name: "list"; kind: "bullet" | "ordered" | "task" };
 
@@ -88,6 +98,13 @@ export type FromEditor =
   | { type: "focus"; noteId: string }
   | { type: "blur"; noteId: string }
   | { type: "askUrl"; requestId: string; label: string }
+  /** A task was ticked (tap or swipe): the app plays a light haptic. */
+  | { type: "haptic"; style: "light" }
+  /**
+   * Where horizontally scrollable content is (sent when it changes, including
+   * on scroll). A swipe starting there scrolls it and never opens the drawer.
+   */
+  | { type: "hscrollRects"; rects: HScrollRect[] }
   | { type: "error"; message: string };
 
 const FROM_TYPES = new Set([
@@ -100,6 +117,8 @@ const FROM_TYPES = new Set([
   "focus",
   "blur",
   "askUrl",
+  "haptic",
+  "hscrollRects",
   "error",
 ]);
 

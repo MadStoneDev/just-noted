@@ -34,3 +34,4 @@ export { default as IconTrash } from "@tabler/icons-react-native/IconTrash";
 export { default as IconUser } from "@tabler/icons-react-native/IconUser";
 export { default as IconUsers } from "@tabler/icons-react-native/IconUsers";
 export { default as IconX } from "@tabler/icons-react-native/IconX";
+export { default as IconCornerDownLeft } from "@tabler/icons-react-native/IconCornerDownLeft";

@@ -51,7 +51,7 @@ const SAMPLE = [
 
 test("reports ready with the bridge version", async ({ page }) => {
   await open(page);
-  expect((await msgs(page)).find((m) => m.type === "ready")).toEqual({ type: "ready", version: 1 });
+  expect((await msgs(page)).find((m) => m.type === "ready")).toEqual({ type: "ready", version: 2 });
 });
 
 test("opening a note sends no change, and flush reports nothing new", async ({ page }) => {
@@ -138,4 +138,174 @@ test("legacy HTML notes open as Markdown", async ({ page }) => {
   await open(page);
   await send(page, { type: "load", noteId: "h", markdown: "<p>Hi <strong>there</strong></p>", contentFormat: "html", readOnly: false, placeholder: "", focus: false });
   await expect(page.locator(".ProseMirror strong")).toHaveText("there");
+});
+
+// ── Round 2 (Android test): tasks, soft break, Backspace join, bottom gap ────
+
+const lastMd = async (page: Page) => (await msgs(page)).filter((m) => m.type === "change").at(-1)?.markdown?.trim();
+
+async function checkboxPoint(page: Page, nth = 0) {
+  return page.evaluate((i) => {
+    const li = document.querySelectorAll("li[data-item-type='task']")[i] as HTMLElement;
+    const r = li.getBoundingClientRect();
+    return { x: r.left + 8, y: r.top + 14 };
+  }, nth);
+}
+
+test("C9: tapping a task checkbox ticks it, reports input first, saves, and asks for a haptic", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "- [ ] buy milk\n- [ ] call home");
+  const p = await checkboxPoint(page, 0);
+  await page.touchscreen.tap(p.x, p.y);
+  await expect.poll(() => lastMd(page)).toBe("- [x] buy milk\n- [ ] call home");
+  const all = await msgs(page);
+  expect(all.findIndex((m) => m.type === "inputSeen")).toBeLessThan(all.findIndex((m) => m.type === "change"));
+  expect(all.some((m) => m.type === "haptic")).toBe(true);
+  // Tapping the box doesn't put the caret in the editor (no keyboard).
+  expect(await page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(false);
+  await page.touchscreen.tap(p.x, p.y);
+  await expect.poll(() => lastMd(page)).toBe("- [ ] buy milk\n- [ ] call home");
+});
+
+test("C9: a mouse click on the checkbox ticks it too (the web's path)", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "- [ ] one");
+  const p = await checkboxPoint(page);
+  await page.mouse.click(p.x, p.y);
+  await expect.poll(() => lastMd(page)).toBe("- [x] one");
+});
+
+test("17: swipe left on a task ticks it; again unticks; a short swipe doesn't", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "- [ ] water plants");
+  const swipeLeft = (dist: number) =>
+    page.evaluate((d) => {
+      const li = document.querySelector("li[data-item-type='task'] > p") as HTMLElement;
+      const r = li.getBoundingClientRect();
+      const x0 = r.left + r.width * 0.6;
+      const y = r.top + r.height / 2;
+      const mk = (x: number) => new Touch({ identifier: 1, target: li, clientX: x, clientY: y });
+      li.dispatchEvent(new TouchEvent("touchstart", { touches: [mk(x0)], changedTouches: [mk(x0)], bubbles: true, cancelable: true }));
+      for (let i = 1; i <= 6; i++) {
+        const t = mk(x0 - (d * i) / 6);
+        li.dispatchEvent(new TouchEvent("touchmove", { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
+      }
+      const end = mk(x0 - d);
+      li.dispatchEvent(new TouchEvent("touchend", { touches: [], changedTouches: [end], bubbles: true, cancelable: true }));
+    }, dist);
+  await swipeLeft(30);
+  await page.waitForTimeout(300);
+  expect((await msgs(page)).filter((m) => m.type === "change")).toEqual([]);
+  await swipeLeft(90);
+  // The tick animation runs (class set right after the toggle, removed after it).
+  expect(await page.evaluate(() => !!document.querySelector("li.jn-task-ticked"))).toBe(true);
+  await expect.poll(() => lastMd(page)).toBe("- [x] water plants");
+  await swipeLeft(90);
+  await expect.poll(() => lastMd(page)).toBe("- [ ] water plants");
+});
+
+test("12: Gboard's Shift+Enter (beforeinput insertLineBreak) is a soft break in a paragraph and a bullet", async ({ page }) => {
+  await open(page);
+  for (const [md, expected] of [
+    ["one", /^one(\\| {2})\ntwo$/],
+    ["- one", /^- one(\\| {2})\n {2}two$/],
+  ] as const) {
+    await loadNote(page, md, `n-${md}`);
+    await page.click(".ProseMirror");
+    await page.keyboard.press("End");
+    await page.evaluate(() => {
+      const pm = document.querySelector(".ProseMirror")!;
+      pm.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true }));
+    });
+    await page.keyboard.type("two");
+    await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "change" && m.noteId === `n-${md}`).at(-1)?.markdown?.trim()).toMatch(expected);
+  }
+});
+
+test("12: desktop Shift+Enter still makes the same soft break", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "one");
+  await page.click(".ProseMirror");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("two");
+  await expect.poll(() => lastMd(page)).toMatch(/^one(\\| {2})\ntwo$/);
+});
+
+test("8: the line-break button inserts the same soft break", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "one");
+  await page.click(".ProseMirror");
+  await page.keyboard.press("End");
+  await send(page, { type: "command", noteId: "n1", command: { name: "lineBreak" } });
+  await page.keyboard.type("two");
+  await expect.poll(() => lastMd(page)).toMatch(/^one(\\| {2})\ntwo$/);
+});
+
+test("11: Backspace at the start of a bullet joins its text onto the previous bullet's line", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "- one\n- two\n- three");
+  // Caret at the start of "two".
+  await page.evaluate(() => {
+    const p = document.querySelectorAll(".ProseMirror li > p")[1];
+    const r = document.createRange();
+    r.setStart(p.firstChild!, 0);
+    r.collapse(true);
+    const s = window.getSelection()!;
+    s.removeAllRanges();
+    s.addRange(r);
+  });
+  await page.focus(".ProseMirror");
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => lastMd(page)).toBe("- onetwo\n- three");
+  await page.keyboard.type("+");
+  await expect.poll(() => lastMd(page)).toBe("- one+two\n- three");
+});
+
+test("15: the checklist command turns lines into tasks and back", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "- a\n- b");
+  await page.click(".ProseMirror");
+  await page.keyboard.press("Control+a");
+  await send(page, { type: "command", noteId: "n1", command: { name: "checklist" } });
+  await expect.poll(() => lastMd(page)).toBe("- [ ] a\n- [ ] b");
+  await send(page, { type: "command", noteId: "n1", command: { name: "checklist" } });
+  await expect.poll(() => lastMd(page)).toBe("- a\n- b");
+  // Plain lines become a checklist too.
+  await loadNote(page, "plain", "n2");
+  await page.click(".ProseMirror");
+  await send(page, { type: "command", noteId: "n2", command: { name: "checklist" } });
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "change" && m.noteId === "n2").at(-1)?.markdown?.trim()).toBe("- [ ] plain");
+});
+
+test("9/10: the space below the last line is small and doesn't change while scrolling", async ({ page }) => {
+  await open(page);
+  await send(page, { type: "theme", theme: { scheme: "light", colors: {}, fontSize: 18, bottomInset: 24 } });
+  await loadNote(page, Array.from({ length: 80 }, (_, i) => `Line ${i + 1}`).join("\n\n"));
+  const gap = () =>
+    page.evaluate(() => {
+      const blocks = document.querySelectorAll(".ProseMirror > *");
+      const last = blocks[blocks.length - 1] as HTMLElement;
+      const se = document.scrollingElement!;
+      return Math.round(se.scrollHeight - (last.getBoundingClientRect().bottom + se.scrollTop));
+    });
+  const atTop = await gap();
+  await page.evaluate(() => window.scrollTo(0, document.scrollingElement!.scrollHeight));
+  await page.waitForTimeout(100);
+  const atBottom = await gap();
+  await page.evaluate(() => window.scrollTo(0, 400));
+  const mid = await gap();
+  expect(atBottom).toBe(atTop);
+  expect(mid).toBe(atTop);
+  expect(atTop).toBeLessThanOrEqual(60);
+});
+
+test("14: wide tables are reported as horizontally scrollable regions", async ({ page }) => {
+  await open(page);
+  const wide = "| " + Array.from({ length: 12 }, (_, i) => `column ${i}`).join(" | ") + " |\n|" + " - |".repeat(12) + "\n| " + Array.from({ length: 12 }, () => "x").join(" | ") + " |";
+  await loadNote(page, `Intro\n\n${wide}`);
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "hscrollRects").at(-1)?.rects?.length).toBe(1);
+  const r = (await msgs(page)).filter((m) => m.type === "hscrollRects").at(-1).rects[0];
+  expect(r.w).toBeGreaterThan(100);
+  expect(r.h).toBeGreaterThan(20);
 });

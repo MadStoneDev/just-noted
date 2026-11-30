@@ -31,7 +31,14 @@ import {
 } from "y-prosemirror";
 import { registerAnchorApi, type NoteAnchor } from "@/lib/note-anchor-bridge";
 import { highlight } from "./highlight-plugin";
-import { markdownPaste, codeBlockEscape, inputRuleUndo } from "@justnoted/editor-web/plugins";
+import {
+  markdownPaste,
+  codeBlockEscape,
+  inputRuleUndo,
+  softBreak,
+  listItemBackspace,
+  taskCheckbox,
+} from "@justnoted/editor-web/plugins";
 import {
   cleanCorruptedMarkdown,
   markdownStringifyOptions,
@@ -298,6 +305,13 @@ function MilkdownEditorInner({
       .use(codeBlockEscape)
       .use(noteSwitchKeys)
       .use(inputRuleUndo)
+      // Shared with the app's editor (packages/editor-web/plugins.ts): Backspace
+      // at the start of a list item joins onto the previous line; Shift+Enter
+      // from any input source is a soft break; task checkboxes tick on press,
+      // with the tick animation.
+      .use(listItemBackspace)
+      .use(softBreak)
+      .use(taskCheckbox({ onBeforeEdit: () => onUserInputRef.current?.() }))
       .use(seedEmittedDoc(emittedDocRef))
       .use(collabEnabled ? collab : []);
   }, []);
@@ -701,57 +715,12 @@ function MilkdownEditorInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collabConfig?.roomKey]);
 
-  const handleTaskClick = useCallback((e: React.MouseEvent) => {
-    const target = e.target as HTMLElement;
-    const li = target.closest("li[data-item-type='task']") as HTMLElement | null;
-    if (!li) return;
-
-    // Only toggle if click is in the checkbox area: the item's left padding in
-    // an all-task list, or the bullet gutter left of the item in a mixed list
-    // (where the item has no padding; see globals.css).
-    const rect = li.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const padded = parseFloat(getComputedStyle(li).paddingLeft) > 0;
-    if (clickX > (padded ? 28 : 0)) return; // past the checkbox area
-
-    e.preventDefault();
-    e.stopPropagation();
-
-    const editor = get();
-    if (!editor) return;
-    reportProgrammaticInput();
-
-    try {
-      editor.action((ctx: any) => {
-        const view = ctx.get(editorViewCtx) as any;
-        const pos = view.posAtDOM(li, 0);
-        const { state } = view;
-        const resolved = state.doc.resolve(pos);
-
-        // Walk up to find the list_item node
-        for (let d = resolved.depth; d >= 0; d--) {
-          const node = resolved.node(d);
-          if (node.type.name === "list_item" && node.attrs.checked != null) {
-            const from = resolved.before(d);
-            const tr = state.tr.setNodeMarkup(from, undefined, {
-              ...node.attrs,
-              checked: !node.attrs.checked,
-            });
-            view.dispatch(tr);
-            break;
-          }
-        }
-      });
-    } catch {}
-  }, [get, reportProgrammaticInput]);
-
   return (
     <div
       ref={containerRef}
       className={`milkdown relative ${className || ""}`}
       data-placeholder={placeholder}
       data-readonly={readOnly || undefined}
-      onClick={handleTaskClick}
     >
       {!readOnly && (
         <>
