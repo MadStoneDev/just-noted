@@ -97,6 +97,7 @@ Each of these is already pure TS with a test beside it unless noted.
 | Lists | `src/lib/filter-notes.ts`, `src/utils/notebook-tree.ts`, `src/utils/shared-active.ts`, `src/utils/format-date.ts`, `src/utils/word-count.ts` | Search on the web is client-side over the loaded notes (`filter-notes.ts`), so search ports for free |
 | Plans | `src/lib/plans.ts`, the pure part of `src/lib/subscription.ts` (`resolvePlanTier`, `billingStateFor`, `getLimits`) | |
 | Text tools | `src/lib/text-tools/*` except `platform.ts` | Only if the Tools pages are in v1 parity (Q3) |
+| Roadmap tabs | `src/utils/roadmap-tabs.ts` (`defaultRoadmapTab`, `nextTabIndex`, `panelIndexAt`) | The phone tab bar's rules, shared so both open on the same list (Q3, milestone d) |
 | Markdown I/O | `cleanCorruptedMarkdown` and the empty-line handling from `src/components/editor/markdown-io.ts` | The rest of `markdown-io.ts` imports Milkdown, so it lives in `packages/editor-web` |
 
 New in `packages/core`: a framework-free `SyncController` behind the adapter interfaces the readiness doc proposed (`LocalStore`, `Outbox`, `PendingDeletes`, `Mutex`, `NetworkMonitor`, `AppLifecycle`, `RealtimeSource`, `Backend`). The web adopts it first, wrapping its existing IndexedDB code, to prove the extraction before mobile depends on it.
@@ -207,6 +208,7 @@ Refactor each server action's body into a function taking `(supabase, userId, in
 - Collab: `GET/POST /collab/:target` (load and merge the Yjs doc; wraps `loadCollabState`/`saveCollabState`).
 - Guests: `GET /guest/notes`, `POST/PATCH/DELETE /guest/notes/:id`, `GET /guest/revision`, `POST /guest/recovery-key`, `POST /guest/recover`, `POST /guest/merge`, `POST /guest/move-to-account` (§4).
 - Sharing, chat, notifications, versions, export, R2 upload signing, account deletion, billing status/sync (§5), app config (§5 switch).
+- Roadmap (milestone d): `GET /roadmap/votes` (the signed-in caller's voted item ids; `roadmap_votes` is service-role only), `POST /roadmap/:id/vote` (toggle, returns `{voted, count}`), `POST /roadmap/suggestions` (`{title, body, category}`). The items themselves are read directly under RLS ("Public can read published roadmap items"). The bodies of `getRoadmap`/`toggleVote`/`submitSuggestion` in `src/app/actions/roadmapActions.ts` move to `lib/roadmap-service.ts`, taking the voter (`{userId}` or the web's guest `{voterKey}` cookie) as a parameter, so the web keeps its cookie voting and the API uses the bearer user.
 - Every handler: rate-limited, and checks `Origin`-free bearer auth (the cookie routes keep their existing `Origin` checks, e.g. `leave-save`).
 
 ---
@@ -394,11 +396,12 @@ Each ends with something you can test on your own iPhone and Android phone. Size
 - **Backend:** none new (background-write mode is on the notes endpoint already).
 - **Test on phone:** airplane mode, edit three notes, delete one, reconnect: all land, the deleted one never comes back. Edit the same note offline on the phone and online on the web: one conflicted copy, nothing lost. Sign out with unsynced edits offline: refused until "Sign out anyway". Two accounts on one phone: switch back and forth mid-edit, no note lands in the wrong account. Force-kill the WebView (Xcode debug, or a hidden dev menu action): text recovered.
 
-### (d) Notebooks, tags, search, version history (M)
+### (d) Notebooks, tags, search, version history, roadmap (M)
 
 - Notebooks (grid, tree, sub-notebooks, hidden, covers via R2 signing, word goals), tags, search (client-side, as on the web), version history (list, preview, restore through the editor so `inputSeen` fires), trash retention, export of a single note.
-- **Backend:** endpoints for any of these that use server-only code (cover upload signing, version restore, notebook cap). **Prerequisite: tier limits enforced in the DB** (readiness doc §c), since mobile reads/writes some of these tables directly.
-- **Test on phone:** everything you can do with notebooks/tags/history on the web, done on the phone, shows up on the web and the reverse; a Draft account hits the same caps on both.
+- **Roadmap (native screen, Q3):** opened from the rail (replacing the browser link milestone b shipped). The web's phone layout (`src/components/roadmap-view.tsx` below `lg`): the same four lists (Under review, Planned, In progress, Shipped) as full-width pages you swipe between (a horizontal pager), with the tab bar above showing each list's name and count; swiping moves the active tab, tapping a tab goes to its list. Opens on In progress, or the first list with items (`defaultRoadmapTab`, moved to `packages/core`). Items read from `roadmap_items` (published only, `sort_order`), each with its category badge, body and vote count. **Voting for signed-in users only** (the web also lets guests vote with a cookie; the app doesn't): a vote button that toggles, optimistic with the server's `{voted, count}` as the answer, a light haptic; guests see the counts and a "Sign in to vote" prompt. **"Suggest a feature"** (signed in): title, details, fix or feature, sent to `POST /api/v1/roadmap/suggestions`, which runs the same server logic as `submitSuggestion` (trimmed and length-capped, hidden as `under_review` until an admin approves it); the confirmation says so. Pull to refresh; works read-only offline from the last loaded board (cached in the account's or guest's SQLite `meta`).
+- **Backend:** endpoints for any of these that use server-only code (cover upload signing, version restore, notebook cap), and the three roadmap endpoints (§3) on `lib/roadmap-service.ts`, shared with `roadmapActions.ts`. **Prerequisite: tier limits enforced in the DB** (readiness doc §c), since mobile reads/writes some of these tables directly.
+- **Test on phone:** everything you can do with notebooks/tags/history on the web, done on the phone, shows up on the web and the reverse; a Draft account hits the same caps on both. Roadmap: same items, order and counts as the web's phone layout; swipe and tabs stay in step; vote on the phone and the web's count changes (and the reverse after a refresh); a guest can't vote; a suggestion shows up for the admin as under review and not on the public board.
 
 ### (e) Sharing and live collaboration (L)
 
@@ -452,7 +455,7 @@ Each ends with something you can test on your own iPhone and Android phone. Size
 - **Q2.** Stay on npm workspaces, or switch the repo to pnpm if React duplication becomes a problem?
   - **Decision:** npm workspaces. pnpm is not planned; the React-duplication mitigations in §1 apply.
 - **Q3.** Is the Tools section (word counter, case converter, SERP preview, OG tester, slug) part of v1 parity? Also the roadmap board, admin, the-what/the-how pages, writing sessions and AI tools?
-  - **Decision:** Not in v1: Tools, Roadmap, Admin, The What / The How. **In v1:** writing goals and stats (word-count goals, note stats, writing sessions). `src/lib/text-tools/*` therefore stays out of `packages/core` for now, except the word-count helpers the stats need. AI tools are not in v1 either (they've been removed from the app).
+  - **Decision:** Not in v1: Tools, Admin, The What / The How. **In v1:** writing goals and stats (word-count goals, note stats, writing sessions), and the **Roadmap** as a native screen (changed 2026-11-30, was "not in v1"): the web's phone layout (four lists, swipe + tab bar), voting for signed-in users, "Suggest a feature" through the API; milestone (d). `src/lib/text-tools/*` therefore stays out of `packages/core` for now, except the word-count helpers the stats need. AI tools are not in v1 either (they've been removed from the app).
 - **Q4.** If the Android editor prototype fails the gate, how much delay is acceptable before deciding between fixing it and a different editor?
   - **Decision:** One week. If Android typing fails the §2 gate and isn't fixed within a week, the editor decision reopens.
 - **Q5.** Allow switching accounts offline when the target account's access token is still valid? The web refuses all offline switches.
