@@ -6,7 +6,7 @@ import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { DEFAULT_LIST } from "@/lib/notes";
-import { useNotes } from "@/sync/notes-provider";
+import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 
 export function noteActions(notes: ReturnType<typeof useNotes>, note: CombinedNote, after?: () => void) {
@@ -18,6 +18,16 @@ export function noteActions(notes: ReturnType<typeof useNotes>, note: CombinedNo
         notes.setFields(note, { isPinned: !note.isPinned });
       },
     },
+    ...(notes.signedIn && note.source === "redis"
+      ? [
+          {
+            text: "Move to my account",
+            onPress: () => {
+              notes.moveLocalToAccount([note.id]);
+            },
+          },
+        ]
+      : []),
     {
       text: note.source === "supabase" ? "Move to Trash" : "Delete",
       style: "destructive" as const,
@@ -91,6 +101,7 @@ export function NotesPanel({
           <Text style={s.bannerText}>Loading your account's notes…</Text>
         </View>
       ) : null}
+      <LocalNotice />
       <View style={s.search}>
         <IconSearch size={16} color={theme.colors.ink4} />
         <TextInput
@@ -167,7 +178,35 @@ export function NotesPanel({
   );
 }
 
-/** Sticky at the bottom of the side panel (accounts; guest notes have no Trash). */
+/**
+ * Where local notes live, at the top of the list: not signed in, the notice
+ * and a sign-in link; signed in with notes still only on this phone, the
+ * same and a "move them" link.
+ */
+function LocalNotice() {
+  const notes = useNotes();
+  const theme = useTheme();
+  const s = styles(theme);
+  if (notes.signedIn && notes.localCount === 0) return null;
+  return (
+    <View style={s.notice} accessibilityRole="text">
+      <Text style={s.noticeText}>{LOCAL_NOTES_NOTICE}</Text>
+      {notes.signedIn ? (
+        <Pressable onPress={() => notes.moveLocalToAccount()} accessibilityRole="button" hitSlop={6}>
+          <Text style={s.noticeLink}>
+            Move {notes.localCount} {notes.localCount === 1 ? "note" : "notes"} to my account
+          </Text>
+        </Pressable>
+      ) : (
+        <Pressable onPress={() => router.push("/sign-in")} accessibilityRole="button" hitSlop={6}>
+          <Text style={s.noticeLink}>Sign in</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+/** Sticky at the bottom of the side panel (accounts; local notes have no Trash). */
 export function TrashButton({ onPress }: { onPress?: () => void }) {
   const notes = useNotes();
   const theme = useTheme();
@@ -287,6 +326,16 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     banner: { flexDirection: "row", alignItems: "center", gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm },
     bannerText: { color: colors.ink3, fontSize: type.meta },
     empty: { color: colors.ink4, textAlign: "center", marginTop: space.xxl, marginHorizontal: space.xl, fontSize: type.meta, lineHeight: 19 },
+    notice: {
+      marginHorizontal: space.lg,
+      marginBottom: space.sm,
+      padding: space.md,
+      borderRadius: radius.md,
+      backgroundColor: colors.raisedSoft,
+      gap: space.xs,
+    },
+    noticeText: { color: colors.ink3, fontSize: type.meta, lineHeight: 18 },
+    noticeLink: { color: colors.accentText, fontSize: type.meta, fontWeight: "600" },
     trash: {
       flexDirection: "row",
       alignItems: "center",

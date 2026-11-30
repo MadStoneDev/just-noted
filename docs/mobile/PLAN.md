@@ -13,20 +13,22 @@ This plan builds on `docs/mobile-readiness.md` (the audit from 2026-11-06). Wher
 
 ---
 
-## Standalone (decided 2026-12-01)
+## Standalone, offline-first (decided 2026-12-01; the final production design)
 
-JustNoted mobile works on the phone alone: no PC, no network, no server.
+JustNoted mobile works on the phone alone: no PC, no network, no server. This is how the app ships, not a stopgap until the API is deployed.
 
 - **Local notes** (no account) are stored in SQLite on the device and nowhere else. Nothing on launch or while writing needs the network: no account, no captcha, no guest id, no Valkey, no API calls. This replaces the earlier "guests via the Valkey API, like the web" decision for the app. (The web keeps its Valkey guests.)
-- **Signing in is optional and only adds sync.** The account's notes are read from Supabase and written through `/api/v1`. If the server is unreachable, or doesn't have `/api/v1` yet (production until this work is deployed), the app keeps working fully: changes wait in the account's outbox and go up when the server is ready. A missing API (a 404/405 that isn't one of our JSON answers) is "not ready", never "note deleted", and doesn't count towards "Sync problem".
-- **Later, optional:** a recovery key for local notes, and moving local notes into an account. Neither is in the app now. The server side built in milestone (b) (`/api/v1/guest/*`, the device secret, `move-to-account`) stays in place for the web and for these, but the app doesn't call it.
-- **Builds:** a release APK built locally with Gradle in WSL (`npm run mobile:apk:prod`, JS embedded, signed with a local keystore) points at production and degrades as above until `/api/v1` is deployed. See `apps/mobile/README.md`.
+- **The app tells people plainly**, on first launch, at the top of the notes list and in Settings: *"Notes without an account are saved only on this phone. Sign in to sync and back them up."*
+- **Signing in is optional and only adds sync.** Every note, account notes included, is saved on the phone (SQLite) the moment it changes; nothing waits on the network. The account's notes are read from Supabase and written through `/api/v1` from the outbox. Flight mode, no signal, server down: the app works fully, queues, and syncs when the connection returns. If the server is unreachable, or doesn't have `/api/v1` yet (production until this work is deployed), the app keeps working fully: changes wait in the account's outbox and go up when the server is ready. A missing API (a 404/405 that isn't one of our JSON answers) is "not ready", never "note deleted", and doesn't count towards "Sync problem".
+- **Moving local notes into the account:** offered right after signing in ("Move your notes into your account?"), and any time from the notes list, Settings or a note's menu. Done on the phone: each note becomes an account note with the same id, written to the account's SQLite and queued as a create, and the local copy goes. It works offline; the outbox uploads them when it can. Repeating it never duplicates a note.
+- **No recovery key for local notes in the app:** they're on this phone only by design; signing in is how they're backed up. The server side built in milestone (b) (`/api/v1/guest/*`, the device secret, server-side `move-to-account`) stays for the web's Valkey guests; the app doesn't call it.
+- **Builds:** a release APK built locally with Gradle in WSL (`npm run mobile:apk:prod`, JS embedded, signed with a local keystore) uses the production config; sync simply queues until `/api/v1` is deployed. See `apps/mobile/README.md`.
 
 ## 0. What changed from mobile-readiness.md
 
 | Readiness doc said | This plan | Why |
 |---|---|---|
-| Decision 1: mobile guest notes are device-only SQLite, with no Redis API for mobile | ~~Guests use the Valkey API like the web~~ **Back to device-only (2026-12-01, "Standalone" above):** local notes are SQLite on the device, no Valkey, no API | The app must work on the phone alone. A recovery key / move-to-account for local notes may come later as optional features |
+| Decision 1: mobile guest notes are device-only SQLite, with no Redis API for mobile | ~~Guests use the Valkey API like the web~~ **Back to device-only (2026-12-01, "Standalone" above):** local notes are SQLite on the device, no Valkey, no API; signing in moves them into the account | The app must work on the phone alone, offline-first; signing in is how notes get synced and backed up |
 | Group (a): signed-in note CRUD calls Supabase directly under RLS | **Note content writes go through a bearer-authed API**, not direct table writes. Reads, and simple field writes that RLS already guards, can still go direct | The CAS write, conflicted copies, the Yjs doc merge (`backgroundCollabWrite`), the collab-doc lifecycle (`afterOwnerContentSave`) and the shrink snapshot (`snapshotIfMajorShrink`) are server **code** in `src/app/actions/supabaseActions.ts`, and some of it uses the service role (`note_ydoc` has no RLS policies). A client writing the `notes` table directly would skip all of it |
 | Decision 2: one `subscriptions` row, widen `plan_source`, add generic external-id columns | Keep the one resolved row as the **read** path, but add a **per-source table** (`subscription_sources`) that records each source's own state. The resolved row is computed from it | "Transfer on lapse" needs to know, at the moment one source lapses, whether another source is still active. With one row there is nowhere to store the second source's state (see [§5](#5-payments)) |
 
@@ -197,7 +199,7 @@ v1 requires live collaboration with the web, and only option A gives that withou
 | **Cross-tab** (BroadcastChannel, Web Locks, takeover, leave-handoff) | `cross-tab.ts`, `leave-handoff.ts`, `takeover.ts` | One app process: an in-process mutex replaces Web Locks; there is nothing to broadcast to. `takeover.ts` is reused for the WebView restarting (below) | Not needed, except as noted |
 | **Online/offline detection** | `navigator.onLine`, `online` event | `@react-native-community/netinfo` (`isInternetReachable`) | Yes |
 | **Refresh while visible** | 12 s poll (`VISIBLE_REFRESH_INTERVAL`) + `postgres_changes` on `notes` + `visibilitychange` | Same poll and Realtime while the app is in the foreground; reconcile on every return to the foreground | Foreground only (below) |
-| **Guest notes** | Valkey via server actions keyed by `notes_user_id`; revision counter poll (`/api/notes-revision`) | **Local notes, device only** (standalone): SQLite `guest.db`, no network at all, no guest id | **No, by design**: they don't move between web and phone (a recovery key may come later) |
+| **Guest notes** | Valkey via server actions keyed by `notes_user_id`; revision counter poll (`/api/notes-revision`) | **Local notes, device only** (standalone): SQLite `guest.db`, no network at all, no guest id; moved into the account on sign-in | **No, by design**: they don't sync; signing in moves them into the account, which does |
 | **Legacy-cache migration** (`legacy-cache.ts`, untagged queue ops) | Upgrades old browser data | Not needed: no old mobile data exists | n/a |
 
 ### What can't be matched one-to-one
@@ -215,7 +217,7 @@ Refactor each server action's body into a function taking `(supabase, userId, in
 
 - Notes: `GET /notes` (list, or read direct under RLS), `POST /notes` (create), `PATCH /notes/:id` (content: CAS / background / projection / collabState), `PATCH /notes/:id/fields` (title, pin, privacy, collapsed, order, notebook), `DELETE /notes/:id`, `POST /notes/:id/restore`, trash.
 - Collab: `GET/POST /collab/:target` (load and merge the Yjs doc; wraps `loadCollabState`/`saveCollabState`).
-- Guests: `GET /guest/notes`, `POST/PATCH/DELETE /guest/notes/:id`, `GET /guest/revision`, `POST /guest/recovery-key`, `POST /guest/recover`, `POST /guest/merge`, `POST /guest/move-to-account` (§4). Built in milestone (b); **not called by the app since the standalone change** (kept for the later, optional recovery key / move to account).
+- Guests: `GET /guest/notes`, `POST/PATCH/DELETE /guest/notes/:id`, `GET /guest/revision`, `POST /guest/recovery-key`, `POST /guest/recover`, `POST /guest/merge`, `POST /guest/move-to-account` (§4). Built in milestone (b); **not called by the app since the standalone change** (kept for the web's Valkey guests).
 - Sharing, chat, notifications, versions, export, R2 upload signing, account deletion, billing status/sync (§5), app config (§5 switch).
 - Roadmap (milestone d): `GET /roadmap/votes` (the signed-in caller's voted item ids; `roadmap_votes` is service-role only), `POST /roadmap/:id/vote` (toggle, returns `{voted, count}`), `POST /roadmap/suggestions` (`{title, body, category}`). The items themselves are read directly under RLS ("Public can read published roadmap items"). The bodies of `getRoadmap`/`toggleVote`/`submitSuggestion` in `src/app/actions/roadmapActions.ts` move to `lib/roadmap-service.ts`, taking the voter (`{userId}` or the web's guest `{voterKey}` cookie) as a parameter, so the web keeps its cookie voting and the API uses the bearer user.
 - Every handler: rate-limited, and checks `Origin`-free bearer auth (the cookie routes keep their existing `Origin` checks, e.g. `leave-save`).
@@ -241,9 +243,10 @@ Refactor each server action's body into a function taking `(supabase, userId, in
 
 ### Local notes (no account)
 
-- **Standalone (2026-12-01):** with no account the app is fully usable: notes are stored in SQLite (`guest.db`) on the device only. No guest id, no Valkey, no API calls, no captcha; nothing on launch needs the network. Deleting a local note removes it (no Trash, as for web guests). Uninstalling the app deletes them; the app says so in Settings.
-- Local notes and an account coexist: a signed-in user still sees their local notes, marked "Local", and new notes go to the account.
-- **Later, optional** (not in the app now): a recovery key for local notes, and moving local notes into an account. The server endpoints from milestone (b) exist for them (`/api/v1/guest/*` with the per-device secret, and `POST /api/v1/guest/move-to-account`, idempotent, same ids); a device-only design may instead upload the notes straight into the account through `/api/v1/notes`. To be decided when they're picked up.
+- **Standalone (2026-12-01, final design):** with no account the app is fully usable: notes are stored in SQLite (`guest.db`) on the device only and never leave it. No guest id, no Valkey, no API calls, no captcha; nothing on launch needs the network. Deleting a local note removes it (no Trash, as for web guests). Uninstalling the app deletes them.
+- **Said plainly:** a one-time notice on first launch, a line at the top of the notes list (with "Sign in", or "Move N notes to my account" once signed in) and the Local notes section in Settings: *"Notes without an account are saved only on this phone. Sign in to sync and back them up."*
+- Local notes and an account coexist: a signed-in user still sees their remaining local notes, marked "Local"; new notes go to the account.
+- **Moving them into the account** (`apps/mobile/src/sync/move-local.ts`): offered once right after signing in, and available from the list, Settings and each local note's menu. On the phone: same ids, written to the account's SQLite, queued as creates, local copies removed; works offline; repeating it is harmless.
 
 ### Guests (Valkey): superseded 2026-12-01
 
@@ -387,10 +390,10 @@ Each ends with something you can test on your own iPhone and Android phone. Size
 
 - `packages/editor-web` WebView editor, the bridge, native formatting bar. **The editor prototype gate from §2 happens here.**
 - SQLite per-account DB; write-ahead on every change; debounced save via `/api/v1/notes/:id` with CAS. Create, rename, pin, delete (with pending deletes), trash and restore.
-- ~~Guests: guest id, `guest.db`, Valkey sync via `/api/v1/guest/*`, recovery key create/recover, move to account.~~ Built, then replaced by the standalone decision (2026-12-01): local notes are device-only SQLite; signing in is optional and only adds sync, which degrades gracefully (queued) without a server or without `/api/v1`. Recovery key and move to account: later, optional.
+- ~~Guests: guest id, `guest.db`, Valkey sync via `/api/v1/guest/*`, recovery key create/recover, move to account.~~ Built, then replaced by the standalone, offline-first decision (2026-12-01, final): local notes are device-only SQLite with a plain notice; signing in is optional, only adds sync (queued without a server or without `/api/v1`), and offers to move local notes into the account on the phone. No recovery key in the app.
 - Realtime `postgres_changes` and the 12 s foreground poll; reconcile on launch and foreground.
 - **Backend:** `/api/v1` scaffolding with bearer auth; server-action bodies refactored into shared functions for notes and guests; `packages/api-client`.
-- **Test on phone:** edit on the phone, see it on the web within seconds, and the reverse. Open a note without typing: the web shows no "just now". Type and immediately background the app: the text is there on relaunch. With no network at all (airplane mode, no account): install, open, write, edit, delete; everything works. Signed in against production before `/api/v1` is deployed: notes load, edits stay queued without "Sync problem" and nothing else breaks.
+- **Test on phone:** edit on the phone, see it on the web within seconds, and the reverse. Open a note without typing: the web shows no "just now". Type and immediately background the app: the text is there on relaunch. With no network at all (airplane mode, no account): install, open, see the notice, write, edit, delete; everything works. Sign in: offered to move local notes; moved notes show in the account at once, and on the web once synced. Signed in, flight mode: edit, create, rename, delete; reconnect: it all syncs. Signed in against production before `/api/v1` is deployed: notes load, edits stay queued without "Sync problem" and nothing else breaks.
 
 ### (c) Offline and conflicts (M)
 

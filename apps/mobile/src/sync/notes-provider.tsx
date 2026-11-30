@@ -21,6 +21,7 @@ import { supabase } from "@/lib/supabase";
 import { api } from "./api";
 import { SyncEngine, type SyncState } from "./engine";
 import type { FieldsPatch } from "./space-store";
+import { moveLocalNotesToAccount } from "./move-local";
 import { accountStore, localStore } from "./sqlite";
 import { subscribeAccountNotes } from "./realtime";
 
@@ -60,7 +61,17 @@ export interface NotesApi {
   onMoved: (cb: (fromId: string, toId: string) => void) => () => void;
   /** Signed in, but the server has no /api/v1 yet: the account's changes wait, queued. */
   serverNotReady: boolean;
+  /** Notes saved only on this phone (no account). */
+  localCount: number;
+  /** Move local notes into the signed-in account (on the phone; queued; works offline). Returns how many moved. */
+  moveLocalToAccount: (ids?: string[]) => number;
+  /** One-time flags kept with the local notes (e.g. "the notice was shown"). */
+  getFlag: (key: string) => boolean;
+  setFlag: (key: string) => void;
 }
+
+/** The app's one sentence about local notes (first launch, the list, Settings). */
+export const LOCAL_NOTES_NOTICE = "Notes without an account are saved only on this phone. Sign in to sync and back them up.";
 
 const Ctx = createContext<NotesApi | null>(null);
 
@@ -287,6 +298,15 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         return () => movedCbs.current.delete(cb);
       },
       serverNotReady: !!account?.serverNotReady,
+      localCount: guest.notes().filter((n) => !n.deletedAt).length,
+      moveLocalToAccount: (ids) => {
+        if (!account || !accountId) return 0;
+        const all = ids ?? guest.notes().filter((n) => !n.deletedAt).map((n) => n.id);
+        const moved = moveLocalNotesToAccount(guest, account, accountId, all);
+        return moved;
+      },
+      getFlag: (key) => guest.store.getMeta(`flag:${key}`) === "1",
+      setFlag: (key) => guest.store.setMeta(`flag:${key}`, "1"),
     };
     // tick: re-read the stores whenever an engine reports a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps

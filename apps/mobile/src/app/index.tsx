@@ -12,7 +12,8 @@ import { NoteEditor, type NoteEditorHandle } from "@/editor/note-editor";
 import { TwoStageDrawer, useDrawer } from "@/navigation/drawer";
 import { NotebooksPanel, NotesPanel, noteActions, SharedPanel, TrashButton } from "@/navigation/panels";
 import { Rail, type PanelId } from "@/navigation/rail";
-import { useNotes } from "@/sync/notes-provider";
+import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
+import { router } from "expo-router";
 import { useTheme, type Theme } from "@/theme";
 
 export default function Main() {
@@ -29,6 +30,34 @@ export default function Main() {
     if (!active && !notes.loading && notes.notes.length > 0) notes.setActiveNoteId(notes.notes[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, notes.loading, notes.notes.length]);
+
+  // First launch without an account: say once, plainly, where notes live.
+  useEffect(() => {
+    if (notes.signedIn || notes.getFlag("localNotice")) return;
+    notes.setFlag("localNotice");
+    Alert.alert("Your notes stay on this phone", LOCAL_NOTES_NOTICE, [
+      { text: "OK", style: "cancel" },
+      { text: "Sign in", onPress: () => router.push("/sign-in") },
+    ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Right after signing in: offer to move this phone's local notes into the
+  // account (once per account). Done on the phone, so it works offline too.
+  useEffect(() => {
+    const acct = notes.accountId;
+    if (!acct || notes.localCount === 0 || notes.getFlag(`moveOffered:${acct}`)) return;
+    notes.setFlag(`moveOffered:${acct}`);
+    const n = notes.localCount;
+    Alert.alert(
+      "Move your notes into your account?",
+      `${n} ${n === 1 ? "note is" : "notes are"} saved only on this phone. Moved notes sync to your account and are backed up.`,
+      [
+        { text: "Keep on this phone", style: "cancel" },
+        { text: "Move", onPress: () => notes.moveLocalToAccount() },
+      ],
+    );
+  }, [notes.accountId, notes.localCount, notes]);
 
   const newNote = useCallback(() => {
     const id = notes.newNote();

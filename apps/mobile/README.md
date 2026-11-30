@@ -1,6 +1,6 @@
 # JustNoted mobile (Expo)
 
-Milestones (a) and (b) of `docs/mobile/PLAN.md`. **The app is standalone** (PLAN.md "Standalone", 2026-12-01): it works on the phone alone, with no PC, network or server. Without an account, notes are stored on the device only (SQLite). Signing in (email code) is optional and only adds sync: account notes are read from Supabase and written through `/api/v1`; with no network, or a server without `/api/v1` yet, everything keeps working and the account's changes wait queued. The web's Milkdown editor runs in a WebView with a native formatting bar; navigation is a two-stage drawer (side panel, then the rail).
+Milestones (a) and (b) of `docs/mobile/PLAN.md`. **The app is standalone and offline-first** (PLAN.md "Standalone", 2026-12-01, the final design): it works on the phone alone, with no PC, network or server. Every note is saved on the phone the moment it changes. Without an account, notes stay on the device only ("Notes without an account are saved only on this phone. Sign in to sync and back them up."). Signing in (email code) is optional, offers to move local notes into the account, and only adds sync: account notes are read from Supabase and written through `/api/v1`; with no network, or a server without `/api/v1` yet, everything keeps working and the account's changes wait queued. The web's Milkdown editor runs in a WebView with a native formatting bar; navigation is a two-stage drawer (side panel, then the rail).
 
 - Expo SDK 58, React Native 0.88, React 19.3, Expo Router (`src/app/`)
 - Bundle ID / package: `app.justnoted`
@@ -201,8 +201,10 @@ If `usbipd` isn't set up, WSL's `adb` can't see the phone. Windows can:
 | Drawer: tap the dimmed note / Android back | Closes (back: one stage at a time) |
 | Settings › Accessibility › Remove animations (Android) | Drawer jumps between stages, no slide |
 | Pinned notes | Always at the top of Notes, in the same order as the web |
-| Local notes | Stay on the phone (Settings › Local notes says so); nothing is sent anywhere. They show as "Local" once you're signed in |
-| Sign in (rail › avatar › Sign in, code from Mailpit) | Loading state, then the account's notes, alongside your local notes |
+| Local notes | First launch shows "Notes without an account are saved only on this phone. Sign in to sync and back them up." once; the same line sits at the top of the notes list and in Settings. Nothing is sent anywhere |
+| Sign in with local notes on the phone | Offered once: "Move your notes into your account?" Move: they become account notes at once (same text), the line at the top of the list goes; they reach the web once synced. Also: a local note's … menu › Move to my account, and Settings |
+| Signed in, flight mode | Create, edit, rename, pin, delete all work; the cloud icon shows they're waiting. Flight mode off: they sync |
+| Sign in (rail › avatar › Sign in, code from Mailpit) | Loading state, then the account's notes, alongside any local notes you kept |
 | Edit on the phone | On the web (signed in, same account) within a few seconds |
 | Edit on the web | On the phone within ~12 s (instantly when Realtime is connected), when you're not typing in that note |
 | Open a note on the phone without typing | The web shows no new edit ("just now") for it |
@@ -255,7 +257,7 @@ New-NetFirewallRule -DisplayName "JustNoted local stack" -Direction Inbound -Pro
 ### Production build (`mobile:apk:prod`): the standalone app
 
 - **Output:** `apps/mobile/build/apk/JustNoted-prod-<version>.apk`. Package `app.justnoted`, named "JustNoted", no badge (release builds show it only off production).
-- **Runs on the phone alone.** Without signing in: notes live on the device, no network needed at all, nothing on launch talks to a server.
+- **Runs on the phone alone, offline-first.** Without signing in: notes live on the device, no network needed at all, nothing on launch talks to a server. Signed in: every change is saved on the phone first and synced from a queue.
 - **Signing in is optional and points at production** (Supabase URL, anon key and the real Turnstile key from `apps/mobile/.env.local`, `eas env:pull`; API `https://justnoted.app` unless `.env.local` sets `EXPO_PUBLIC_API_URL`). Sign-in needs a connection (the email code and the captcha).
 - **Until `/api/v1` is deployed** (today it's only on `mobile/dev`; production answers 404): your account's notes load (read straight from Supabase), and your changes to them are saved on the phone and **wait in the queue**. They don't show "Sync problem"; the note's cloud icon and Settings say the server isn't ready yet. They go up by themselves once it is: the app asks again every few minutes and whenever you come back to it. The build script reports which state production is in, but builds either way.
 - Same package as the dev build (`app.justnoted`) and a different signing key: on a phone with the dev build installed, uninstall it first (that deletes the dev build's local data).

@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
-import { useNotes } from "@/sync/notes-provider";
+import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 
 function Row({ label, detail, onPress, danger }: { label: string; detail?: string; onPress?: () => void; danger?: boolean }) {
@@ -64,10 +64,14 @@ export default function Settings() {
 
       <Text style={s.section}>Local notes</Text>
       <View style={s.group}>
-        <Row
-          label="Stored on this phone only"
-          detail="Notes made without signing in never leave the device: no account, no server, no backup. Uninstalling the app deletes them."
-        />
+        <Row label="Saved only on this phone" detail={`${LOCAL_NOTES_NOTICE} Uninstalling the app deletes them.`} />
+        {session && notes.localCount > 0 ? (
+          <Row
+            label={`Move ${notes.localCount} ${notes.localCount === 1 ? "note" : "notes"} to my account`}
+            detail="They sync and are backed up. Works offline: they go up when there's a connection."
+            onPress={() => notes.moveLocalToAccount()}
+          />
+        ) : null}
       </View>
 
       <Text style={s.section}>About</Text>
