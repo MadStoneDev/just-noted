@@ -32,6 +32,8 @@ export interface NotesApi {
   notebooks: Notebook[];
   /** True until there is something to show: nothing cached yet and the first fetch hasn't answered. */
   loading: boolean;
+  /** Just signed in: the account's notes haven't arrived yet (nothing cached for it). */
+  accountLoading: boolean;
   signedIn: boolean;
   accountId: string | null;
   activeNoteId: string | null;
@@ -231,12 +233,14 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     const notes = listNotes(all, notebooks, {}, DEFAULT_LIST);
     const empty = all.length === 0;
     const loading = empty && !(firstFetchDone.guest && (!account || firstFetchDone.account));
+    const accountLoading = !!account && !firstFetchDone.account && account.notes().length === 0;
     const byId = (id: string) => all.find((n) => n.id === id) ?? null;
     const eng = (n: CombinedNote) => (n.source === "supabase" ? account : guest);
     return {
       notes,
       notebooks,
       loading,
+      accountLoading,
       signedIn: !!account,
       accountId,
       activeNoteId,

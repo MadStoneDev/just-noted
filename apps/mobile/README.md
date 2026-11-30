@@ -1,24 +1,33 @@
 # JustNoted mobile (Expo)
 
-Milestone (a) of `docs/mobile/PLAN.md`: email-code sign-in, the notes list read from Supabase under RLS (sorted like the web), pull-to-refresh, a read-only note view, light and dark theme from the redesign tokens.
+Milestones (a) and (b) of `docs/mobile/PLAN.md`: email-code sign-in; guests (no account needed); the web's Milkdown editor in a WebView with a native formatting bar; every change saved to SQLite first, then synced through `/api/v1`; Realtime and the foreground poll; guest recovery keys and moving guest notes into an account; a two-stage drawer (side panel, then the rail).
 
 - Expo SDK 58, React Native 0.88, React 19.3, Expo Router (`src/app/`)
 - Bundle ID / package: `app.justnoted`
-- Shared code: `@justnoted/core` (`packages/core`)
+- Shared code: `@justnoted/core` (types, list and sync rules), `@justnoted/editor-web` (the editor, its bridge and the WebView bundle), `@justnoted/api-client` (typed `/api/v1` client)
 
 ## Layout
 
 ```
-src/app/_layout.tsx      root stack; signed-in vs signed-out screens (Stack.Protected)
-src/app/sign-in.tsx      email → 6-digit code (Turnstile captcha, as on the web)
-src/app/index.tsx        notes list, pull to refresh, sign out
-src/app/note/[id].tsx    read-only plain-text note
-src/lib/supabase.ts      supabase-js client + session storage + AppState refresh
-src/lib/encrypted-storage.ts  AES-GCM session storage: key in SecureStore, ciphertext in SQLite
-src/lib/notes.ts         the web's notes query + core's filterAndSortNotes
-src/components/turnstile.tsx  Cloudflare Turnstile in a WebView
-src/theme/               redesign tokens (keep in step with src/app/globals.css)
+src/app/_layout.tsx        root: gesture, keyboard, auth and notes providers; screens
+src/app/index.tsx          the open note in the editor, with the drawer over it
+src/app/sign-in.tsx        email → 6-digit code (Turnstile captcha, as on the web); a modal
+src/app/settings.tsx       account, sign out, recovery key, Trash
+src/app/recovery.tsx       guest recovery key: create / regenerate, recover
+src/app/trash.tsx          restore or delete for good (accounts)
+src/editor/                the WebView editor (note-editor.tsx), formatting bar, the
+                           open-never-edits session (decideEditorChange), the generated
+                           editor HTML (editor-html.generated.ts, gitignored)
+src/navigation/            two-stage drawer (drawer.tsx, rules in drawer-math.ts), rail, panels
+src/sync/space-store.ts    one SQLite file per space: notes, outbox, pending deletes (tested on node:sqlite)
+src/sync/engine.ts         outbox → /api/v1 with the web's conflict rules; reconcile (tested)
+src/sync/notes-provider.tsx  guest + account engines, Realtime, 12 s poll, AppState, NetInfo
+src/sync/guest-identity.ts guest id + device secret (SecureStore)
+src/lib/                   supabase client + encrypted session storage, env, account list read
+src/theme/                 redesign tokens (keep in step with src/app/globals.css)
 ```
+
+Where the data lives: `guest.db` (guest notes) and `acct-<user id>.db` (one per account) in the app's SQLite directory; the session (encrypted) in SQLite with its key in the Keychain/Keystore; the guest id and device secret in SecureStore. Signing out leaves the account's file on the phone, unopened, until that account signs in again.
 
 ## Commands (from the repo root)
 
@@ -27,6 +36,10 @@ npm install                      # installs every workspace
 npm run mobile:go                # expo start --go (dev server for Expo Go)
 npm run mobile                   # expo start (dev server for a dev build)
 npm run mobile:android           # expo run:android (local Android dev build, see below)
+npm run mobile:local-stack       # Metro for the dev build, pointed at the LOCAL stack (see "Testing milestone (b)")
+npm run dev:local-stack          # the web on :3050 against the local stack (serves /api/v1)
+npm run build:editor             # rebuild the WebView editor bundle (the start scripts do it first)
+npm run test:editor-webview      # the editor bundle in Chromium: bridge, open-never-edits, flush, commands
 npm run test:mobile              # vitest: pure modules in src/lib
 npm run test:core                # vitest: packages/core
 npm run typecheck -w @justnoted/mobile
@@ -45,6 +58,7 @@ All four are public values (the website already ships them to every browser). No
 | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | same as the web's `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
 | `EXPO_PUBLIC_TURNSTILE_SITE_KEY` | same as the web's `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (Supabase captcha is on; sign-in fails without it) |
 | `EXPO_PUBLIC_TURNSTILE_BASE_URL` | optional, default `https://justnoted.app`; must be a hostname the site key allows |
+| `EXPO_PUBLIC_API_URL` | optional, default `https://justnoted.app`: where `/api/v1` lives. `npm run mobile:local-stack` sets `http://localhost:3050` |
 
 - **Local dev server:** `apps/mobile/.env.local` (gitignored; copy `.env.example`).
 - **EAS builds:** the build servers don't see `.env.local`. Either push the file once: `npx eas-cli@latest env:push --environment development --path .env.local` (repeat for `preview` and `production` when you need them), or set each one: `npx eas-cli@latest env:set --name EXPO_PUBLIC_SUPABASE_URL --environment development --visibility plaintext`, which asks for the value (add `--value` only if you're happy for it to land in shell history). The `development` build profile reads the `development` environment. Check with `npx eas-cli@latest env:list --environment development`.
@@ -114,6 +128,67 @@ Keep the repo on the Linux filesystem (`~/…`, as now), not under `/mnt/c`; Gra
 - **USB:** WSL can't see USB devices by itself. Install usbipd-win in Windows (`winget install usbipd`), then in admin PowerShell `usbipd list`, `usbipd bind --busid <id>`, `usbipd attach --wsl --busid <id>`; enable USB debugging on the phone and accept the prompt.
 - **No adb at all:** `explorer.exe .` from `apps/mobile` opens the folder in Windows; copy the APK to the phone and install it (allow installs from that app). Then start Metro with `npm run mobile` and connect over Wi-Fi as in the Expo Go section.
 
+## Testing milestone (b) on Android over USB (WSL)
+
+### What changed natively (rebuild once)
+
+Milestone (b) added native modules, so the dev build you installed for (a) can't run it: **react-native-gesture-handler, react-native-reanimated + react-native-worklets, react-native-keyboard-controller, @react-native-community/netinfo, expo-haptics, react-native-svg.** No new config plugins or permissions. After this one rebuild, JavaScript changes (including the editor bundle) need no rebuild: Metro serves them.
+
+### Which server the app talks to
+
+`/api/v1` (saves, guest notes) exists only on this branch, so production can't serve it yet. Test against the **local stack** (recommended): local Supabase + local Valkey from `.env.e2e`, the web from this branch on :3050, nothing touches production. You sign up fresh there (codes arrive in Mailpit), so you won't see your real notes.
+
+(Alternative, not recommended: keep `apps/mobile/.env.local` on production Supabase and run `npm run dev` with `EXPO_PUBLIC_API_URL=http://localhost:3050`. That runs this branch's unmerged server code against production data and production Valkey.)
+
+### Step by step
+
+1. **Connect the phone (USB)**. Once: in Windows, `winget install usbipd`. On the phone, Developer options › **USB debugging** on. Plug it in. In an **admin PowerShell**:
+   ```powershell
+   usbipd list                          # find the phone's BUSID (e.g. 2-3)
+   usbipd bind --busid 2-3              # once per phone
+   usbipd attach --wsl --busid 2-3      # after every replug / reboot
+   ```
+   In WSL: `adb devices`. Accept the "Allow USB debugging" prompt on the phone; it should then say `device`.
+2. **Start the local stack** (repo root, WSL):
+   ```sh
+   npx supabase start                                  # if not running
+   npx supabase stop && npx supabase start             # once: loads the new sign-in code email template
+   docker compose -f e2e/docker-compose.yml up -d      # Valkey on :6380, if not running
+   ```
+3. **Install packages and rebuild the dev build** (repo root):
+   ```sh
+   npm install
+   adb uninstall app.justnoted       # only if the installed build came from `eas build --local` (different signing key)
+   cd apps/mobile && npx expo prebuild -p android --clean && cd ../..
+   npm run mobile:android            # builds the editor bundle, the APK (a few minutes), installs it
+   ```
+   When it has installed and opened, stop it (Ctrl+C): it started Metro with your production `.env.local`.
+4. **Terminal 1: the web on the local stack** (repo root): `npm run dev:local-stack`. Wait for `Ready`. On the PC, open http://localhost:3050 for the web side of the tests.
+5. **Terminal 2: Metro for the phone** (repo root): `npm run mobile:local-stack`. It runs `adb reverse` for 8081 (Metro), 3050 (API) and 54321 (Supabase), so the phone reaches them as `localhost` over USB, and starts Metro with the app pointed at them. Open the JustNoted app on the phone (or press `a`). If it shows a red "Unable to load script" screen, re-run `adb reverse tcp:8081 tcp:8081` and reload.
+6. **Sign-in codes**: open Mailpit at http://127.0.0.1:54324 on the PC; each code email is there.
+7. Run the **tests below**, then the editor gate: [`docs/mobile/editor-gate-android.md`](../../docs/mobile/editor-gate-android.md).
+
+### Tests for (b) (PLAN.md §7)
+
+| Test | Expect |
+|---|---|
+| First launch, no account | Loading spinner, then an empty app you can write in straight away (guest). New note from the drawer or rail |
+| Drawer: swipe right from the left edge | Side panel (Notes). Swipe right again: the rail appears to its left |
+| Drawer: slow swipe left from rail | Rail closes, panel stays. Slow swipe left again: panel closes |
+| Drawer: fling left from rail | Both close at once |
+| Drawer: tap the dimmed note / Android back | Closes (back: one stage at a time) |
+| Settings › Accessibility › Remove animations (Android) | Drawer jumps between stages, no slide |
+| Pinned notes | Always at the top of Notes, in the same order as the web |
+| Guest: write a note; Settings › Recovery key › Create | Key shown once. On the PC (http://localhost:3050, not signed in) recover with that key: the phone's note appears on the web |
+| Sign in (rail › avatar › Sign in, code from Mailpit) | Loading state, then the account's notes; offered to move your local notes into the account. "Move all": they appear in the account (on the web too, signed in) |
+| Edit on the phone | On the web (signed in, same account) within a few seconds |
+| Edit on the web | On the phone within ~12 s (instantly when Realtime is connected), when you're not typing in that note |
+| Open a note on the phone without typing | The web shows no new edit ("just now") for it |
+| Type, then immediately press Home | Text on the web within seconds |
+| Type, then swipe the app away within a second | Reopen: text is there; reaches the web after reopening |
+| Rename (title field), pin (pin icon), delete (… › Move to Trash) | Same on the web. Trash (Settings or the bottom of Notes): restore brings it back; Delete for good removes it |
+| Same note: edit on the web, then (phone offline) on the phone, phone back online | Nothing lost: one of the two texts is in a "(conflicted copy)" note (offline conflicts are milestone c's focus; tell me if you see anything else) |
+
 ## Which milestones need an iOS cloud build
 
 There's no Mac here, so every iOS binary other than Expo Go is an EAS cloud build. Android never needs the cloud (local builds above). JavaScript changes never need a new build; only native modules, entitlements or `app.json` native config do. Expo Go SDK 58 includes (checked) react-native-webview, react-native-keyboard-controller, @react-native-community/netinfo, expo-sqlite, expo-secure-store, expo-haptics, expo-local-authentication, expo-image-picker, expo-audio, expo-sharing, expo-blur and expo-screen-capture. It does **not** include react-native-purchases (RevenueCat), react-native-mmkv, op-sqlite or any share-extension plugin, and it can't carry your own entitlements (App Groups, Associated Domains, In-App Purchase, push).
@@ -121,7 +196,7 @@ There's no Mac here, so every iOS binary other than Expo Go is an EAS cloud buil
 | Milestone | iOS cloud build? | Why |
 |---|---|---|
 | (a) sign-in, list | **No** | Expo Go (above) |
-| (b) editing, sync | **No**, if we stay on Expo Go modules | WebView editor, keyboard-controller, NetInfo, expo-sqlite are all in Expo Go. Two choices in PLAN.md would break that: `op-sqlite` (§3 fallback) and MMKV for small settings (use expo-sqlite's kv-store / SecureStore instead). The §2 editor gate is a WKWebView + system keyboard test, which Expo Go exercises the same way |
+| (b) editing, sync | **No** | Everything (b) added natively ships in Expo Go SDK 58: react-native-webview, keyboard-controller, gesture-handler, reanimated + worklets, NetInfo, expo-haptics, react-native-svg, expo-sqlite. No `op-sqlite`, no MMKV. The §2 editor gate is a WKWebView + system keyboard test, which Expo Go exercises the same way |
 | (c) offline, conflicts | **No** | Nothing new native. The WebView-death test uses the hidden dev action (the Xcode route needs a Mac anyway) |
 | (d) notebooks, tags, history | **No** | image picker, file system, sharing are in Expo Go |
 | (e) sharing, live collab | **No** | Collab runs in the WebView; chat audio/images use expo-audio / image picker |

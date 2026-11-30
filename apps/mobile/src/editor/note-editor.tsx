@@ -127,7 +127,13 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
       void (async () => {
         if (prev && prev.id !== noteId) await flush();
         if (fresh) load(fresh, focusOnOpen);
-        else loadedNote.current = null;
+        else {
+          // Nothing to show (signed out, deleted elsewhere): clear the editor
+          // rather than leave another note's text on screen.
+          loadedNote.current = null;
+          session.current = null;
+          send({ type: "load", noteId: "", markdown: "", contentFormat: "markdown", readOnly: true, placeholder: "", focus: false });
+        }
       })();
       notesRef.current.setForegroundNote(fresh);
       // eslint-disable-next-line react-hooks/exhaustive-deps

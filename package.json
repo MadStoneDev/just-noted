@@ -22,7 +22,9 @@
     "mobile:go": "npm run go -w @justnoted/mobile",
     "mobile:android": "npm run android -w @justnoted/mobile",
     "build:editor": "npm run build -w @justnoted/editor-web",
-    "test:editor-webview": "npm run test:webview -w @justnoted/editor-web"
+    "test:editor-webview": "npm run test:webview -w @justnoted/editor-web",
+    "dev:local-stack": "node scripts/dev-local-stack.mjs",
+    "mobile:local-stack": "node scripts/mobile-local-stack.mjs"
   },
   "dependencies": {
     "@justnoted/core": "*",

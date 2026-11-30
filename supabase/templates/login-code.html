@@ -1,0 +1,6 @@
+<!-- Local development only (supabase start). Production sends its own email
+     through the send-email hook (loginCodeEmail), which always has the code.
+     The app signs in with the 6-digit code only (docs/mobile/PLAN.md §4). -->
+<h2>Your JustNoted sign-in code</h2>
+<p style="font-size:28px;font-weight:700;letter-spacing:4px">{{ .Token }}</p>
+<p>Or <a href="{{ .ConfirmationURL }}">sign in with this link</a>.</p>

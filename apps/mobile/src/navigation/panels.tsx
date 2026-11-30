@@ -99,6 +99,12 @@ export function NotesPanel({
           <IconX size={14} color={theme.colors.accentText} />
         </Pressable>
       ) : null}
+      {notes.accountLoading && !notes.loading ? (
+        <View style={s.banner} accessibilityLabel="Loading your account's notes">
+          <ActivityIndicator size="small" color={theme.colors.accentText} />
+          <Text style={s.bannerText}>Loading your account's notes…</Text>
+        </View>
+      ) : null}
       <View style={s.search}>
         <IconSearch size={16} color={theme.colors.ink4} />
         <TextInput
@@ -278,6 +284,8 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     meta: { color: colors.ink4, fontSize: type.label },
     badge: { color: colors.ink3, fontSize: type.label, fontWeight: "600", backgroundColor: colors.raisedSoft, paddingHorizontal: 6, borderRadius: 4 },
     loading: { alignItems: "center", gap: space.sm, marginTop: space.xxl },
+    banner: { flexDirection: "row", alignItems: "center", gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm },
+    bannerText: { color: colors.ink3, fontSize: type.meta },
     empty: { color: colors.ink4, textAlign: "center", marginTop: space.xxl, marginHorizontal: space.xl, fontSize: type.meta, lineHeight: 19 },
     footer: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.lg },
     footerText: { color: colors.ink4, fontSize: type.meta },

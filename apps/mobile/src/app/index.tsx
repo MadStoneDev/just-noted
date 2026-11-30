@@ -264,7 +264,7 @@ function EditorScreen({
       {note || notes.loading ? (
         <View style={{ flex: 1 }}>
           <NoteEditor ref={editorRef} note={note} focusOnOpen={focusOnOpen} />
-          {notes.loading ? (
+          {notes.loading || (notes.accountLoading && !note) ? (
             <View style={[StyleSheet.absoluteFill, s.loading]} accessibilityLabel="Loading your notes">
               <ActivityIndicator color={theme.colors.accentText} />
               <Text style={s.emptyText}>Loading your notes…</Text>
