@@ -452,7 +452,7 @@ Each ends with something you can test on your own iPhone and Android phone. Size
 - **Q2.** Stay on npm workspaces, or switch the repo to pnpm if React duplication becomes a problem?
   - **Decision:** npm workspaces. pnpm is not planned; the React-duplication mitigations in §1 apply.
 - **Q3.** Is the Tools section (word counter, case converter, SERP preview, OG tester, slug) part of v1 parity? Also the roadmap board, admin, the-what/the-how pages, writing sessions and AI tools?
-  - **Decision:** Not in v1: Tools, Roadmap, Admin, The What / The How. **In v1:** writing goals and stats (word-count goals, note stats, writing sessions). `src/lib/text-tools/*` therefore stays out of `packages/core` for now, except the word-count helpers the stats need. AI tools weren't covered by this decision: still open.
+  - **Decision:** Not in v1: Tools, Roadmap, Admin, The What / The How. **In v1:** writing goals and stats (word-count goals, note stats, writing sessions). `src/lib/text-tools/*` therefore stays out of `packages/core` for now, except the word-count helpers the stats need. AI tools are not in v1 either (they've been removed from the app).
 - **Q4.** If the Android editor prototype fails the gate, how much delay is acceptable before deciding between fixing it and a different editor?
   - **Decision:** One week. If Android typing fails the §2 gate and isn't fixed within a week, the editor decision reopens.
 - **Q5.** Allow switching accounts offline when the target account's access token is still valid? The web refuses all offline switches.
