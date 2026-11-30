@@ -2,6 +2,10 @@
   "name": "justnoted",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "next dev --turbopack --port 3050",
     "build": "next build",
@@ -11,9 +15,13 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "test:e2e:report": "playwright show-report"
+    "test:e2e:report": "playwright show-report",
+    "test:core": "npm test -w @justnoted/core",
+    "test:mobile": "npm test -w @justnoted/mobile",
+    "mobile": "npm start -w @justnoted/mobile"
   },
   "dependencies": {
+    "@justnoted/core": "*",
     "@aws-sdk/client-s3": "^3.1117.0",
     "@aws-sdk/s3-request-presigner": "^3.1117.0",
     "@floating-ui/react": "^0.27.10",

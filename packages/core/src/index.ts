@@ -1,0 +1,16 @@
+// @justnoted/core: pure TypeScript shared by the web app and the mobile app.
+// Rules for this package (docs/mobile/PLAN.md §1):
+// - no React, DOM, Node or React Native imports; anything platform-specific is
+//   injected by the caller
+// - relative imports only (no "@/" alias)
+// - react is never a dependency here
+export * from "./combined-notes";
+export * from "./notebook";
+export * from "./tag";
+export * from "./subscription";
+export * from "./empty-line-marker";
+export * from "./html-utils";
+export * from "./notes-utils";
+export * from "./filter-notes";
+export * from "./readable-text";
+export type { Database, Tables, TablesInsert, TablesUpdate, Enums, Json } from "./database.types";
