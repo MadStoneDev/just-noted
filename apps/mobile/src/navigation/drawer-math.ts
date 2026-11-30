@@ -61,3 +61,31 @@ export function settleTarget(start: number, p: number, velocityX: number, panelW
   }
   return from;
 }
+
+export interface DrawerLayout {
+  railW: number;
+  panelW: number;
+  /** Rail + panel: the drawer's full width (= the screen width). */
+  total: number;
+  /** How far the drawer is pulled out at each stage. */
+  stages: [number, number, number];
+}
+
+/**
+ * Widths for a screen `screenW` wide:
+ *  - stage 1: the panel alone, screen width minus the rail, so a rail-wide
+ *    strip of the editor stays visible on the right;
+ *  - stage 2: the rail slides in on the left and the panel shifts right by
+ *    the rail's width, so rail + panel fill the screen exactly.
+ */
+export function drawerLayout(screenW: number, railW: number): DrawerLayout {
+  "worklet";
+  const panelW = Math.max(0, Math.round(screenW) - railW);
+  return { railW, panelW, total: panelW + railW, stages: stagePositions(panelW, railW) };
+}
+
+/** The drawer's translateX for a pull-out position: the rail sits off-screen left until stage 2. */
+export function drawerTranslateX(pos: number, layout: DrawerLayout): number {
+  "worklet";
+  return pos - layout.total;
+}

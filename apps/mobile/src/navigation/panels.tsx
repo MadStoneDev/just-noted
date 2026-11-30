@@ -143,14 +143,6 @@ export function NotesPanel({
             <Text style={s.empty}>{query ? "No notes match." : "No notes yet."}</Text>
           )
         }
-        ListFooterComponent={
-          notes.signedIn ? (
-            <Pressable onPress={() => router.push("/trash")} style={s.footer} accessibilityRole="button">
-              <IconTrash size={16} color={theme.colors.ink4} />
-              <Text style={s.footerText}>Trash</Text>
-            </Pressable>
-          ) : undefined
-        }
         renderItem={({ item }) => {
           const active = item.id === notes.activeNoteId;
           const state = notes.syncState(item);
@@ -186,6 +178,28 @@ export function NotesPanel({
         }}
       />
     </View>
+  );
+}
+
+/** Sticky at the bottom of the side panel (accounts; guest notes have no Trash). */
+export function TrashButton({ onPress }: { onPress?: () => void }) {
+  const notes = useNotes();
+  const theme = useTheme();
+  const s = styles(theme);
+  if (!notes.signedIn) return null;
+  return (
+    <Pressable
+      onPress={() => {
+        onPress?.();
+        router.push("/trash");
+      }}
+      style={({ pressed }) => [s.trash, pressed && s.rowPressed]}
+      accessibilityRole="button"
+      accessibilityLabel="Trash"
+    >
+      <IconTrash size={18} color={theme.colors.ink3} strokeWidth={1.8} />
+      <Text style={s.trashText}>Trash</Text>
+    </Pressable>
   );
 }
 
@@ -287,6 +301,15 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     banner: { flexDirection: "row", alignItems: "center", gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm },
     bannerText: { color: colors.ink3, fontSize: type.meta },
     empty: { color: colors.ink4, textAlign: "center", marginTop: space.xxl, marginHorizontal: space.xl, fontSize: type.meta, lineHeight: 19 },
-    footer: { flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.lg },
-    footerText: { color: colors.ink4, fontSize: type.meta },
+    trash: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.sm,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+      backgroundColor: colors.panel,
+    },
+    trashText: { color: colors.ink2, fontSize: type.body },
   });

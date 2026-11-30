@@ -27,6 +27,10 @@ import {
 import * as Haptics from "expo-haptics";
 import type { ComponentType } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { barBottomPadding } from "./bar-inset";
 import { useTheme, type Theme } from "@/theme";
 
 type Icon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
@@ -69,8 +73,13 @@ export function FormatBar({
 }) {
   const theme = useTheme();
   const s = styles(theme);
+  // Keyboard down: clear the OS gesture bar / 3-button bar / home indicator.
+  // Keyboard up: sit right on it (the keyboard already covers that area).
+  const insets = useSafeAreaInsets();
+  const { progress } = useReanimatedKeyboardAnimation();
+  const inset = useAnimatedStyle(() => ({ paddingBottom: barBottomPadding(insets.bottom, progress.value) }));
   return (
-    <View style={s.bar} accessibilityRole="toolbar">
+    <Animated.View style={[s.bar, inset]} accessibilityRole="toolbar">
       <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
         {BUTTONS.map((b) => {
           const on = !!(active && b.active?.(active));
@@ -96,7 +105,7 @@ export function FormatBar({
       <Pressable onPress={onDismissKeyboard} accessibilityRole="button" accessibilityLabel="Hide keyboard" hitSlop={4} style={s.hide}>
         <IconKeyboardHide size={20} strokeWidth={1.8} color={theme.colors.ink3} />
       </Pressable>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -104,13 +113,13 @@ const styles = ({ colors, space, radius }: Theme) =>
   StyleSheet.create({
     bar: {
       flexDirection: "row",
-      alignItems: "center",
+      alignItems: "flex-start",
       backgroundColor: colors.panel,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.hairline,
       minHeight: 46,
     },
-    row: { paddingHorizontal: space.xs, alignItems: "center" },
+    row: { paddingHorizontal: space.xs, alignItems: "center", minHeight: 46 },
     btn: { width: 42, height: 38, alignItems: "center", justifyContent: "center", borderRadius: radius.sm, marginHorizontal: 1 },
     btnOn: { backgroundColor: colors.accentTint },
     btnPressed: { backgroundColor: colors.raisedSoft },

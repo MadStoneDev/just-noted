@@ -45,3 +45,50 @@ describe("two-stage drawer", () => {
     expect(nearestStage(P + R - 1, P, R)).toBe(2);
   });
 });
+
+import { drawerLayout, drawerTranslateX } from "./drawer-math";
+
+describe("drawer widths", () => {
+  const RAIL = 72;
+  for (const screenW of [360, 393, 412, 430]) {
+    const L = drawerLayout(screenW, RAIL);
+    // Where things are on screen at a stage: the drawer's left edge, the rail, the panel, the editor strip.
+    const at = (stage: 0 | 1 | 2) => {
+      const left = drawerTranslateX(L.stages[stage], L);
+      return {
+        railFrom: left,
+        railTo: left + RAIL,
+        panelFrom: left + RAIL,
+        panelTo: left + RAIL + L.panelW,
+        editorVisible: screenW - Math.max(0, left + L.total),
+      };
+    };
+
+    it(`${screenW}pt: stage 1 is the panel alone, leaving a rail-wide strip of the editor`, () => {
+      expect(L.panelW).toBe(screenW - RAIL);
+      const s = at(1);
+      expect(s.panelFrom).toBe(0);
+      expect(s.panelTo).toBe(screenW - RAIL);
+      expect(s.railTo).toBe(0); // rail fully off-screen
+      expect(s.editorVisible).toBe(RAIL);
+    });
+
+    it(`${screenW}pt: stage 2 is rail on the left + panel shifted right, filling the screen`, () => {
+      const s = at(2);
+      expect(s.railFrom).toBe(0);
+      expect(s.panelFrom).toBe(RAIL);
+      expect(s.panelTo).toBe(screenW);
+      expect(L.total).toBe(screenW);
+      expect(s.editorVisible).toBe(0);
+    });
+
+    it(`${screenW}pt: closed, the drawer is entirely off-screen`, () => {
+      expect(at(0).panelTo).toBe(0);
+      expect(at(0).editorVisible).toBe(screenW);
+    });
+  }
+
+  it("stages are closed, panel, panel + rail", () => {
+    expect(drawerLayout(400, 72).stages).toEqual([0, 328, 400]);
+  });
+});

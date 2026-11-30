@@ -11,7 +11,8 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { router } from "expo-router";
-import type { ComponentType } from "react";
+import * as Haptics from "expo-haptics";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
@@ -21,21 +22,41 @@ export type PanelId = "notes" | "notebooks" | "shared";
 
 type Icon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 
-function RailButton({ icon: I, label, active, onPress }: { icon: Icon; label: string; active?: boolean; onPress: () => void }) {
+// Icons only. The name is the accessibility label (screen readers read it),
+// and a long-press shows it next to the button.
+function RailButton({
+  icon: I,
+  label,
+  active,
+  onPress,
+  onShowName,
+}: {
+  icon: Icon;
+  label: string;
+  active?: boolean;
+  onPress: () => void;
+  onShowName: (label: string, y: number) => void;
+}) {
   const theme = useTheme();
   const s = styles(theme);
+  const y = useRef(0);
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={() => {
+        void Haptics.selectionAsync().catch(() => {});
+        onShowName(label, y.current);
+      }}
+      onLayout={(e) => {
+        // Relative to its group; the group adds its own offset (see Group).
+        y.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height / 2;
+      }}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: !!active }}
       style={({ pressed }) => [s.btn, active && s.btnActive, pressed && s.btnPressed]}
     >
-      <I size={22} strokeWidth={1.8} color={active ? theme.colors.accentText : theme.colors.ink3} />
-      <Text style={[s.label, active && s.labelActive]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
-        {label}
-      </Text>
+      <I size={24} strokeWidth={1.8} color={active ? theme.colors.accentText : theme.colors.ink3} />
     </Pressable>
   );
 }
@@ -56,6 +77,7 @@ export function Rail({
   const s = styles(theme);
   const { session, signOut } = useAuth();
   const email = session?.user.email ?? null;
+  const accountY = useRef(0);
 
   const account = () => {
     if (!session) {
@@ -81,30 +103,55 @@ export function Rail({
     ]);
   };
 
+  // Long-press name: one floating label, positioned beside the button.
+  const [hint, setHint] = useState<{ label: string; y: number } | null>(null);
+  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const groupTop = useRef({ top: 0, bottom: 0 });
+  const showName = (group: "top" | "bottom") => (label: string, y: number) => {
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+    setHint({ label, y: groupTop.current[group] + y });
+    hintTimer.current = setTimeout(() => setHint(null), 1500);
+  };
+  useEffect(() => () => {
+    if (hintTimer.current) clearTimeout(hintTimer.current);
+  }, []);
+
   return (
     <View style={s.rail}>
-      <View style={s.group}>
-        <RailButton icon={IconNotes} label="Notes" active={panel === "notes"} onPress={() => onPanel("notes")} />
-        <RailButton icon={IconNotebook} label="Notebooks" active={panel === "notebooks"} onPress={() => onPanel("notebooks")} />
-        <RailButton icon={IconUsers} label="Shared" active={panel === "shared"} onPress={() => onPanel("shared")} />
+      <View style={s.group} onLayout={(e) => (groupTop.current.top = e.nativeEvent.layout.y)}>
+        <RailButton icon={IconNotes} label="Notes" active={panel === "notes"} onPress={() => onPanel("notes")} onShowName={showName("top")} />
+        <RailButton icon={IconNotebook} label="Notebooks" active={panel === "notebooks"} onPress={() => onPanel("notebooks")} onShowName={showName("top")} />
+        <RailButton icon={IconUsers} label="Shared" active={panel === "shared"} onPress={() => onPanel("shared")} onShowName={showName("top")} />
       </View>
-      <View style={s.divider} />
-      <View style={s.group}>
-        <RailButton icon={IconPlus} label="New" onPress={onNewNote} />
-        <RailButton icon={IconBell} label="Inbox" onPress={() => (onNavigate(), router.push("/notifications"))} />
-        <RailButton icon={IconRoute} label="Roadmap" onPress={() => void Linking.openURL(`${env.webUrl}/roadmap`)} />
-        <RailButton icon={IconSettings} label="Settings" onPress={() => (onNavigate(), router.push("/settings"))} />
+      <View style={s.group} onLayout={(e) => (groupTop.current.bottom = e.nativeEvent.layout.y)}>
+        <RailButton icon={IconPlus} label="New note" onPress={onNewNote} onShowName={showName("bottom")} />
+        <RailButton icon={IconBell} label="Notifications" onPress={() => (onNavigate(), router.push("/notifications"))} onShowName={showName("bottom")} />
+        <RailButton icon={IconRoute} label="Roadmap" onPress={() => void Linking.openURL(`${env.webUrl}/roadmap`)} onShowName={showName("bottom")} />
+        <RailButton icon={IconSettings} label="Settings" onPress={() => (onNavigate(), router.push("/settings"))} onShowName={showName("bottom")} />
+        <Pressable
+          onPress={account}
+          onLongPress={() => showName("bottom")(email ?? "Guest", accountY.current)}
+          onLayout={(e) => (accountY.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height / 2)}
+          accessibilityRole="button"
+          accessibilityLabel={email ? `Account, ${email}` : "Account (guest)"}
+          style={s.avatarWrap}
+        >
+          <View style={[s.avatar, !email && s.avatarGuest]}>
+            {email ? (
+              <Text style={s.avatarText}>{email.slice(0, 1).toUpperCase()}</Text>
+            ) : (
+              <IconUser size={20} color={theme.colors.ink3} strokeWidth={1.8} />
+            )}
+          </View>
+        </Pressable>
       </View>
-      <View style={{ flex: 1 }} />
-      <Pressable onPress={account} accessibilityRole="button" accessibilityLabel={email ? `Account, ${email}` : "Account (guest)"} style={s.avatarWrap}>
-        <View style={[s.avatar, !email && s.avatarGuest]}>
-          {email ? (
-            <Text style={s.avatarText}>{email.slice(0, 1).toUpperCase()}</Text>
-          ) : (
-            <IconUser size={20} color={theme.colors.ink3} strokeWidth={1.8} />
-          )}
+      {hint ? (
+        <View pointerEvents="none" style={[s.hint, { top: hint.y - 16 }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Text style={s.hintText} numberOfLines={1}>
+            {hint.label}
+          </Text>
         </View>
-      </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -117,16 +164,15 @@ const styles = ({ colors, space, type, radius }: Theme) =>
       borderRightWidth: StyleSheet.hairlineWidth,
       borderRightColor: colors.hairline,
       alignItems: "center",
+      justifyContent: "space-between",
       paddingVertical: space.md,
+      overflow: "visible",
     },
-    group: { gap: space.xs, alignItems: "center" },
-    btn: { width: 60, paddingVertical: space.sm, alignItems: "center", borderRadius: radius.md, gap: 2 },
+    group: { gap: space.sm, alignItems: "center" },
+    btn: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: radius.md },
     btnActive: { backgroundColor: colors.accentTint },
     btnPressed: { backgroundColor: colors.hairline },
-    label: { fontSize: type.label, color: colors.ink4, fontWeight: "500" },
-    labelActive: { color: colors.accentText },
-    divider: { width: 32, height: StyleSheet.hairlineWidth, backgroundColor: colors.hairline, marginVertical: space.md },
-    avatarWrap: { padding: space.sm },
+    avatarWrap: { padding: space.xs, marginTop: space.xs },
     avatar: {
       width: 40,
       height: 40,
@@ -137,4 +183,17 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     },
     avatarGuest: { backgroundColor: colors.hairline },
     avatarText: { color: colors.accentOnFill, fontSize: type.title, fontWeight: "700" },
+    hint: {
+      position: "absolute",
+      left: 64,
+      height: 32,
+      justifyContent: "center",
+      paddingHorizontal: space.md,
+      borderRadius: radius.sm,
+      backgroundColor: colors.ink,
+      zIndex: 10,
+      elevation: 10,
+      maxWidth: 240,
+    },
+    hintText: { color: colors.canvas, fontSize: type.meta, fontWeight: "600" },
   });

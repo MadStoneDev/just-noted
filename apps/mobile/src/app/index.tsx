@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BackendBadge } from "@/components/backend-badge";
 import { NoteEditor, type NoteEditorHandle } from "@/editor/note-editor";
 import { TwoStageDrawer, useDrawer } from "@/navigation/drawer";
-import { NotebooksPanel, NotesPanel, noteActions, SharedPanel } from "@/navigation/panels";
+import { NotebooksPanel, NotesPanel, noteActions, SharedPanel, TrashButton } from "@/navigation/panels";
 import { Rail, type PanelId } from "@/navigation/rail";
 import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
@@ -95,10 +95,8 @@ function RailContainer({ panel, setPanel, onNewNote }: { panel: PanelId; setPane
   return (
     <Rail
       panel={panel}
-      onPanel={(p) => {
-        setPanel(p);
-        drawer.open(1);
-      }}
+      // Switching panel keeps the rail open (stage 2): the new panel shows beside it.
+      onPanel={setPanel}
       onNewNote={() => {
         onNewNote();
         drawer.close();
@@ -109,6 +107,26 @@ function RailContainer({ panel, setPanel, onNewNote }: { panel: PanelId; setPane
 }
 
 function PanelContainer(props: {
+  panel: PanelId;
+  notebookId: string | null;
+  setNotebookId: (id: string | null) => void;
+  setPanel: (p: PanelId) => void;
+  onOpen: (n: CombinedNote) => void;
+  onNewNote: () => void;
+}) {
+  const drawer = useDrawer();
+  // Every panel ends with the sticky Trash button (accounts).
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>
+        <ActivePanel {...props} />
+      </View>
+      <TrashButton onPress={drawer.close} />
+    </View>
+  );
+}
+
+function ActivePanel(props: {
   panel: PanelId;
   notebookId: string | null;
   setNotebookId: (id: string | null) => void;

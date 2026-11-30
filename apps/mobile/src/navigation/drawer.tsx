@@ -1,9 +1,11 @@
 // The two-stage left drawer (like JustSent). The editor stays where it is
 // underneath; the drawer slides over it.
 //
-//   stage 1  the active side panel (Notes, Notebooks or Shared)
-//   stage 2  the permanent rail revealed beside it (switch panel,
-//            Notifications, Roadmap, Settings, New note, account)
+//   stage 1  the active side panel (Notes, Notebooks or Shared), screen width
+//            minus the rail's, so a rail-wide strip of the editor shows
+//   stage 2  the permanent rail slides in on the left and the panel shifts
+//            right: rail + panel fill the screen (switch panel, New note,
+//            Notifications, Roadmap, Settings, account)
 //
 // Gestures (react-native-gesture-handler 3 + Reanimated 4, on the UI thread):
 //  - Closed: a swipe that starts at the left edge opens the panel.
@@ -29,7 +31,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { clampDrag, settleTarget, stagePositions } from "./drawer-math";
+import { clampDrag, drawerLayout, drawerTranslateX, settleTarget, stagePositions } from "./drawer-math";
 
 export const RAIL_WIDTH = 72;
 /** How far from the left edge a swipe may start to open the closed drawer. */
@@ -58,8 +60,10 @@ export function TwoStageDrawer({
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const panelW = Math.min(340, Math.round(width - RAIL_WIDTH - 32));
-  const total = panelW + RAIL_WIDTH;
+  // Stage 1: panel = screen − rail (a rail-wide strip of the editor shows);
+  // stage 2: rail + panel = the screen. See drawerLayout.
+  const layout = drawerLayout(width, RAIL_WIDTH);
+  const { panelW, total } = layout;
   const reduceMotion = useReducedMotion();
 
   const pos = useSharedValue(0);
@@ -147,7 +151,7 @@ export function TwoStageDrawer({
   const scrimGesture = useCompetingGestures(scrimPan, scrimTap);
 
   const drawerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: pos.value - total }],
+    transform: [{ translateX: drawerTranslateX(pos.value, layout) }],
   }));
   const scrimStyle = useAnimatedStyle(() => ({
     opacity: interpolate(pos.value, [0, panelW], [0, 0.45], "clamp"),
@@ -181,10 +185,14 @@ export function TwoStageDrawer({
             accessibilityViewIsModal={stage !== 0}
             importantForAccessibility={stage === 0 ? "no-hide-descendants" : "auto"}
           >
-            <View style={{ width: RAIL_WIDTH }} importantForAccessibility={stage === 2 ? "auto" : "no-hide-descendants"}>
+            <View
+              // Above the panel, so a rail button's long-press name can overlap it.
+              style={{ width: RAIL_WIDTH, zIndex: 2, elevation: 2 }}
+              importantForAccessibility={stage === 2 ? "auto" : "no-hide-descendants"}
+            >
               {rail}
             </View>
-            <View style={{ width: panelW }}>{panel}</View>
+            <View style={{ width: panelW, zIndex: 1 }}>{panel}</View>
           </Animated.View>
         </GestureDetector>
       </View>

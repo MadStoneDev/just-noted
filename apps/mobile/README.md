@@ -194,7 +194,10 @@ If `usbipd` isn't set up, WSL's `adb` can't see the phone. Windows can:
 | Test | Expect |
 |---|---|
 | First launch, no account | Loading spinner, then an empty app you can write in straight away (guest). New note from the drawer or rail |
-| Drawer: swipe right from the left edge | Side panel (Notes). Swipe right again: the rail appears to its left |
+| Drawer: swipe right from the left edge | Side panel (Notes), screen width minus a rail-wide strip of the note still visible on the right. Swipe right again: the rail slides in on the left, the panel shifts right, together they fill the screen |
+| Rail | Icons only, Notes/Notebooks/Shared at the top; New note, Notifications, Roadmap, Settings and the account at the bottom. Long-press an icon: its name appears beside it. Tapping Notes/Notebooks/Shared switches the panel and keeps the rail open |
+| Trash | A button fixed at the bottom of the side panel (signed in) |
+| Formatting bar | With the keyboard down (editor focused), the bar clears the gesture bar / 3-button bar; with the keyboard up it sits directly on the keyboard, no gap |
 | Drawer: slow swipe left from rail | Rail closes, panel stays. Slow swipe left again: panel closes |
 | Drawer: fling left from rail | Both close at once |
 | Drawer: tap the dimmed note / Android back | Closes (back: one stage at a time) |
