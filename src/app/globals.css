@@ -777,6 +777,24 @@ summary {
   color: var(--color-text-tertiary);
 }
 
+/* Just ticked: the box pops and the strike-through draws in (a node
+   decoration from the shared task-checkbox plugin, packages/editor-web). */
+.milkdown li.jn-task-ticked::before { animation: jn-tick-pop 320ms cubic-bezier(0.3, 1.4, 0.6, 1); }
+.milkdown li.jn-task-ticked > p { animation: jn-strike 380ms ease-out; }
+@keyframes jn-tick-pop {
+  0% { transform: scale(0.7); }
+  60% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+@keyframes jn-strike {
+  from { text-decoration-color: transparent; color: var(--color-ink-2); }
+  to { text-decoration-color: currentColor; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .milkdown li.jn-task-ticked::before,
+  .milkdown li.jn-task-ticked > p { animation: none; }
+}
+
 /* Also handle input[type=checkbox] if GFM renders them */
 .milkdown li input[type="checkbox"] {
   appearance: none;

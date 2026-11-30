@@ -1,0 +1,272 @@
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { router } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { BackendBadge } from "@/components/backend-badge";
+import { Turnstile } from "@/components/turnstile";
+import { env } from "@/lib/env";
+import { otpErrorMessage } from "@/lib/otp-errors";
+import { supabase } from "@/lib/supabase";
+import { useTheme, type Theme } from "@/theme";
+
+// Email OTP, 6-digit code only (PLAN.md §4): same signInWithOtp / verifyOtp
+// calls as src/app/get-access/actions.ts, without emailRedirectTo, so no
+// universal-link setup is needed. A successful verify fires onAuthStateChange
+// and the root layout swaps to the notes list.
+
+const RESEND_SECONDS = 60;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export default function SignIn() {
+  const theme = useTheme();
+  const s = styles(theme);
+  const needsCaptcha = env.turnstileSiteKey.length > 0;
+
+  const [step, setStep] = useState<"email" | "code">("email");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaKey, setCaptchaKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [countdown, setCountdown] = useState(0);
+
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [countdown]);
+
+  const freshCaptcha = () => {
+    setCaptchaToken("");
+    setCaptchaKey((k) => k + 1);
+  };
+
+  const sendCode = async () => {
+    const address = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(address)) return setError("Please enter a valid email address.");
+    if (needsCaptcha && !captchaToken) return setError("Please complete the verification below.");
+    setError(null);
+    setBusy(true);
+    const { error: err } = await supabase.auth.signInWithOtp({
+      email: address,
+      options: { shouldCreateUser: true, ...(captchaToken ? { captchaToken } : {}) },
+    });
+    setBusy(false);
+    freshCaptcha(); // single-use either way
+    if (err) return setError(otpErrorMessage(err.message, "send"));
+    setEmail(address);
+    setCode("");
+    setStep("code");
+    setCountdown(RESEND_SECONDS);
+  };
+
+  const verify = async (token: string) => {
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    const { error: err } = await supabase.auth.verifyOtp({ email, token, type: "email" });
+    setBusy(false);
+    if (err) {
+      setCode("");
+      setError(otpErrorMessage(err.message, "verify"));
+      return;
+    }
+    // Signed in: back to the notes (this screen is a modal over them).
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+
+  const onCodeChange = (v: string) => {
+    const digits = v.replace(/\D/g, "").slice(0, 6);
+    setCode(digits);
+    if (digits.length === 6) verify(digits);
+  };
+
+  return (
+    <SafeAreaView style={s.safe}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView contentContainerStyle={s.container} keyboardShouldPersistTaps="handled">
+          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} accessibilityRole="button" hitSlop={8} style={s.close}>
+            <Text style={s.closeText}>Not now</Text>
+          </Pressable>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            <Text style={s.brand}>JustNoted</Text>
+            <BackendBadge />
+          </View>
+
+          {step === "email" ? (
+            <>
+              <Text style={s.heading}>Sign in</Text>
+              <Text style={s.sub}>We'll email you a 6-digit code. No password needed.</Text>
+              <TextInput
+                style={s.input}
+                value={email}
+                onChangeText={setEmail}
+                placeholder="you@example.com"
+                placeholderTextColor={theme.colors.ink5}
+                autoCapitalize="none"
+                autoComplete="email"
+                autoCorrect={false}
+                keyboardType="email-address"
+                textContentType="emailAddress"
+                returnKeyType="send"
+                onSubmitEditing={sendCode}
+                editable={!busy}
+                accessibilityLabel="Email address"
+              />
+            </>
+          ) : (
+            <>
+              <Text style={s.heading}>Check your email</Text>
+              <Text style={s.sub}>Enter the 6-digit code we sent to {email}.</Text>
+              <TextInput
+                autoFocus
+                style={[s.input, s.codeInput]}
+                value={code}
+                onChangeText={onCodeChange}
+                placeholder="000000"
+                placeholderTextColor={theme.colors.ink6}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete="one-time-code"
+                maxLength={6}
+                editable={!busy}
+                accessibilityLabel="6-digit code"
+              />
+            </>
+          )}
+
+          {error ? <Text style={s.error}>{error}</Text> : null}
+
+          {needsCaptcha && (step === "email" || countdown === 0) ? (
+            <Turnstile
+              key={captchaKey}
+              siteKey={env.turnstileSiteKey}
+              baseUrl={env.turnstileBaseUrl}
+              theme={theme.scheme}
+              onToken={setCaptchaToken}
+              onExpire={() => setCaptchaToken("")}
+              onError={() => {
+                setCaptchaToken("");
+                setError("Verification failed to load. Check your connection and try again.");
+              }}
+            />
+          ) : null}
+
+          {step === "email" ? (
+            <PrimaryButton theme={theme} label="Send code" busy={busy} onPress={sendCode} />
+          ) : (
+            <>
+              <PrimaryButton
+                theme={theme}
+                label="Verify"
+                busy={busy}
+                disabled={code.length !== 6}
+                onPress={() => verify(code)}
+              />
+              <View style={s.links}>
+                <Pressable onPress={sendCode} disabled={countdown > 0 || busy} hitSlop={8}>
+                  <Text style={[s.link, (countdown > 0 || busy) && s.linkDisabled]}>
+                    {countdown > 0 ? `Resend code in ${countdown}s` : "Resend code"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    setStep("email");
+                    setError(null);
+                    setCode("");
+                  }}
+                  hitSlop={8}
+                >
+                  <Text style={s.link}>Use a different email</Text>
+                </Pressable>
+              </View>
+            </>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
+}
+
+function PrimaryButton({
+  theme,
+  label,
+  busy,
+  disabled,
+  onPress,
+}: {
+  theme: Theme;
+  label: string;
+  busy: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const s = styles(theme);
+  const off = busy || disabled;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={off}
+      style={({ pressed }) => [s.button, off && s.buttonDisabled, pressed && !off && s.buttonPressed]}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!off, busy }}
+    >
+      {busy ? <ActivityIndicator color={theme.colors.accentOnFill} /> : <Text style={s.buttonText}>{label}</Text>}
+    </Pressable>
+  );
+}
+
+const styles = ({ colors, type, space, radius }: Theme) =>
+  StyleSheet.create({
+    safe: { flex: 1, backgroundColor: colors.canvas },
+    container: { flexGrow: 1, justifyContent: "center", padding: space.xl, gap: space.lg },
+    close: { alignSelf: "flex-end" },
+    closeText: { color: colors.ink3, fontSize: type.body },
+    brand: { color: colors.accentText, fontSize: type.title, fontWeight: "700", letterSpacing: 0.3 },
+    heading: { color: colors.ink, fontSize: type.display, fontWeight: "700" },
+    sub: { color: colors.ink3, fontSize: type.body, lineHeight: 22 },
+    input: {
+      borderWidth: 1,
+      borderColor: colors.borderControl,
+      backgroundColor: colors.raised,
+      color: colors.ink,
+      borderRadius: radius.md,
+      paddingHorizontal: space.md,
+      paddingVertical: space.md,
+      fontSize: type.body + 1,
+    },
+    codeInput: { fontSize: type.heading + 4, letterSpacing: 8, textAlign: "center", fontVariant: ["tabular-nums"] },
+    error: {
+      color: colors.dangerStrong,
+      backgroundColor: colors.dangerTint,
+      borderColor: colors.dangerTintBorder,
+      borderWidth: 1,
+      borderRadius: radius.sm,
+      padding: space.md,
+      fontSize: type.meta + 1,
+    },
+    button: {
+      backgroundColor: colors.accentFill,
+      borderRadius: radius.md,
+      paddingVertical: space.md + 2,
+      alignItems: "center",
+    },
+    buttonPressed: { opacity: 0.85 },
+    buttonDisabled: { opacity: 0.5 },
+    buttonText: { color: colors.accentOnFill, fontSize: type.body + 1, fontWeight: "600" },
+    links: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: space.md },
+    link: { color: colors.accentText, fontSize: type.meta + 1 },
+    linkDisabled: { color: colors.ink5 },
+  });

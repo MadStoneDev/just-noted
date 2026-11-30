@@ -174,6 +174,17 @@ otp_expiry = 3600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
+# Local sign-in emails carry the 6-digit code (the mobile app uses the code
+# only). Production uses the send-email hook instead. Restart the local stack
+# (`npx supabase stop && npx supabase start`) after changing these.
+[auth.email.template.magic_link]
+subject = "Your JustNoted sign-in code"
+content_path = "./supabase/templates/login-code.html"
+
+[auth.email.template.confirmation]
+subject = "Your JustNoted sign-in code"
+content_path = "./supabase/templates/login-code.html"
+
 # Uncomment to customize email template
 # [auth.email.template.invite]
 # subject = "You have been invited"

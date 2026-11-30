@@ -3,7 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // This is important for MDXEditor to work properly
-  transpilePackages: ["@mdxeditor/editor"],
+  // @justnoted/core and @justnoted/editor-web ship TypeScript source (no build step), so Next compiles them.
+  transpilePackages: ["@mdxeditor/editor", "@justnoted/core", "@justnoted/editor-web"],
   // If you have webpack configuration, merge with this:
   turbopack: {},
   typescript: {

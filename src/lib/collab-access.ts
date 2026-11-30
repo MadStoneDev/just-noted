@@ -28,13 +28,21 @@ async function sessionUserId(): Promise<string | null> {
 export async function resolveCollabTarget(
   target: CollabTarget,
   needWrite = true,
+  /**
+   * The caller, when the request isn't cookie-authenticated (the mobile API
+   * resolves its bearer token first and passes the user id here). Omitted:
+   * the cookie session, as before.
+   */
+  caller?: { userId: string | null },
 ): Promise<{ noteId: string | null; canRead: boolean; canWrite: boolean }> {
   const svc = createServiceRoleClient();
+  const callerId = (): Promise<string | null> =>
+    caller ? Promise.resolve(caller.userId) : sessionUserId();
 
   // Owner path — they own the note outright. Auth + the note row are independent.
   if (target.noteId) {
     const [userId, noteRes] = await Promise.all([
-      sessionUserId(),
+      callerId(),
       svc.from("notes").select("author").eq("id", target.noteId).maybeSingle(),
     ]);
     if (!userId) return { noteId: target.noteId, canRead: false, canWrite: false };
@@ -55,7 +63,7 @@ export async function resolveCollabTarget(
   // on each other, so fetch them together.
   if (target.shortcode) {
     const [userId, shareRes] = await Promise.all([
-      sessionUserId(),
+      callerId(),
       svc
         .from("shared_notes")
         .select("id, note_id, is_public, link_permission, storage, expires_at")
@@ -127,8 +135,10 @@ export async function loadCollabState(target: CollabTarget): Promise<CollabLoad>
  */
 export async function saveCollabState(
   target: CollabTarget & { state: string },
+  /** See resolveCollabTarget: the caller for a bearer-authenticated request. */
+  caller?: { userId: string | null },
 ): Promise<{ ok: boolean; state?: string }> {
-  const { noteId, canWrite } = await resolveCollabTarget(target);
+  const { noteId, canWrite } = await resolveCollabTarget(target, true, caller);
   if (!noteId || !canWrite || !target.state) return { ok: false };
   const svc = createServiceRoleClient();
   const store: CollabStore = {
