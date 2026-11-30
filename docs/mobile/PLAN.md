@@ -77,7 +77,7 @@ apps/mobile/           ← Expo app
 
 - Two React versions: the web is on React 19.0.x; the Expo SDK pins its own React and React Native. npm hoisting can put the wrong one in front of Metro or Next. Mitigation: keep `react` out of `packages/*` dependencies (peer deps only), pin the versions in each app, and add a CI check that `apps/mobile` resolves exactly one React. If that fights us, switching to pnpm (strict, per-package `node_modules`) is the fallback. Open question Q2.
 - Path aliases: the web imports `@/utils/...`. Code moved into `packages/core` must use relative imports or `@justnoted/core/...`; the web keeps working through re-export shims at the old paths during the move, so the extraction is one PR per module and each one is green on its own.
-- Vercel build: the root stays the web app, so the Vercel project needs no change beyond ignoring `apps/mobile` changes in its build trigger.
+- Coolify deploy: the web is deployed by Coolify, which auto-deploys `main`. The root stays the web app, so the build itself doesn't change. But a commit that only touches `apps/mobile` would still redeploy the web. Set Coolify's watch paths for the app (if available on our version) to skip `apps/mobile/**`; otherwise those redeploys are harmless, just wasted builds.
 
 ### What moves into `packages/core` (shared, verbatim or nearly)
 
@@ -256,7 +256,7 @@ Refactor each server action's body into a function taking `(supabase, userId, in
 | RevenueCat | One entitlement `scribe`, attached to all three products; one offering `default` with monthly and yearly packages | |
 
 - **Small-business rates:** enrol in the App Store Small Business Program (15% while proceeds stay under US$1M/year) and Google Play's 15% tier (needs the developer account linked in Play Console's account groups). Auto-renewing subscriptions are 15% on Play regardless.
-- **GST:** in Australia, Apple and Google are the deemed suppliers for GST on app sales: they collect and remit it. You don't charge GST on store sales either way. What you net per month, roughly: web A$7 via Stripe ≈ A$6.58 (domestic card fees, no GST charged); App Store A$6.99 → ex-GST A$6.35 → after 15% ≈ **A$5.40**; Play A$7.00 → ≈ **A$5.41**. (Check the fee rates; the gap between web and store is the point.)
+- **GST (unconfirmed):** Apple and Google are generally the deemed suppliers for GST on app sales to Australian customers, collecting and remitting it themselves. **But Apple may require a GST-registered ABN to sign the Paid Apps Agreement** (to be confirmed when you sign it; Q20), and if you register, GST may then apply to your web sales and how store proceeds are treated needs your accountant's view. Don't rely on "no GST on store sales" until that's confirmed. What you net per month, roughly: web A$7 via Stripe ≈ A$6.58 (domestic card fees, no GST charged); App Store A$6.99 → ex-GST A$6.35 → after 15% ≈ **A$5.40**; Play A$7.00 → ≈ **A$5.41**. (Check the fee rates; the gap between web and store is the point. The web figure changes if you register for GST: A$7 incl. GST is A$6.36 ex-GST before Stripe fees.)
 - Intro offers / free trials: none planned. Q11.
 
 ### Identity
@@ -445,26 +445,47 @@ Each ends with something you can test on your own iPhone and Android phone. Size
 - **R10. Realtime connection count.** Each phone adds sockets (notes, notifications, chat, presence, yjs) to the Supabase Realtime quota.
 - **R11. WebView memory on old phones** with very long notes or long-running collab sessions.
 
-### Open questions for you
+### Open questions (decided 2026-11-30)
 
 - **Q1.** Start milestones (a)–(c) before the readiness gate is fully passed? (They don't need realtime authz or the subscription work; (d), (e) and (f) do.)
+  - **Decision:** Yes. Start (a)–(c) now; (d), (e) and (f) wait for their prerequisites (tier limits in the DB, yjs private channels, the subscription schema).
 - **Q2.** Stay on npm workspaces, or switch the repo to pnpm if React duplication becomes a problem?
+  - **Decision:** npm workspaces. pnpm is not planned; the React-duplication mitigations in §1 apply.
 - **Q3.** Is the Tools section (word counter, case converter, SERP preview, OG tester, slug) part of v1 parity? Also the roadmap board, admin, the-what/the-how pages, writing sessions and AI tools?
+  - **Decision:** Not in v1: Tools, Roadmap, Admin, The What / The How. **In v1:** writing goals and stats (word-count goals, note stats, writing sessions). `src/lib/text-tools/*` therefore stays out of `packages/core` for now, except the word-count helpers the stats need. AI tools weren't covered by this decision: still open.
 - **Q4.** If the Android editor prototype fails the gate, how much delay is acceptable before deciding between fixing it and a different editor?
+  - **Decision:** One week. If Android typing fails the §2 gate and isn't fixed within a week, the editor decision reopens.
 - **Q5.** Allow switching accounts offline when the target account's access token is still valid? The web refuses all offline switches.
+  - **Decision:** Yes: allow offline switching when the target account's access token is still valid; refuse (as on the web) when it would need a refresh.
 - **Q6.** Push notifications (share invites, chat messages) in v1 or later? Silent push to refresh notes in the background?
+  - **Decision:** Push notifications in **v1.1**, not v1. **No silent push** for background refresh.
 - **Q7.** iOS guest id survives an app reinstall (Keychain) and Android's doesn't. Keep the difference or make them behave the same?
+  - **Decision:** Keep the difference: the iOS guest id survives a reinstall (Keychain), Android's doesn't.
 - **Q8.** Is Supabase captcha protection on for OTP? If so: Turnstile in a WebView, or App Attest / Play Integrity on a server endpoint?
+  - **Decision:** Check the Supabase captcha setting. If it's on, use Turnstile in a WebView on the sign-in screen. No App Attest / Play Integrity endpoint.
 - **Q9.** Harden guest endpoints with a per-device secret before mobile ships (also a web change)?
+  - **Decision:** Yes: add a per-device guest secret to the guest endpoints **before mobile ships** (web change too; plan it into milestone (b)'s backend work).
 - **Q10.** Store prices outside Australia: let the stores convert from AUD, or set USD/other prices by hand?
+  - **Decision:** Let the stores convert from AUD.
 - **Q11.** Free trial or intro offer on the store subscriptions?
+  - **Decision:** No free trial or intro offer.
 - **Q12.** RevenueCat restore behaviour: keep a store subscription with the original JustNoted account (recommended), or transfer it to whichever account restores?
+  - **Decision:** Keep with the original JustNoted account (RevenueCat "keep with original app user").
 - **Q13.** Check, at submission time, the US and Australian rules on linking to the website for purchase. Any interest in US-only web links later?
+  - **Decision:** No web prices or links in the app on any storefront. No US-only linking.
 - **Q14.** PDF and manuscript export on mobile: generate in the WebView, on the server, or leave for later?
+  - **Decision:** Later. No PDF/manuscript export on mobile in v1 (sharing a note as text/markdown stays in v1).
 - **Q15.** Encrypt the local SQLite files (SQLCipher) in addition to the OS's file protection?
+  - **Decision:** No SQLCipher. The OS's file protection only.
 - **Q16.** Google Play account: personal (12-tester / 14-day closed test) or organisation (needs D-U-N-S)?
+  - **Decision:** Organisation account (needs a D-U-N-S number). The 12-tester / 14-day closed test doesn't apply, so R3 is mostly retired; the D-U-N-S lookup can take a couple of weeks, so start it early.
 - **Q17.** Crash reporting and session replay on mobile: Sentry, LogRocket's RN SDK, or both? (Privacy labels change with each.)
+  - **Decision:** Sentry. No LogRocket on mobile.
 - **Q18.** iPad and Android tablets: supported in v1 (needs tablet layouts and screenshots) or phone-only?
+  - **Decision:** Phone-only in v1 (no iPad or Android tablet layouts or screenshots).
 - **Q19.** How should App Review sign in: a review account with a fixed OTP, or a hidden password login for that account only?
+  - **Decision:** A fixed code for **one review email only**. Supabase's test-OTP setting is for phone numbers, not email (verify), so this likely needs a small server path that accepts the fixed code only for that one address (and is rate-limited and logged); every other email keeps normal OTP.
 - **Q20.** The Paid Apps Agreement: if Apple requires a GST-registered ABN, will you register for GST (which would also mean charging GST on web sales), or launch with in-app purchase off on iOS until then?
+  - **Decision:** Include in-app purchase at launch. If Apple needs a GST-registered ABN, you'll register. The §5 server flag stays as a safety switch, but the plan is IAP on in v1 on both stores.
 - **Q21.** Who owns the plan when two sources are both active, for display and "Manage" purposes: manual first (as proposed), or the paid source?
+  - **Decision:** Show the **paid** source (App Store / Play / Stripe) on the plan screen and for "Manage"; **manual keeps the entitlement** (stays the owner in `recomputeSubscription`, so removing the paid source never drops the user while the comp is live).
