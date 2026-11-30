@@ -1,0 +1,38 @@
+{
+  "name": "@justnoted/editor-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The JustNoted Milkdown editor: markdown I/O, plugins and format commands shared with the website, plus the single-file bundle the mobile app loads in its WebView.",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:webview": "node build.mjs && playwright test"
+  },
+  "dependencies": {
+    "@justnoted/core": "*"
+  },
+  "peerDependencies": {
+    "@milkdown/core": "^7.21.1",
+    "@milkdown/ctx": "^7.21.1",
+    "@milkdown/plugin-clipboard": "^7.21.1",
+    "@milkdown/plugin-cursor": "^7.21.1",
+    "@milkdown/plugin-history": "^7.21.1",
+    "@milkdown/plugin-indent": "^7.21.1",
+    "@milkdown/plugin-listener": "^7.21.1",
+    "@milkdown/plugin-trailing": "^7.21.1",
+    "@milkdown/preset-commonmark": "^7.21.1",
+    "@milkdown/preset-gfm": "^7.21.1",
+    "@milkdown/prose": "^7.21.1",
+    "@milkdown/utils": "^7.21.1",
+    "turndown": "^7.2.4",
+    "turndown-plugin-gfm": "^1.0.2"
+  },
+  "devDependencies": {
+    "@fontsource/newsreader": "^5.3.0"
+  }
+}

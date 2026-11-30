@@ -20,10 +20,13 @@
     "test:mobile": "npm test -w @justnoted/mobile",
     "mobile": "npm start -w @justnoted/mobile",
     "mobile:go": "npm run go -w @justnoted/mobile",
-    "mobile:android": "npm run android -w @justnoted/mobile"
+    "mobile:android": "npm run android -w @justnoted/mobile",
+    "build:editor": "npm run build -w @justnoted/editor-web",
+    "test:editor-webview": "npm run test:webview -w @justnoted/editor-web"
   },
   "dependencies": {
     "@justnoted/core": "*",
+    "@justnoted/editor-web": "*",
     "@aws-sdk/client-s3": "^3.1117.0",
     "@aws-sdk/s3-request-presigner": "^3.1117.0",
     "@floating-ui/react": "^0.27.10",
