@@ -15,7 +15,7 @@ export type BackendKind = "local" | "production" | "other";
 export interface Backend {
   kind: BackendKind;
   /** Short label for the badge. */
-  label: "LOCAL" | "PROD" | "OTHER";
+  label: "LOCAL" | "LAN" | "PROD" | "OTHER";
   /** The build asked for one backend (EXPO_PUBLIC_BACKEND) but its Supabase URL is another. */
   mismatch: boolean;
   supabaseHost: string;
@@ -45,9 +45,13 @@ export function describeBackend(supabaseUrl: string, declared?: string): Backend
   } catch {
     host = supabaseUrl;
   }
-  const mismatch = (want: BackendKind) => !!declared && declared !== want;
+  // "lan" (the standalone LAN APK, scripts/build-apk.mjs) is the local stack
+  // reached over Wi-Fi: same backend kind, its own label.
+  const wanted = declared === "lan" ? "local" : declared;
+  const mismatch = (want: BackendKind) => !!wanted && wanted !== want;
   if (isLocalHost(host)) {
-    return { kind: "local", label: "LOCAL", supabaseHost: host, storagePrefix: "local-", mismatch: mismatch("local") };
+    const label = declared === "lan" ? "LAN" : "LOCAL";
+    return { kind: "local", label, supabaseHost: host, storagePrefix: "local-", mismatch: mismatch("local") };
   }
   if (PRODUCTION_HOSTS.has(host.toLowerCase())) {
     return { kind: "production", label: "PROD", supabaseHost: host, storagePrefix: "", mismatch: mismatch("production") };

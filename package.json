@@ -24,7 +24,9 @@
     "build:editor": "npm run build -w @justnoted/editor-web",
     "test:editor-webview": "npm run test:webview -w @justnoted/editor-web",
     "dev:local-stack": "node scripts/dev-local-stack.mjs",
-    "mobile:local-stack": "node scripts/mobile-local-stack.mjs"
+    "mobile:local-stack": "node scripts/mobile-local-stack.mjs",
+    "mobile:apk:lan": "node scripts/build-apk.mjs lan",
+    "mobile:apk:prod": "node scripts/build-apk.mjs prod"
   },
   "dependencies": {
     "@justnoted/core": "*",

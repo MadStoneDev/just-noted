@@ -213,6 +213,58 @@ If `usbipd` isn't set up, WSL's `adb` can't see the phone. Windows can:
 | Rename (title field), pin (pin icon), delete (… › Move to Trash) | Same on the web. Trash (Settings or the bottom of Notes): restore brings it back; Delete for good removes it |
 | Same note: edit on the web, then (phone offline) on the phone, phone back online | Nothing lost: one of the two texts is in a "(conflicted copy)" note (offline conflicts are milestone c's focus; tell me if you see anything else) |
 
+## Standalone APK (no EAS cloud, no Metro, no cable)
+
+A release APK built in WSL with Gradle: the JavaScript bundle is embedded, so the app runs on its own; copy it to the phone and install it.
+
+```sh
+npm run mobile:apk:lan     # the local stack on this PC, over Wi-Fi
+npm run mobile:apk:prod    # production (not yet: needs /api/v1 deployed, see below)
+```
+
+Output: **`apps/mobile/build/apk/JustNoted-<lan|prod>-<version>.apk`** (gitignored). It holds all four CPU architectures (~110 MB); `APK_ABIS=arm64-v8a npm run mobile:apk:lan` builds only the one current phones use (much smaller, quicker to build). The script also prints the Windows path (`\\wsl.localhost\Ubuntu\home\…\apps\mobile\build\apk\…`). A clean release build takes several minutes; the script regenerates `android/` for the variant (`expo prebuild --clean`) and puts it back to the dev build afterwards, so `npm run mobile:android` still builds the dev client.
+
+What the script does: builds the editor bundle; runs `expo prebuild` with `APP_VARIANT` (`app.config.js`); runs `./gradlew assembleRelease` with `EXPO_NO_DOTENV=1` and every `EXPO_PUBLIC_*` value passed explicitly (`.env.local` can't override them); signs with the local keystore; copies the APK out.
+
+### The signing key: back it up
+
+On the first run the script creates **`~/.justnoted/keystore/justnoted-release.jks`** and **`~/.justnoted/keystore/keystore.properties`** (a random password; both `chmod 600`, outside the repo, never in git). **Back up that folder** (both files: an encrypted backup or your password manager's file attachments). Android only installs an update over an installed APK if it's signed with the same key; lose it and you have to uninstall (losing the app's local data) before installing a new build. This key is for your sideloaded builds; store builds get signed by EAS (PLAN.md milestone g).
+
+### LAN build (`mobile:apk:lan`)
+
+- **Package `app.justnoted.lan`, named "JustNoted LAN"**, so it installs next to the dev build and, later, the store app. The badge shows **LAN**. Turnstile uses Cloudflare's always-pass test key; local Supabase has captcha off.
+- **Points at** `http://<LAN IP>:3050` (the API, `npm run dev:local-stack`) and `http://<LAN IP>:54321` (local Supabase). Plain http is allowed in this build only (a config plugin; the production build never gets it).
+- **The LAN IP** is detected from WSL's network interfaces (in mirrored networking mode WSL sees Windows' adapters): it prefers `192.168.x.x`, then `172.16–31.x.x`, then `10.x.x.x`, and skips loopback, WSL's own `10.255.x.x`, Docker bridges and link-local. The script prints what it found and what it chose. If it picks the wrong one (a VPN adapter, say), set it: `LAN_IP=192.168.0.8 npm run mobile:apk:lan`. **The address is built into the APK:** if the PC's IP changes, rebuild, or better, give the PC a fixed address (a DHCP reservation in the router).
+
+**Letting the phone in (once).** In an **admin PowerShell** on Windows:
+
+```powershell
+# 1. WSL (mirrored networking): the web/API server runs inside WSL on 3050.
+New-NetFirewallHyperVRule -Name JustNotedLAN -DisplayName "JustNoted local stack (WSL)" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 3050,54321
+# 2. Windows Defender Firewall: Docker Desktop publishes Supabase (54321) on Windows itself.
+New-NetFirewallRule -DisplayName "JustNoted local stack" -Direction Inbound -Protocol TCP -LocalPort 3050,54321 -Action Allow -Profile Private
+```
+
+- Your Wi-Fi network must be a **Private** network in Windows (Settings › Network & internet › Wi-Fi › your network › Network profile type: Private); rule 2 only applies there, on purpose.
+- WSL is already in mirrored mode with `hostAddressLoopback=true` (`C:\Users\<you>\.wslconfig`); nothing to change there. (`wsl --shutdown` after any `.wslconfig` change.)
+- A VPN on the PC (there's a `10.2.0.2` adapter here) can block LAN traffic: allow "LAN access" in the VPN client, or pause it.
+- To remove the rules later: `Remove-NetFirewallHyperVRule -Name JustNotedLAN; Remove-NetFirewallRule -DisplayName "JustNoted local stack"`.
+
+**Check from the phone** (its browser, same Wi-Fi), before installing: `http://192.168.0.8:3050/api/health` should answer, and `http://192.168.0.8:54321/auth/v1/health` should answer `{"message":"No API key found in request"}` (that's Supabase, reachable). If they time out, it's the firewall, the network profile or the VPN.
+
+**Run it:** the local stack up (`npx supabase start`, the Valkey container) and `npm run dev:local-stack` running (it listens on `0.0.0.0:3050`). Codes arrive in Mailpit (http://127.0.0.1:54324 on the PC). Release builds don't print the dev `[env]`/`[auth]` logs; the LAN badge and its tap-for-details show where it points.
+
+### Production build (`mobile:apk:prod`): set up, not built
+
+- Package `app.justnoted` (the same as the dev build, so on a phone with the dev build installed, uninstall that first: they're signed with different keys). Supabase URL, anon key and Turnstile key come from `apps/mobile/.env.local` (production values, `eas env:pull`); the API is `https://justnoted.app` unless `.env.local` sets `EXPO_PUBLIC_API_URL`.
+- **It refuses to build until `/api/v1` is deployed**: it checks that `https://justnoted.app/api/v1/notes` answers 401 (the API exists and wants a token). Today it doesn't (`/api/v1` is only on `mobile/dev`), and an app without it can't save notes.
+
+### Installing the APK on the phone
+
+1. Copy it over: `explorer.exe apps/mobile/build/apk` opens the folder in Windows; drag the APK to the phone (USB file transfer), or put it in a cloud drive / send it to yourself.
+2. On the phone, open it from Files (Samsung: My Files › Downloads). Allow "Install unknown apps" for that app when asked. Play Protect may warn about an unknown developer: More details › Install anyway.
+3. A newer build installs over the old one (same key, same package) and keeps its data.
+
 ## Which milestones need an iOS cloud build
 
 There's no Mac here, so every iOS binary other than Expo Go is an EAS cloud build. Android never needs the cloud (local builds above). JavaScript changes never need a new build; only native modules, entitlements or `app.json` native config do. Expo Go SDK 58 includes (checked) react-native-webview, react-native-keyboard-controller, @react-native-community/netinfo, expo-sqlite, expo-secure-store, expo-haptics, expo-local-authentication, expo-image-picker, expo-audio, expo-sharing, expo-blur and expo-screen-capture. It does **not** include react-native-purchases (RevenueCat), react-native-mmkv, op-sqlite or any share-extension plugin, and it can't carry your own entitlements (App Groups, Associated Domains, In-App Purchase, push).

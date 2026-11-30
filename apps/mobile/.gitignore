@@ -48,3 +48,6 @@ build-*.tar.gz
 
 # Built by packages/editor-web (npm run build:editor)
 src/editor/editor-html.generated.ts
+
+# Standalone APKs (npm run mobile:apk:*)
+build/
