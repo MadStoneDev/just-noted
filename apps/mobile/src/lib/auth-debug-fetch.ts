@@ -24,6 +24,21 @@ function captchaNote(path: string, body: unknown): string {
   }
 }
 
+/** A refused localhost connection on a phone almost always means the adb reverse rule is missing. */
+function localhostHint(url: string, msg: string): string {
+  let host = "";
+  let port = "";
+  try {
+    const u = new URL(url);
+    host = u.hostname;
+    port = u.port;
+  } catch {
+    return "";
+  }
+  if (!/^(localhost|127\.0\.0\.1)$/.test(host) || !/connect|refused/i.test(msg)) return "";
+  return ` (nothing listens on the phone's localhost:${port}: is \`adb reverse tcp:${port} tcp:${port}\` set? \`npm run mobile:local-stack\` sets it and puts it back after a USB reset)`;
+}
+
 export function authDebugFetch(inner: FetchLike, log: (line: string) => void, now: () => number = Date.now): FetchLike {
   return async (input, init) => {
     const raw = urlOf(input);
@@ -49,7 +64,8 @@ export function authDebugFetch(inner: FetchLike, log: (line: string) => void, no
       log(`[auth] ${method} ${clean} → ${res.status} (${ms} ms, via ${via})${extra}${detail}`);
       return res;
     } catch (e) {
-      log(`[auth] ${method} ${clean} → FAILED after ${now() - t0} ms: ${e instanceof Error ? e.message : String(e)}${extra}`);
+      const msg = e instanceof Error ? e.message : String(e);
+      log(`[auth] ${method} ${clean} → FAILED after ${now() - t0} ms: ${msg}${extra}${localhostHint(clean, msg)}`);
       throw e;
     }
   };

@@ -35,6 +35,15 @@ describe("authDebugFetch", () => {
     expect(lines[0]).toMatch(/^\[auth\] POST http:\/\/localhost:54321\/auth\/v1\/token → FAILED after \d+ ms: Network request failed$/);
   });
 
+  it("a refused localhost connection points at the missing adb reverse rule", async () => {
+    const lines: string[] = [];
+    const f = authDebugFetch(async () => {
+      throw new TypeError("fetch failed: java.net.ConnectException: Failed to connect to localhost/127.0.0.1:54321");
+    }, (l) => lines.push(l));
+    await expect(f("http://localhost:54321/auth/v1/health")).rejects.toThrow();
+    expect(lines[0]).toContain("adb reverse tcp:54321 tcp:54321");
+  });
+
   it("passes other Supabase requests through silently", async () => {
     const lines: string[] = [];
     const f = authDebugFetch(async () => res(200, []), (l) => lines.push(l));

@@ -22,7 +22,7 @@
 //
 // Flags after `--` go to `expo start` (e.g. `npm run mobile:local-stack -- --port 8082`).
 // MOBILE_NO_OPEN=1 skips the deep link.
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import path from "node:path";
 import { localStackEnv, ROOT } from "./local-stack-env.mjs";
 
@@ -57,9 +57,38 @@ if (devices.length === 0) {
     "[local-stack] no phone in `adb devices`. Attach it (usbipd, see apps/mobile/README.md), or run the adb steps from Windows adb.exe.",
   );
 }
-for (const port of [METRO_PORT, "3050", supabasePort]) {
+const PORTS = [METRO_PORT, "3050", supabasePort];
+for (const port of PORTS) {
   if (adb(["reverse", `tcp:${port}`, `tcp:${port}`]) !== null) console.log(`[local-stack] adb reverse tcp:${port}`);
 }
+
+// Keep them: any USB reset (re-attach, cable, the phone switching USB mode)
+// wipes every reverse rule. Expo re-adds its own Metro port, but not the API
+// and Supabase ones, and the app then fails with "Failed to connect to
+// localhost/127.0.0.1:54321". Check every few seconds and put back what's gone.
+function adbAsync(args) {
+  return new Promise((resolve) =>
+    execFile("adb", args, { timeout: 10_000 }, (err, stdout) => resolve(err ? null : String(stdout))),
+  );
+}
+let keeping = false;
+setInterval(async () => {
+  if (keeping) return;
+  keeping = true;
+  try {
+    const list = await adbAsync(["reverse", "--list"]);
+    if (list === null) return; // no device right now; try again later
+    for (const port of PORTS) {
+      if (!new RegExp(`tcp:${port}\\s+tcp:${port}`).test(list)) {
+        if ((await adbAsync(["reverse", `tcp:${port}`, `tcp:${port}`])) !== null) {
+          console.log(`[local-stack] adb reverse tcp:${port} was gone (USB reset?); restored`);
+        }
+      }
+    }
+  } finally {
+    keeping = false;
+  }
+}, 5000).unref();
 
 // Only what the app needs, all explicit. Inherit the shell's PATH etc., but
 // drop any EXPO_PUBLIC_* the shell itself might carry.
