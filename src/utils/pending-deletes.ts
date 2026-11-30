@@ -15,16 +15,17 @@
 // read before the delete landed may still be on its way in), or when the user
 // undoes the delete.
 
-import type { CombinedNote, NoteSource } from "@/types/combined-notes";
+import type { CombinedNote } from "@/types/combined-notes";
+import {
+  hidePendingDeletes as hideWith,
+  settlePendingDeletes,
+  RESEND_GRACE_MS,
+  type PendingDelete,
+} from "@justnoted/core/pending-deletes";
 
-export interface PendingDelete {
-  id: string;
-  source: NoteSource;
-  /** Cloud notes: the account that deleted it (null for guest notes). */
-  account: string | null;
-  /** When it was deleted (ms). */
-  at: number;
-}
+// The rules are shared with the app (packages/core/pending-deletes.ts).
+export { settlePendingDeletes, RESEND_GRACE_MS, type PendingDelete };
+
 
 const DB_NAME = "PendingDeletesDB";
 const DB_VERSION = 1;
@@ -41,8 +42,6 @@ const cleared = new Set<string>();
 // "notes changed" message (an undo there) or HINT_TTL, whichever comes first.
 const hints = new Map<string, number>();
 const HINT_TTL = 30_000;
-/** A delete call younger than this may still be in flight: don't resend it. */
-export const RESEND_GRACE_MS = 15_000;
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -191,45 +190,7 @@ export function hidePendingDeletes(
   pending: ReadonlySet<string> = pendingDeleteIds(),
   now: number = Date.now(),
 ): CombinedNote[] {
-  if (pending.size === 0) return notes;
-  let changed = false;
-  const out = notes.map((n) => {
-    if (!pending.has(n.id) || n.deletedAt) return n;
-    changed = true;
-    return { ...n, deletedAt: now };
-  });
-  return changed ? out : notes;
-}
-
-/**
- * Compare this device's pending deletes with a fresh server list.
- * - `confirmed`: the server no longer has the note live → clear the entry.
- * - `resend`: the server still has it live, older than `graceMs` (so not just a
- *   call still in flight), e.g. the page reloaded before the call landed →
- *   send it again (the queue collapses repeats; a repeat delete is a no-op).
- * Only sources whose fetch succeeded are judged, and a cloud entry only by the
- * account that made it (another account's list can't see its notes).
- */
-export function settlePendingDeletes(
-  pending: PendingDelete[],
-  serverNotes: CombinedNote[],
-  fetched: { redis: boolean; supabase: boolean },
-  activeAccount: string | null,
-  now: number = Date.now(),
-  graceMs: number = RESEND_GRACE_MS,
-): { confirmed: string[]; resend: PendingDelete[] } {
-  const live = new Set(serverNotes.filter((n) => !n.deletedAt).map((n) => n.id));
-  const confirmed: string[] = [];
-  const resend: PendingDelete[] = [];
-  for (const e of pending) {
-    if (e.source === "redis" ? !fetched.redis : !fetched.supabase) continue;
-    if (e.source === "supabase" && e.account !== activeAccount) continue;
-    if (live.has(e.id)) {
-      if (now - e.at >= graceMs) resend.push(e);
-    }
-    else confirmed.push(e.id);
-  }
-  return { confirmed, resend };
+  return hideWith(notes, pending, now);
 }
 
 /** Test hook: forget everything in memory. */
