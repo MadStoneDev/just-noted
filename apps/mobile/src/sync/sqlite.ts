@@ -20,8 +20,12 @@ function db(base: string): SqlDb {
   return d as unknown as SqlDb;
 }
 
-export function guestStore(): SpaceStore {
-  return new SpaceStore(db("guest.db"), "redis", null, () => Crypto.randomUUID());
+/**
+ * Local notes: on this device only (PLAN.md §4, standalone). Still the
+ * "guest.db" file, so notes made before the standalone change carry over.
+ */
+export function localStore(): SpaceStore {
+  return new SpaceStore(db("guest.db"), "redis", null, () => Crypto.randomUUID(), true);
 }
 
 export function accountStore(userId: string): SpaceStore {

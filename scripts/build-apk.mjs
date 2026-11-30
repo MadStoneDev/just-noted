@@ -5,8 +5,9 @@
 //   npm run mobile:apk:lan    the local stack on this PC over Wi-Fi
 //                             (http://<LAN IP>:3050 API, :54321 Supabase;
 //                             Turnstile test key; package app.justnoted.lan)
-//   npm run mobile:apk:prod   production (needs /api/v1 deployed first;
-//                             refuses until https://justnoted.app/api/v1 answers)
+//   npm run mobile:apk:prod   production: the standalone app. Works with no
+//                             PC, network or server; sign-in (optional) syncs
+//                             through https://justnoted.app/api/v1 once deployed
 //
 // Options: LAN_IP=192.168.x.y to pick the address yourself; APK_ABIS=arm64-v8a
 // for a smaller APK with only the architecture current phones use.
@@ -89,12 +90,16 @@ async function prodEnv() {
     fail(`apps/mobile/.env.local's Supabase URL (${e.EXPO_PUBLIC_SUPABASE_URL}) isn't production`);
   }
   const api = (e.EXPO_PUBLIC_API_URL || "https://justnoted.app").replace(/\/+$/, "");
-  // The app saves through /api/v1, which only exists once this branch is deployed.
+  // Sign-in and sync go through /api/v1, which production only has once this
+  // branch is deployed. The app is standalone (PLAN.md §4): without it, local
+  // notes work fully, signing in works, and the account's changes wait queued.
+  // So this only reports where things stand.
   try {
     const r = await fetch(`${api}/api/v1/notes`, { signal: AbortSignal.timeout(10_000) });
-    if (r.status !== 401) throw new Error(`GET ${api}/api/v1/notes answered ${r.status}, expected 401`);
+    if (r.status === 401) log(`${api}/api/v1 is live: signed-in sync will work.`);
+    else log(`NOTE: ${api}/api/v1 isn't deployed yet (GET /api/v1/notes → ${r.status}). The APK works fully offline; signed-in changes stay queued on the phone until it is.`);
   } catch (err) {
-    fail(`${api} doesn't serve /api/v1 yet (${err.message}). Deploy the API first; a production APK can't save notes without it.`);
+    log(`NOTE: couldn't reach ${api} (${err.message}). Building anyway; the app doesn't need it to run.`);
   }
   return {
     APP_VARIANT: "prod",

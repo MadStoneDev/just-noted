@@ -38,7 +38,6 @@ function RootStack() {
         <Stack.Screen name="sign-in" options={{ headerShown: false, presentation: "modal" }} />
         <Stack.Screen name="settings" options={{ title: "Settings" }} />
         <Stack.Screen name="trash" options={{ title: "Trash" }} />
-        <Stack.Screen name="recovery" options={{ title: "Recovery key" }} />
         <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
       </Stack>
     </NotesProvider>

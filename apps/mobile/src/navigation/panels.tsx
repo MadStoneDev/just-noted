@@ -10,7 +10,6 @@ import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 
 export function noteActions(notes: ReturnType<typeof useNotes>, note: CombinedNote, after?: () => void) {
-  const guestWhileSignedIn = notes.signedIn && note.source === "redis";
   Alert.alert(note.title || "Untitled", undefined, [
     {
       text: note.isPinned ? "Unpin" : "Pin",
@@ -19,26 +18,13 @@ export function noteActions(notes: ReturnType<typeof useNotes>, note: CombinedNo
         notes.setFields(note, { isPinned: !note.isPinned });
       },
     },
-    ...(guestWhileSignedIn
-      ? [
-          {
-            text: "Move to my account",
-            onPress: async () => {
-              const r = await notes.moveToAccount([note.id]);
-              if (!r || r.failed.length) {
-                Alert.alert("Couldn't move this note", "It's still in your local notes. Check your connection and try again.");
-              }
-            },
-          },
-        ]
-      : []),
     {
       text: note.source === "supabase" ? "Move to Trash" : "Delete",
       style: "destructive" as const,
       onPress: () =>
         Alert.alert(
           note.source === "supabase" ? "Move to Trash?" : "Delete this note?",
-          note.source === "supabase" ? "You can restore it from Trash." : "Local notes have no Trash: this can't be undone.",
+          note.source === "supabase" ? "You can restore it from Trash." : "This note is only on this phone and has no Trash: this can't be undone.",
           [
             { text: "Cancel", style: "cancel" },
             {

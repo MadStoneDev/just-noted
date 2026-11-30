@@ -1,6 +1,6 @@
 # JustNoted mobile (Expo)
 
-Milestones (a) and (b) of `docs/mobile/PLAN.md`: email-code sign-in; guests (no account needed); the web's Milkdown editor in a WebView with a native formatting bar; every change saved to SQLite first, then synced through `/api/v1`; Realtime and the foreground poll; guest recovery keys and moving guest notes into an account; a two-stage drawer (side panel, then the rail).
+Milestones (a) and (b) of `docs/mobile/PLAN.md`. **The app is standalone** (PLAN.md "Standalone", 2026-12-01): it works on the phone alone, with no PC, network or server. Without an account, notes are stored on the device only (SQLite). Signing in (email code) is optional and only adds sync: account notes are read from Supabase and written through `/api/v1`; with no network, or a server without `/api/v1` yet, everything keeps working and the account's changes wait queued. The web's Milkdown editor runs in a WebView with a native formatting bar; navigation is a two-stage drawer (side panel, then the rail).
 
 - Expo SDK 58, React Native 0.88, React 19.3, Expo Router (`src/app/`)
 - Bundle ID / package: `app.justnoted`
@@ -12,8 +12,7 @@ Milestones (a) and (b) of `docs/mobile/PLAN.md`: email-code sign-in; guests (no 
 src/app/_layout.tsx        root: gesture, keyboard, auth and notes providers; screens
 src/app/index.tsx          the open note in the editor, with the drawer over it
 src/app/sign-in.tsx        email → 6-digit code (Turnstile captcha, as on the web); a modal
-src/app/settings.tsx       account, sign out, recovery key, Trash
-src/app/recovery.tsx       guest recovery key: create / regenerate, recover
+src/app/settings.tsx       account, sign out, Trash, where local notes live, sync status
 src/app/trash.tsx          restore or delete for good (accounts)
 src/editor/                the WebView editor (note-editor.tsx), formatting bar, the
                            open-never-edits session (decideEditorChange), the generated
@@ -21,13 +20,12 @@ src/editor/                the WebView editor (note-editor.tsx), formatting bar,
 src/navigation/            two-stage drawer (drawer.tsx, rules in drawer-math.ts), rail, panels
 src/sync/space-store.ts    one SQLite file per space: notes, outbox, pending deletes (tested on node:sqlite)
 src/sync/engine.ts         outbox → /api/v1 with the web's conflict rules; reconcile (tested)
-src/sync/notes-provider.tsx  guest + account engines, Realtime, 12 s poll, AppState, NetInfo
-src/sync/guest-identity.ts guest id + device secret (SecureStore)
+src/sync/notes-provider.tsx  local (device-only) + account engines; Realtime, 12 s poll, AppState, NetInfo for the account
 src/lib/                   supabase client + encrypted session storage, env, account list read
 src/theme/                 redesign tokens (keep in step with src/app/globals.css)
 ```
 
-Where the data lives: `guest.db` (guest notes) and `acct-<user id>.db` (one per account) in the app's SQLite directory; the session (encrypted) in SQLite with its key in the Keychain/Keystore; the guest id and device secret in SecureStore. Signing out leaves the account's file on the phone, unopened, until that account signs in again.
+Where the data lives: `guest.db` (local notes: on this device only, never sent anywhere; the file name is kept from before the standalone change) and `acct-<user id>.db` (one per account) in the app's SQLite directory; the session (encrypted) in SQLite with its key in the Keychain/Keystore. Signing out leaves the account's file on the phone, unopened, until that account signs in again.
 
 ## Commands (from the repo root)
 
@@ -171,7 +169,7 @@ Milestone (b) added native modules, so the dev build you installed for (a) can't
 
    **Check the badge:** in a dev build, next to the menu button (and on the sign-in screen) the app shows **LOCAL** (amber) or **PROD** (red), decided by the Supabase host the app really uses. **PROD?!** means the build was started for the local stack but a `.env` file still overrode it (restart Metro with this script; changes to `metro.config.js` need a restart). Tap the badge for the Supabase and API URLs.
 
-   **Check Metro's log:** at launch the app prints `[env] backend=LOCAL supabase=http://localhost:54321 api=http://localhost:3050` and `[auth] GET http://localhost:54321/auth/v1/health → 200 (… ms, via kong/2.8.1)`. Dev builds log every Auth request the same way, e.g. `[auth] POST http://localhost:54321/auth/v1/otp → 200 (… ms, via kong/2.8.1) captcha=sent` when you ask for a code. (Bodies, tokens and email addresses are never logged.) Local-stack data on the phone is kept apart from production data (its own `local-*.db` files, guest id and session), so switching between the two never mixes them.
+   **Check Metro's log:** at launch the app prints `[env] backend=LOCAL supabase=http://localhost:54321 api=http://localhost:3050` and `[auth] GET http://localhost:54321/auth/v1/health → 200 (… ms, via kong/2.8.1)`. Dev builds log every Auth request the same way, e.g. `[auth] POST http://localhost:54321/auth/v1/otp → 200 (… ms, via kong/2.8.1) captcha=sent` when you ask for a code. (Bodies, tokens and email addresses are never logged.) Local-stack data on the phone is kept apart from production data (its own `local-*.db` files and session), so switching between the two never mixes them.
 6. **Sign-in codes**: open Mailpit at http://127.0.0.1:54324 on the PC; each code email is there.
 7. Run the **tests below**, then the editor gate: [`docs/mobile/editor-gate-android.md`](../../docs/mobile/editor-gate-android.md).
 
@@ -193,7 +191,7 @@ If `usbipd` isn't set up, WSL's `adb` can't see the phone. Windows can:
 
 | Test | Expect |
 |---|---|
-| First launch, no account | Loading spinner, then an empty app you can write in straight away (guest). New note from the drawer or rail |
+| First launch, no account, **airplane mode** | The app opens and you can write straight away: no sign-in, no network needed. New note from the drawer or rail; edit, pin, rename, delete all work offline |
 | Drawer: swipe right from the left edge | Side panel (Notes), screen width minus a rail-wide strip of the note still visible on the right. Swipe right again: the rail slides in on the left, the panel shifts right, together they fill the screen |
 | Rail | Icons only, Notes/Notebooks/Shared at the top; New note, Notifications, Roadmap, Settings and the account at the bottom. Long-press an icon: its name appears beside it. Tapping Notes/Notebooks/Shared switches the panel and keeps the rail open |
 | Trash | A button fixed at the bottom of the side panel (signed in) |
@@ -203,8 +201,8 @@ If `usbipd` isn't set up, WSL's `adb` can't see the phone. Windows can:
 | Drawer: tap the dimmed note / Android back | Closes (back: one stage at a time) |
 | Settings › Accessibility › Remove animations (Android) | Drawer jumps between stages, no slide |
 | Pinned notes | Always at the top of Notes, in the same order as the web |
-| Guest: write a note; Settings › Recovery key › Create | Key shown once. On the PC (http://localhost:3050, not signed in) recover with that key: the phone's note appears on the web |
-| Sign in (rail › avatar › Sign in, code from Mailpit) | Loading state, then the account's notes; offered to move your local notes into the account. "Move all": they appear in the account (on the web too, signed in) |
+| Local notes | Stay on the phone (Settings › Local notes says so); nothing is sent anywhere. They show as "Local" once you're signed in |
+| Sign in (rail › avatar › Sign in, code from Mailpit) | Loading state, then the account's notes, alongside your local notes |
 | Edit on the phone | On the web (signed in, same account) within a few seconds |
 | Edit on the web | On the phone within ~12 s (instantly when Realtime is connected), when you're not typing in that note |
 | Open a note on the phone without typing | The web shows no new edit ("just now") for it |
@@ -219,7 +217,7 @@ A release APK built in WSL with Gradle: the JavaScript bundle is embedded, so th
 
 ```sh
 npm run mobile:apk:lan     # the local stack on this PC, over Wi-Fi
-npm run mobile:apk:prod    # production (not yet: needs /api/v1 deployed, see below)
+npm run mobile:apk:prod    # production: the standalone app (sync degrades gracefully until /api/v1 is deployed)
 ```
 
 Output: **`apps/mobile/build/apk/JustNoted-<lan|prod>-<version>.apk`** (gitignored). It holds all four CPU architectures (~110 MB); `APK_ABIS=arm64-v8a npm run mobile:apk:lan` builds only the one current phones use (much smaller, quicker to build). The script also prints the Windows path (`\\wsl.localhost\Ubuntu\home\…\apps\mobile\build\apk\…`). A clean release build takes several minutes; the script regenerates `android/` for the variant (`expo prebuild --clean`) and puts it back to the dev build afterwards, so `npm run mobile:android` still builds the dev client.
@@ -254,10 +252,13 @@ New-NetFirewallRule -DisplayName "JustNoted local stack" -Direction Inbound -Pro
 
 **Run it:** the local stack up (`npx supabase start`, the Valkey container) and `npm run dev:local-stack` running (it listens on `0.0.0.0:3050`). Codes arrive in Mailpit (http://127.0.0.1:54324 on the PC). Release builds don't print the dev `[env]`/`[auth]` logs; the LAN badge and its tap-for-details show where it points.
 
-### Production build (`mobile:apk:prod`): set up, not built
+### Production build (`mobile:apk:prod`): the standalone app
 
-- Package `app.justnoted` (the same as the dev build, so on a phone with the dev build installed, uninstall that first: they're signed with different keys). Supabase URL, anon key and Turnstile key come from `apps/mobile/.env.local` (production values, `eas env:pull`); the API is `https://justnoted.app` unless `.env.local` sets `EXPO_PUBLIC_API_URL`.
-- **It refuses to build until `/api/v1` is deployed**: it checks that `https://justnoted.app/api/v1/notes` answers 401 (the API exists and wants a token). Today it doesn't (`/api/v1` is only on `mobile/dev`), and an app without it can't save notes.
+- **Output:** `apps/mobile/build/apk/JustNoted-prod-<version>.apk`. Package `app.justnoted`, named "JustNoted", no badge (release builds show it only off production).
+- **Runs on the phone alone.** Without signing in: notes live on the device, no network needed at all, nothing on launch talks to a server.
+- **Signing in is optional and points at production** (Supabase URL, anon key and the real Turnstile key from `apps/mobile/.env.local`, `eas env:pull`; API `https://justnoted.app` unless `.env.local` sets `EXPO_PUBLIC_API_URL`). Sign-in needs a connection (the email code and the captcha).
+- **Until `/api/v1` is deployed** (today it's only on `mobile/dev`; production answers 404): your account's notes load (read straight from Supabase), and your changes to them are saved on the phone and **wait in the queue**. They don't show "Sync problem"; the note's cloud icon and Settings say the server isn't ready yet. They go up by themselves once it is: the app asks again every few minutes and whenever you come back to it. The build script reports which state production is in, but builds either way.
+- Same package as the dev build (`app.justnoted`) and a different signing key: on a phone with the dev build installed, uninstall it first (that deletes the dev build's local data).
 
 ### Installing the APK on the phone
 

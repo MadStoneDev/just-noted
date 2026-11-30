@@ -1,13 +1,14 @@
-// The app's notes: the guest space (always, as on the web, where a signed-in
-// user still sees their "Local" notes) and the signed-in account's space.
-// Each is a SyncEngine over its own SQLite file. This provider starts and
-// stops them, shows one combined list (core's listNotes: the web's pipeline),
-// and drives sync from the app's lifecycle:
-//   - launch: the list comes from SQLite at once, then each space reconciles
-//   - Realtime postgres_changes (account) and the 12 s foreground poll
-//     (account list / guest revision counter), as the web
+// The app's notes: local notes (always; on this device only, no server, no
+// account; PLAN.md §4 standalone) and, when signed in, the account's notes,
+// synced through /api/v1. Each is a SyncEngine over its own SQLite file. This
+// provider starts and stops them, shows one combined list (core's listNotes:
+// the web's pipeline), and drives the account's sync from the app's lifecycle:
+//   - launch: the list comes from SQLite at once; nothing waits on a server
+//   - Realtime postgres_changes and the 12 s foreground poll (signed in)
 //   - back to the foreground or back online: reconcile and send the outbox
 //   - to the background: send the outbox now (the editor flushes first)
+// With no network, or a server without /api/v1 yet, everything keeps working
+// and the account's writes wait in its outbox.
 
 import NetInfo from "@react-native-community/netinfo";
 import * as Crypto from "expo-crypto";
@@ -18,9 +19,9 @@ import { useAuth } from "@/lib/auth";
 import { DEFAULT_LIST, fetchAccountList } from "@/lib/notes";
 import { supabase } from "@/lib/supabase";
 import { api } from "./api";
-import { guestListToNotes, SyncEngine, type SyncState } from "./engine";
+import { SyncEngine, type SyncState } from "./engine";
 import type { FieldsPatch } from "./space-store";
-import { accountStore, guestStore } from "./sqlite";
+import { accountStore, localStore } from "./sqlite";
 import { subscribeAccountNotes } from "./realtime";
 
 /** The web's VISIBLE_REFRESH_INTERVAL. */
@@ -40,7 +41,7 @@ export interface NotesApi {
   setActiveNoteId: (id: string | null) => void;
   getNote: (id: string) => CombinedNote | null;
   syncState: (note: CombinedNote) => SyncState;
-  /** Create a note (in the account when signed in, else as a guest note). Returns its id. */
+  /** Create a note (in the account when signed in, else a local note). Returns its id. */
   newNote: (opts?: { title?: string; content?: string }) => string;
   edit: (note: CombinedNote, markdown: string) => boolean;
   setFields: (note: CombinedNote, patch: FieldsPatch) => void;
@@ -53,14 +54,12 @@ export interface NotesApi {
   setForegroundNote: (note: CombinedNote | null) => void;
   /** Send everything queued now (before background, sign-out). */
   flushOutbox: () => Promise<void>;
-  /** Move guest notes into the account (same ids, server side). */
-  moveToAccount: (ids: string[]) => Promise<{ moved: string[]; failed: string[] } | null>;
   engineFor: (source: NoteSource) => SyncEngine | null;
   /** Subscribe to server changes to a note (the open editor reloads clean notes). */
   onRemoteNote: (cb: (note: CombinedNote) => void) => () => void;
   onMoved: (cb: (fromId: string, toId: string) => void) => () => void;
-  /** After recovering a guest id: reopen the guest space. */
-  reloadGuest: () => void;
+  /** Signed in, but the server has no /api/v1 yet: the account's changes wait, queued. */
+  serverNotReady: boolean;
 }
 
 const Ctx = createContext<NotesApi | null>(null);
@@ -71,17 +70,14 @@ export function useNotes(): NotesApi {
   return v;
 }
 
-function makeGuestEngine(): SyncEngine {
-  const store = guestStore();
+// Local notes: no server, ever. fetchList is never called for a local engine.
+function makeLocalEngine(): SyncEngine {
   return new SyncEngine({
-    kind: "guest",
-    store,
+    kind: "local",
+    store: localStore(),
     api,
     uuid: () => Crypto.randomUUID(),
-    fetchList: async () => {
-      const r = await api.guest.list();
-      return r.ok ? { notes: guestListToNotes(r.notes ?? []) } : null;
-    },
+    fetchList: async () => null,
   });
 }
 
@@ -100,13 +96,13 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const accountId = session?.user.id ?? null;
 
-  const [guestEpoch, setGuestEpoch] = useState(0);
-  const guest = useMemo(() => makeGuestEngine(), [guestEpoch]);
+  const guest = useMemo(() => makeLocalEngine(), []);
   const account = useMemo(() => (accountId ? makeAccountEngine(accountId) : null), [accountId]);
 
   const [tick, setTick] = useState(0);
   const bump = useCallback(() => setTick((t) => t + 1), []);
-  const [firstFetchDone, setFirstFetchDone] = useState<{ guest: boolean; account: boolean }>({ guest: false, account: false });
+  // Local notes are read from SQLite at once: nothing to wait for.
+  const [firstFetchDone, setFirstFetchDone] = useState<{ guest: boolean; account: boolean }>({ guest: true, account: false });
   const remoteCbs = useRef(new Set<(n: CombinedNote) => void>());
   const movedCbs = useRef(new Set<(a: string, b: string) => void>());
   const [activeNoteId, setActiveNoteIdState] = useState<string | null>(null);
@@ -125,9 +121,9 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         },
       }),
     );
-    for (const e of engines) {
-      void e.refresh().finally(() => setFirstFetchDone((f) => ({ ...f, [e.kind]: true })));
-      e.wake();
+    if (account) {
+      void account.refresh().finally(() => setFirstFetchDone((f) => ({ ...f, account: true })));
+      account.wake();
     }
     bump();
     return () => {
@@ -180,17 +176,10 @@ export function NotesProvider({ children }: { children: ReactNode }) {
 
   // Foreground poll, AppState and NetInfo.
   useEffect(() => {
-    const engines = () => [guest, account].filter(Boolean) as SyncEngine[];
-    let lastRevision: number | null = null;
-    const poll = async () => {
-      if (!appActive.current) return;
-      if (account) void account.refresh();
-      // Guests: one cheap revision GET; the list only when it moved.
-      const rev = await api.guest.revision();
-      if (rev.ok) {
-        if (lastRevision !== null && rev.revision !== lastRevision) void guest.refresh();
-        lastRevision = rev.revision;
-      }
+    // Only the signed-in account syncs; local notes have no server.
+    const engines = () => (account ? [account] : []);
+    const poll = () => {
+      if (appActive.current && account) void account.refresh();
     };
     const timer = setInterval(poll, FOREGROUND_POLL_MS);
     const appSub = AppState.addEventListener("change", (s) => {
@@ -220,7 +209,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       appSub.remove();
       netOff();
     };
-  }, [guest, account]);
+  }, [account]);
 
   const engineFor = useCallback(
     (source: NoteSource): SyncEngine | null => (source === "supabase" ? account : guest),
@@ -279,26 +268,14 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       purge: (n) => account?.purge(n.id),
       trash: async () => (account ? account.trash() : []),
       refresh: async () => {
-        await Promise.all([guest.refresh(), account?.refresh()]);
+        await account?.refresh();
       },
       setForegroundNote: (n) => {
         guest.foregroundNoteId = n?.source === "redis" ? n.id : null;
         if (account) account.foregroundNoteId = n?.source === "supabase" ? n.id : null;
       },
       flushOutbox: async () => {
-        await Promise.all([guest.drain(), account?.drain()]);
-      },
-      moveToAccount: async (ids) => {
-        if (!account) return null;
-        // Unsynced guest text first, so what moves is what's on the phone.
-        await guest.drain();
-        const blocked = guest.store.unsyncedIds();
-        const sendable = ids.filter((id) => !blocked.has(id));
-        if (sendable.length === 0) return { moved: [], failed: ids };
-        const r = await api.guest.moveToAccount(sendable);
-        const moved = r.ok ? r.moved : ((r.body?.moved as string[] | undefined) ?? []);
-        await Promise.all([guest.refresh(), account.refresh()]);
-        return { moved, failed: ids.filter((id) => !moved.includes(id)) };
+        await account?.drain();
       },
       engineFor,
       onRemoteNote: (cb) => {
@@ -309,7 +286,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         movedCbs.current.add(cb);
         return () => movedCbs.current.delete(cb);
       },
-      reloadGuest: () => setGuestEpoch((e) => e + 1),
+      serverNotReady: !!account?.serverNotReady,
     };
     // tick: re-read the stores whenever an engine reports a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps

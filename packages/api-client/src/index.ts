@@ -41,6 +41,9 @@ export function isRetryable(r: { ok: boolean; status: number }): boolean {
   return !r.ok && (r.status === 0 || r.status === 408 || r.status === 429 || r.status >= 500);
 }
 
+/** The server has no /api/v1 (not deployed yet). Retryable; not a missing note. */
+export const API_UNAVAILABLE = "api_unavailable";
+
 export const GUEST_ID_HEADER = "x-guest-id";
 export const GUEST_SECRET_HEADER = "x-guest-secret";
 
@@ -110,6 +113,12 @@ export function createApiClient(cfg: ClientConfig) {
         if (j && typeof j === "object") data = j as Record<string, unknown>;
       } catch {
         // empty / non-JSON body
+      }
+      // A 404/405 that isn't one of our JSON results (Next's HTML "not found"
+      // page) means the server doesn't have /api/v1 yet: not "this note is
+      // gone". Retryable, so the app keeps the write queued.
+      if ((res.status === 404 || res.status === 405) && !("success" in data)) {
+        return { ok: false, status: 503, error: API_UNAVAILABLE };
       }
       if (res.status >= 200 && res.status < 300 && data.success !== false) {
         return { ...(data as T), ok: true, status: res.status };

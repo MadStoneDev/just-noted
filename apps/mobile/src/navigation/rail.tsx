@@ -81,9 +81,8 @@ export function Rail({
 
   const account = () => {
     if (!session) {
-      Alert.alert("You're using JustNoted as a guest", "Your notes are saved on this phone and synced with your guest key. Sign in to keep them in your account.", [
+      Alert.alert("Not signed in", "Your notes are saved on this phone only. Signing in is optional: it adds sync with your JustNoted account.", [
         { text: "Not now", style: "cancel" },
-        { text: "Recovery key", onPress: () => (onNavigate(), router.push("/recovery")) },
         { text: "Sign in", onPress: () => (onNavigate(), router.push("/sign-in")) },
       ]);
       return;

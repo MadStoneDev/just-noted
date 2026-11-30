@@ -91,11 +91,27 @@ export class SpaceStore {
   constructor(
     private readonly db: SqlDb,
     readonly source: NoteSource,
-    /** The account id for a cloud space; null for the guest space. */
+    /** The account id for a cloud space; null for the local space. */
     readonly account: string | null,
     private readonly uuid: () => string,
+    /**
+     * Local notes (PLAN.md §4, standalone): stored on this device only. Writes
+     * go to SQLite and nowhere else: no outbox, no pending deletes, and a
+     * delete removes the note (local notes have no Trash).
+     */
+    readonly localOnly = false,
   ) {
     this.migrate();
+    if (localOnly) {
+      // Builds before the standalone change queued local notes for Valkey.
+      // Nothing is sent any more: drop that queue, and finish its deletes here.
+      this.db.withTransactionSync(() => {
+        this.db.runSync("DELETE FROM notes WHERE id IN (SELECT id FROM pending_deletes)");
+        this.db.runSync("DELETE FROM pending_deletes");
+        this.db.runSync("DELETE FROM outbox");
+        this.db.runSync("UPDATE notes SET local_edit = NULL");
+      });
+    }
   }
 
   private migrate(): void {
@@ -241,6 +257,14 @@ export class SpaceStore {
     );
   }
 
+  /**
+   * Try the op again after `delayMs` without counting a failed attempt: the
+   * server isn't ready (no /api/v1 yet), which is nobody's problem.
+   */
+  deferOp(seq: number, now: number, delayMs: number, reason: string): void {
+    this.db.runSync("UPDATE outbox SET next_at = ?, last_error = ? WHERE seq = ?", now + delayMs, reason, seq);
+  }
+
   /** Make every queued op due now (back online, back in the foreground). */
   wakeOutbox(): void {
     this.db.runSync("UPDATE outbox SET next_at = 0");
@@ -264,6 +288,10 @@ export class SpaceStore {
 
   /** A new note, created here. Shown at once; sent by the outbox. */
   createNote(note: CombinedNote, now: number): void {
+    if (this.localOnly) {
+      this.putNote({ ...note, source: this.source, version: 1 }, null);
+      return;
+    }
     this.db.withTransactionSync(() => {
       this.putNote({ ...note, source: this.source, version: 1 }, now);
       this.insertOp(note.id, "create", { ...note, source: this.source }, now);
@@ -281,6 +309,10 @@ export class SpaceStore {
       const note = this.getNote(noteId);
       if (!note || this.isPendingDelete(noteId)) return;
       ok = true;
+      if (this.localOnly) {
+        this.putNote({ ...note, content, contentFormat: "markdown", updatedAt: now }, null);
+        return;
+      }
       this.putNote({ ...note, content, contentFormat: "markdown", updatedAt: now }, now);
       const create = this.opFor(noteId, "create");
       if (create) {
@@ -312,6 +344,7 @@ export class SpaceStore {
       if (patch.order !== undefined) next.order = patch.order;
       next.updatedAt = now;
       this.putNote(next, note.localEdit ?? null);
+      if (this.localOnly) return;
       const create = this.opFor(noteId, "create");
       if (create) {
         const p = create.payload as Partial<CombinedNote>;
@@ -332,6 +365,10 @@ export class SpaceStore {
    * server is just dropped here.
    */
   deleteNote(noteId: string, now: number): void {
+    if (this.localOnly) {
+      this.removeNoteRow(noteId);
+      return;
+    }
     this.db.withTransactionSync(() => {
       const neverSent = !!this.opFor(noteId, "create");
       this.db.runSync("DELETE FROM outbox WHERE note_id = ? AND kind IN ('create', 'save', 'fields')", noteId);
@@ -442,7 +479,26 @@ export class SpaceStore {
     this.db.withTransactionSync(() => {
       const unsynced = this.unsyncedIds();
       const keep = new Set(list.map((n) => n.id));
-      for (const n of list) {
+      // Renames, pins … still queued: the server's copy doesn't have them yet,
+      // so lay them over it rather than show the old values until they land.
+      const pendingFields = new Map<string, FieldsPatch>();
+      for (const op of this.outbox()) {
+        if (op.kind === "fields") pendingFields.set(op.noteId, { ...pendingFields.get(op.noteId), ...(op.payload as FieldsPatch) });
+      }
+      const withFields = (n: CombinedNote): CombinedNote => {
+        const p = pendingFields.get(n.id);
+        if (!p) return n;
+        return {
+          ...n,
+          ...(p.title !== undefined ? { title: p.title } : {}),
+          ...(p.isPinned !== undefined ? { isPinned: p.isPinned } : {}),
+          ...(p.isPrivate !== undefined ? { isPrivate: p.isPrivate } : {}),
+          ...(p.isCollapsed !== undefined ? { isCollapsed: p.isCollapsed } : {}),
+          ...(p.order !== undefined ? { order: p.order } : {}),
+        };
+      };
+      for (const raw of list) {
+        const n = withFields(raw);
         if (unsynced.has(n.id)) {
           const local = this.getNote(n.id);
           if (local && local.localEdit) {

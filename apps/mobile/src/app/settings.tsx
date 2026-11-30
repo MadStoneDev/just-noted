@@ -58,20 +58,28 @@ export default function Settings() {
             />
           </>
         ) : (
-          <Row label="Sign in" detail="Keep your notes in an account and on every device" onPress={() => router.push("/sign-in")} />
+          <Row label="Sign in (optional)" detail="Adds sync with your JustNoted account. The app works fully without it." onPress={() => router.push("/sign-in")} />
         )}
       </View>
 
       <Text style={s.section}>Local notes</Text>
       <View style={s.group}>
-        <Row label="Recovery key" detail="Get your local notes back on another device" onPress={() => router.push("/recovery")} />
+        <Row
+          label="Stored on this phone only"
+          detail="Notes made without signing in never leave the device: no account, no server, no backup. Uninstalling the app deletes them."
+        />
       </View>
 
       <Text style={s.section}>About</Text>
       <View style={s.group}>
         <Row label="Version" detail={`${Constants.expoConfig?.version ?? "?"}`} />
         <Row label="Server" detail={env.apiUrl} />
-        {unsynced > 0 ? <Row label="Waiting to sync" detail={`${unsynced} ${unsynced === 1 ? "note" : "notes"}`} /> : null}
+        {unsynced > 0 ? (
+          <Row
+            label="Waiting to sync"
+            detail={`${unsynced} ${unsynced === 1 ? "note" : "notes"}${notes.serverNotReady ? " · the server doesn't accept app sync yet; they're safe on this phone and go up when it does" : ""}`}
+          />
+        ) : null}
       </View>
     </ScrollView>
   );

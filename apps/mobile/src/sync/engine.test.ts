@@ -194,3 +194,49 @@ describe("save debounce", () => {
     }
   });
 });
+
+describe("standalone", () => {
+  it("local notes: written to SQLite only, nothing queued, nothing sent", async () => {
+    const store = new SpaceStore(memoryDb(), "redis", null, uuid, true);
+    const api = new Proxy({}, { get: () => { throw new Error("no network in local mode"); } }) as unknown as ApiClient;
+    const engine = new SyncEngine({ kind: "local", store, api, uuid, fetchList: async () => { throw new Error("no fetch"); } });
+    engine.create(note("l1", { source: "redis", content: "" }));
+    engine.edit("l1", "on the phone only");
+    engine.setFields("l1", { title: "Mine", isPinned: true });
+    await engine.drain();
+    await engine.refresh();
+    expect(store.outbox()).toEqual([]);
+    expect(store.getNote("l1")).toMatchObject({ content: "on the phone only", title: "Mine", isPinned: true });
+    expect(engine.syncState(store.getNote("l1")!.id)).toBe("synced");
+    engine.remove("l1");
+    expect(store.getNote("l1")).toBeNull();
+  });
+
+  it("a server without /api/v1: the account's writes stay queued, no salvage, no Sync problem", async () => {
+    const { store, engine, saves } = setup("account", () => ({ ok: false, status: 503, error: "api_unavailable" }));
+    store.replaceNotes([note("a", { content: "x", version: 2 })]);
+    engine.foregroundNoteId = "a";
+    for (let i = 0; i < 8; i++) {
+      engine.edit("a", `x ${i}`);
+      engine.wake();
+      await engine.drain();
+    }
+    expect(engine.serverNotReady).toBe(true);
+    expect(store.allNotes().map((n) => n.id)).toEqual(["a"]); // no "(recovered)" copies
+    expect(store.outbox()).toHaveLength(1);
+    expect(store.outbox()[0].attempts).toBe(0);
+    expect(engine.syncState("a")).toBe("pending");
+    expect(store.getNote("a")!.content).toBe("x 7");
+    expect(saves.length).toBeGreaterThan(0);
+  });
+
+  it("queued renames survive a refresh of the server list", async () => {
+    const { store, engine, api } = setup("account", () => ({ ok: false, status: 503, error: "api_unavailable" }), () => [note("a", { title: "Old", version: 2 })]);
+    (api.notes.fields as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: false, status: 503, error: "api_unavailable" });
+    store.replaceNotes([note("a", { title: "Old", version: 2 })]);
+    engine.setFields("a", { title: "New", isPinned: true });
+    await engine.drain();
+    await engine.refresh();
+    expect(store.getNote("a")).toMatchObject({ title: "New", isPinned: true });
+  });
+});

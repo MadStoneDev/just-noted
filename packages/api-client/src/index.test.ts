@@ -66,6 +66,19 @@ describe("api client", () => {
     expect(isRetryable({ ok: false, status: 429 })).toBe(true);
   });
 
+  it("a server without /api/v1 (HTML 404) is api_unavailable and retryable, not 'note gone'", async () => {
+    const fetch: Fetch = async () => ({ status: 404, json: async () => { throw new SyntaxError("Unexpected token <"); } });
+    const api = createApiClient({ baseUrl: "https://x.test", fetch, accessToken: async () => "t", guest: async () => ({ guestId: "", secret: "" }) });
+    const r = await api.notes.save("n1", { content: "x" });
+    expect(r).toMatchObject({ ok: false, status: 503, error: "api_unavailable" });
+    expect(isRetryable(r)).toBe(true);
+  });
+
+  it("our own JSON 404 (note not found) stays a 404", async () => {
+    const { api } = client(() => ({ status: 404, body: { success: false, error: "not_found" } }));
+    expect(await api.notes.save("n1", { content: "x" })).toMatchObject({ ok: false, status: 404, error: "not_found" });
+  });
+
   it("no token: refuses locally with 401", async () => {
     const fetch: Fetch = async () => {
       throw new Error("should not be called");

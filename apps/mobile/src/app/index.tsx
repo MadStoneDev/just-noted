@@ -30,39 +30,6 @@ export default function Main() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, notes.loading, notes.notes.length]);
 
-  // Offer to move local notes into the account right after the first sign-in here.
-  const offered = useRef<string | null>(null);
-  useEffect(() => {
-    const acct = notes.accountId;
-    if (!acct || offered.current === acct) return;
-    const local = notes.notes.filter((n) => n.source === "redis");
-    const guest = notes.engineFor("redis");
-    const key = `moveOffered:${acct}`;
-    if (!guest || local.length === 0 || guest.store.getMeta(key)) return;
-    offered.current = acct;
-    guest.store.setMeta(key, "1");
-    Alert.alert(
-      "Move your local notes into your account?",
-      `You have ${local.length} ${local.length === 1 ? "note" : "notes"} on this phone that aren't in an account. Moved notes sync to all your devices.`,
-      [
-        { text: "Not now", style: "cancel" },
-        {
-          text: "Move all",
-          onPress: async () => {
-            const r = await notes.moveToAccount(local.map((n) => n.id));
-            if (!r) return;
-            if (r.failed.length) {
-              Alert.alert(
-                `${r.moved.length} moved, ${r.failed.length} not yet`,
-                "The rest are still in your local notes (unsynced ones move once they've synced). Try again from a note's menu.",
-              );
-            }
-          },
-        },
-      ],
-    );
-  }, [notes.accountId, notes.notes, notes]);
-
   const newNote = useCallback(() => {
     const id = notes.newNote();
     setFocusNew(true);
@@ -246,6 +213,8 @@ function EditorScreen({
                       state === "problem" ? "Sync problem" : "Not synced yet",
                       state === "problem"
                         ? "This note hasn't reached the server after several tries. It's safe on this phone and keeps retrying."
+                        : notes.serverNotReady
+                        ? "Saved on this phone. The server doesn't accept app sync yet; this goes up automatically once it does."
                         : "Saved on this phone. It syncs as soon as there's a connection.",
                     )
                   }

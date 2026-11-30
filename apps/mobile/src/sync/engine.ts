@@ -31,10 +31,19 @@ import {
 } from "@justnoted/core";
 import { conflictCopyTitle, conflictStamp } from "@justnoted/core/background-conflict";
 import { settlePendingDeletes, hidePendingDeletes, RESEND_GRACE_MS } from "@justnoted/core/pending-deletes";
-import { isRetryable, type ApiClient, type ApiResult } from "@justnoted/api-client";
+import { API_UNAVAILABLE, isRetryable, type ApiClient, type ApiResult } from "@justnoted/api-client";
 import { SpaceStore, type OutboxOp, type FieldsPatch } from "./space-store";
 
-export type SpaceKind = "account" | "guest";
+/**
+ * "local": notes stored on this device only (no server at all; PLAN.md §4).
+ * "account": a signed-in account, synced through /api/v1.
+ * "guest": guest notes synced to Valkey (the web's model); not used by the
+ * app since the standalone change, kept for the optional recovery-key sync.
+ */
+export type SpaceKind = "local" | "account" | "guest";
+
+/** How long to wait before asking again when the server has no /api/v1 yet. */
+export const SERVER_NOT_READY_RETRY_MS = 5 * 60_000;
 
 export interface ServerList {
   notes: CombinedNote[];
@@ -88,6 +97,8 @@ export class SyncEngine {
   foregroundNoteId: string | null = null;
   /** Set while the network looks down: drains stop at the first failure. */
   offline = false;
+  /** The server answered but has no /api/v1 (not deployed yet): writes wait, queued. */
+  serverNotReady = false;
   lastRefreshOk = 0;
 
   constructor(deps: EngineDeps) {
@@ -179,6 +190,7 @@ export class SyncEngine {
 
   /** Accounts: the Trash, from the server. */
   async trash(): Promise<CombinedNote[] | null> {
+    // Accounts only: local notes are deleted outright.
     if (this.kind !== "account") return [];
     const r = await this.api.notes.listTrash();
     return r.ok ? r.notes : null;
@@ -198,6 +210,7 @@ export class SyncEngine {
 
   /** Make every queued op due and send them (back online / foreground). */
   wake(): void {
+    if (this.kind === "local") return;
     this.offline = false;
     this.store.wakeOutbox();
     this.scheduleDrain(0);
@@ -205,7 +218,7 @@ export class SyncEngine {
 
   /** Send due ops, one at a time, in order. Resolves when the outbox has nothing due (or sending failed). */
   async drain(): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || this.kind === "local") return;
     if (this.draining) {
       this.drainAgain = true;
       return;
@@ -263,7 +276,15 @@ export class SyncEngine {
     if (r.ok) {
       this.store.completeOp(op.seq);
       this.offline = false;
+      this.serverNotReady = false;
       return "next";
+    }
+    if (!r.ok && r.error === API_UNAVAILABLE) {
+      // Not a failure of this write: the server can't take any yet. Keep
+      // everything queued, try again later; no "Sync problem".
+      this.serverNotReady = true;
+      this.store.deferOp(op.seq, this.now(), SERVER_NOT_READY_RETRY_MS, API_UNAVAILABLE);
+      return "stop";
     }
     if (r.status === 404 && opts.gone === "drop") {
       this.store.completeOp(op.seq);
@@ -291,6 +312,7 @@ export class SyncEngine {
     if (r.ok) {
       this.store.createLanded(op.seq, op.noteId, content);
       this.offline = false;
+      this.serverNotReady = false;
       return "next";
     }
     return this.finish(op, r, { gone: "keep" });
@@ -312,6 +334,7 @@ export class SyncEngine {
       if (r.ok) {
         this.store.saveLanded(op.seq, p.content, r.version);
         this.offline = false;
+        this.serverNotReady = false;
         // Valkey made a copy (of the old text, foreground; of ours, background).
         if (r.conflicted) void this.refresh();
         return "next";
@@ -350,6 +373,7 @@ export class SyncEngine {
       if (r.ok) {
         this.store.saveLanded(op.seq, p.content, r.version);
         this.offline = false;
+        this.serverNotReady = false;
         return "next";
       }
       if (r.status === 404) return this.salvage(op, p.content);
@@ -425,6 +449,7 @@ export class SyncEngine {
 
   /** Fetch the server list and fold it in. Concurrent calls share one fetch. */
   refresh(): Promise<void> {
+    if (this.kind === "local") return Promise.resolve();
     if (this.refreshing) return this.refreshing;
     this.refreshing = (async () => {
       try {

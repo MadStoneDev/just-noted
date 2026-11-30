@@ -7,17 +7,26 @@ This plan builds on `docs/mobile-readiness.md` (the audit from 2026-11-06). Wher
 **Fixed decisions (yours, not reopened here)**
 
 - Scribe is sold by in-app purchase on iOS and Android (RevenueCat). Stripe, in-app and manual (`plan_source='manual'`) plans give one entitlement. Nobody is billed twice, and no source ever downgrades a plan that belongs to another source. Both stores' small-business rates. Prices as close to A$7/month and A$70/year as the store price points allow.
-- Guests work as on the website: guest notes via the Valkey API, with the recovery key.
+- ~~Guests work as on the website: guest notes via the Valkey API, with the recovery key.~~ **Changed 2026-12-01: the app is fully standalone** (see "Standalone" below). Notes made without an account live on the device only (SQLite): no Valkey, no API, no server. Signing in is optional and only adds sync.
 - iOS and Android ship together, from the first build.
 - v1 has full parity with the website: live collaboration, notebooks, tags, search, version history, sharing, offline.
 
 ---
 
+## Standalone (decided 2026-12-01)
+
+JustNoted mobile works on the phone alone: no PC, no network, no server.
+
+- **Local notes** (no account) are stored in SQLite on the device and nowhere else. Nothing on launch or while writing needs the network: no account, no captcha, no guest id, no Valkey, no API calls. This replaces the earlier "guests via the Valkey API, like the web" decision for the app. (The web keeps its Valkey guests.)
+- **Signing in is optional and only adds sync.** The account's notes are read from Supabase and written through `/api/v1`. If the server is unreachable, or doesn't have `/api/v1` yet (production until this work is deployed), the app keeps working fully: changes wait in the account's outbox and go up when the server is ready. A missing API (a 404/405 that isn't one of our JSON answers) is "not ready", never "note deleted", and doesn't count towards "Sync problem".
+- **Later, optional:** a recovery key for local notes, and moving local notes into an account. Neither is in the app now. The server side built in milestone (b) (`/api/v1/guest/*`, the device secret, `move-to-account`) stays in place for the web and for these, but the app doesn't call it.
+- **Builds:** a release APK built locally with Gradle in WSL (`npm run mobile:apk:prod`, JS embedded, signed with a local keystore) points at production and degrades as above until `/api/v1` is deployed. See `apps/mobile/README.md`.
+
 ## 0. What changed from mobile-readiness.md
 
 | Readiness doc said | This plan | Why |
 |---|---|---|
-| Decision 1: mobile guest notes are device-only SQLite, with no Redis API for mobile | Guests use the **Valkey API like the web**, with the recovery key. SQLite is the device cache and outbox for guest notes, as IndexedDB is on the web | Your decision. It also means a guest's notes move between web and phone with the recovery key, which device-only notes could not do |
+| Decision 1: mobile guest notes are device-only SQLite, with no Redis API for mobile | ~~Guests use the Valkey API like the web~~ **Back to device-only (2026-12-01, "Standalone" above):** local notes are SQLite on the device, no Valkey, no API | The app must work on the phone alone. A recovery key / move-to-account for local notes may come later as optional features |
 | Group (a): signed-in note CRUD calls Supabase directly under RLS | **Note content writes go through a bearer-authed API**, not direct table writes. Reads, and simple field writes that RLS already guards, can still go direct | The CAS write, conflicted copies, the Yjs doc merge (`backgroundCollabWrite`), the collab-doc lifecycle (`afterOwnerContentSave`) and the shrink snapshot (`snapshotIfMajorShrink`) are server **code** in `src/app/actions/supabaseActions.ts`, and some of it uses the service role (`note_ydoc` has no RLS policies). A client writing the `notes` table directly would skip all of it |
 | Decision 2: one `subscriptions` row, widen `plan_source`, add generic external-id columns | Keep the one resolved row as the **read** path, but add a **per-source table** (`subscription_sources`) that records each source's own state. The resolved row is computed from it | "Transfer on lapse" needs to know, at the moment one source lapses, whether another source is still active. With one row there is nowhere to store the second source's state (see [§5](#5-payments)) |
 
@@ -164,7 +173,7 @@ v1 requires live collaboration with the web, and only option A gives that withou
 ### Storage layout
 
 - **`expo-sqlite`** (or `op-sqlite` if write latency on Android is a problem; both have synchronous APIs, which matters for the write-ahead below).
-- **One database file per account, plus one for the guest:** `guest.db`, `acct-<supabase user id>.db`. Each holds `notes`, `outbox`, `pending_deletes`, `notebooks`, `tags`, `note_tags`, `collab_docs`, `meta`. A queued op can't be sent under the wrong account because the controller only ever opens the outbox of the signed-in account. This is the B7 guard made structural; `shouldSyncOp` still runs as a second check.
+- **One database file per account, plus one for local notes:** `guest.db` (the name kept from before the standalone change, so existing local notes carry over; device-only: no outbox or pending deletes are used in it), `acct-<supabase user id>.db`. Each holds `notes`, `outbox`, `pending_deletes`, `notebooks`, `tags`, `note_tags`, `collab_docs`, `meta`. A queued op can't be sent under the wrong account because the controller only ever opens the outbox of the signed-in account. This is the B7 guard made structural; `shouldSyncOp` still runs as a second check.
 - Small settings (theme, last place per account, lock settings) in `expo-secure-store` or MMKV, keyed per account like `account-place.ts`.
 - Sessions and the guest id in `expo-secure-store` (Keychain / Android Keystore). Note: SecureStore warns above ~2 KB per value, and a Supabase session can exceed that. Store an encryption key in SecureStore and the session ciphertext in MMKV/SQLite (the standard Supabase-on-Expo pattern).
 
@@ -188,7 +197,7 @@ v1 requires live collaboration with the web, and only option A gives that withou
 | **Cross-tab** (BroadcastChannel, Web Locks, takeover, leave-handoff) | `cross-tab.ts`, `leave-handoff.ts`, `takeover.ts` | One app process: an in-process mutex replaces Web Locks; there is nothing to broadcast to. `takeover.ts` is reused for the WebView restarting (below) | Not needed, except as noted |
 | **Online/offline detection** | `navigator.onLine`, `online` event | `@react-native-community/netinfo` (`isInternetReachable`) | Yes |
 | **Refresh while visible** | 12 s poll (`VISIBLE_REFRESH_INTERVAL`) + `postgres_changes` on `notes` + `visibilitychange` | Same poll and Realtime while the app is in the foreground; reconcile on every return to the foreground | Foreground only (below) |
-| **Guest notes** | Valkey via server actions keyed by `notes_user_id`; revision counter poll (`/api/notes-revision`) | Same, via `/api/v1/guest/*`; guest id in secure storage; SQLite `guest.db` as cache and outbox | Yes (needs the network, as on the web) |
+| **Guest notes** | Valkey via server actions keyed by `notes_user_id`; revision counter poll (`/api/notes-revision`) | **Local notes, device only** (standalone): SQLite `guest.db`, no network at all, no guest id | **No, by design**: they don't move between web and phone (a recovery key may come later) |
 | **Legacy-cache migration** (`legacy-cache.ts`, untagged queue ops) | Upgrades old browser data | Not needed: no old mobile data exists | n/a |
 
 ### What can't be matched one-to-one
@@ -206,7 +215,7 @@ Refactor each server action's body into a function taking `(supabase, userId, in
 
 - Notes: `GET /notes` (list, or read direct under RLS), `POST /notes` (create), `PATCH /notes/:id` (content: CAS / background / projection / collabState), `PATCH /notes/:id/fields` (title, pin, privacy, collapsed, order, notebook), `DELETE /notes/:id`, `POST /notes/:id/restore`, trash.
 - Collab: `GET/POST /collab/:target` (load and merge the Yjs doc; wraps `loadCollabState`/`saveCollabState`).
-- Guests: `GET /guest/notes`, `POST/PATCH/DELETE /guest/notes/:id`, `GET /guest/revision`, `POST /guest/recovery-key`, `POST /guest/recover`, `POST /guest/merge`, `POST /guest/move-to-account` (§4).
+- Guests: `GET /guest/notes`, `POST/PATCH/DELETE /guest/notes/:id`, `GET /guest/revision`, `POST /guest/recovery-key`, `POST /guest/recover`, `POST /guest/merge`, `POST /guest/move-to-account` (§4). Built in milestone (b); **not called by the app since the standalone change** (kept for the later, optional recovery key / move to account).
 - Sharing, chat, notifications, versions, export, R2 upload signing, account deletion, billing status/sync (§5), app config (§5 switch).
 - Roadmap (milestone d): `GET /roadmap/votes` (the signed-in caller's voted item ids; `roadmap_votes` is service-role only), `POST /roadmap/:id/vote` (toggle, returns `{voted, count}`), `POST /roadmap/suggestions` (`{title, body, category}`). The items themselves are read directly under RLS ("Public can read published roadmap items"). The bodies of `getRoadmap`/`toggleVote`/`submitSuggestion` in `src/app/actions/roadmapActions.ts` move to `lib/roadmap-service.ts`, taking the voter (`{userId}` or the web's guest `{voterKey}` cookie) as a parameter, so the web keeps its cookie voting and the API uses the bearer user.
 - Every handler: rate-limited, and checks `Origin`-free bearer auth (the cookie routes keep their existing `Origin` checks, e.g. `leave-save`).
@@ -230,20 +239,15 @@ Refactor each server action's body into a function taking `(supabase, userId, in
 - RevenueCat: `Purchases.logIn(newUserId)` on every switch, so a purchase is always attributed to the visible account (§5).
 - A session that can't refresh marks the account `sessionValid: false` and asks for a new code; its DB stays parked.
 
-### Guests
+### Local notes (no account)
 
-- On first launch with no account: generate a UUID guest id, store it in secure storage, open `guest.db`. Guest notes save to SQLite and sync to Valkey through `/api/v1/guest/*`, as on the web.
-- **The guest id is effectively a password** (anyone who has it can read the notes; the current routes take it as a plain parameter). Over the API it goes in a header, never in a URL (so it doesn't end up in logs), and the endpoints are rate-limited. Q9: should guest endpoints require a per-device secret alongside the id before mobile ships? That would be a web change too.
-- Recovery key: same three operations as `recoveryActions.ts` (create/regenerate, recover, merge). After "recover", the app adopts the recovered guest id, merges the device's own guest notes into it (`mergeDeviceNotes`), and replaces `guest.db`'s contents.
-- Guests and accounts coexist like the web: a signed-in user still sees their guest ("Local") notes.
+- **Standalone (2026-12-01):** with no account the app is fully usable: notes are stored in SQLite (`guest.db`) on the device only. No guest id, no Valkey, no API calls, no captcha; nothing on launch needs the network. Deleting a local note removes it (no Trash, as for web guests). Uninstalling the app deletes them; the app says so in Settings.
+- Local notes and an account coexist: a signed-in user still sees their local notes, marked "Local", and new notes go to the account.
+- **Later, optional** (not in the app now): a recovery key for local notes, and moving local notes into an account. The server endpoints from milestone (b) exist for them (`/api/v1/guest/*` with the per-device secret, and `POST /api/v1/guest/move-to-account`, idempotent, same ids); a device-only design may instead upload the notes straight into the account through `/api/v1/notes`. To be decided when they're picked up.
 
-### Moving guest notes into an account
+### Guests (Valkey): superseded 2026-12-01
 
-- Per note ("Move to Cloud", as on the web) and **"Move all my local notes"**, offered right after the first sign-in on the device.
-- Recommend a server endpoint `POST /api/v1/guest/move-to-account {guestId, noteIds}` used by both clients: the server reads the notes from Valkey, inserts them into Supabase **with the same ids** under the signed-in user, and deletes them from Valkey only after the inserts land. Idempotent: an id already in the account is skipped. That makes a crash or a lost response harmless, where a client-side create-then-delete can leave duplicates or lose the delete.
-- While a move is in flight, the notes are hidden from the guest list via `pending_deletes` (no ghost) and shown in the cloud list optimistically.
-- Unsynced guest edits are flushed to Valkey first (or the move sends the local text along with its base version, so nothing typed offline is lost). Notes in a sync problem state aren't moved until resolved.
-- Tier limits apply (Draft note cap, if any, per `plans.ts`): the server refuses beyond the cap and says how many moved.
+The earlier design (guest id in secure storage, Valkey sync through `/api/v1/guest/*`, recovery key, "Move all my local notes" after first sign-in) is superseded by the standalone decision above. The server side remains for the web and for the optional features.
 
 ---
 
@@ -383,10 +387,10 @@ Each ends with something you can test on your own iPhone and Android phone. Size
 
 - `packages/editor-web` WebView editor, the bridge, native formatting bar. **The editor prototype gate from §2 happens here.**
 - SQLite per-account DB; write-ahead on every change; debounced save via `/api/v1/notes/:id` with CAS. Create, rename, pin, delete (with pending deletes), trash and restore.
-- Guests: guest id, `guest.db`, Valkey sync via `/api/v1/guest/*`, recovery key create/recover, move to account.
+- ~~Guests: guest id, `guest.db`, Valkey sync via `/api/v1/guest/*`, recovery key create/recover, move to account.~~ Built, then replaced by the standalone decision (2026-12-01): local notes are device-only SQLite; signing in is optional and only adds sync, which degrades gracefully (queued) without a server or without `/api/v1`. Recovery key and move to account: later, optional.
 - Realtime `postgres_changes` and the 12 s foreground poll; reconcile on launch and foreground.
 - **Backend:** `/api/v1` scaffolding with bearer auth; server-action bodies refactored into shared functions for notes and guests; `packages/api-client`.
-- **Test on phone:** edit on the phone, see it on the web within seconds, and the reverse. Open a note without typing: the web shows no "just now". Type and immediately background the app: the text is there on relaunch. Use the app as a guest, create a recovery key, recover it on the web.
+- **Test on phone:** edit on the phone, see it on the web within seconds, and the reverse. Open a note without typing: the web shows no "just now". Type and immediately background the app: the text is there on relaunch. With no network at all (airplane mode, no account): install, open, write, edit, delete; everything works. Signed in against production before `/api/v1` is deployed: notes load, edits stay queued without "Sync problem" and nothing else breaks.
 
 ### (c) Offline and conflicts (M)
 
@@ -442,7 +446,7 @@ Each ends with something you can test on your own iPhone and Android phone. Size
 - **R4. Store fee and GST gap.** A store Scribe subscriber nets roughly A$5.40/month against ~A$6.58 on the web. Same price, less revenue per mobile subscriber.
 - **R5. App Review on web-bought Scribe.** With IAP off, Scribe unlocked by a web subscription relies on guideline 3.1.3(f), which a reviewer may not accept. With IAP on, 3.1.3(b) covers it.
 - **R6. Second client on Realtime before authz is done.** The `yjs:` channels are public broadcast channels with no RLS today. A mobile client adds more traffic and more clients to a channel anyone with the room key can join.
-- **R7. Guest id as a bearer secret.** Guest notes are readable by anyone with the guest UUID. A mobile app widens where that id lives (backups, device transfers).
+- **R7. Guest id as a bearer secret.** (Mobile: retired by the standalone change; the app has no guest id. Still true for web guests.) Guest notes are readable by anyone with the guest UUID. A mobile app widens where that id lives (backups, device transfers).
 - **R8. Background time.** iOS may kill the app before a background save finishes. Covered by the outbox, but "typed on phone, killed, not on the web until reopened" will be reported as a bug.
 - **R9. Duplicate React in the monorepo** breaking Metro or Next builds.
 - **R10. Realtime connection count.** Each phone adds sockets (notes, notifications, chat, presence, yjs) to the Supabase Realtime quota.
@@ -464,11 +468,13 @@ Each ends with something you can test on your own iPhone and Android phone. Size
   - **Decision:** Push notifications in **v1.1**, not v1. **No silent push** for background refresh.
 - **Q7.** iOS guest id survives an app reinstall (Keychain) and Android's doesn't. Keep the difference or make them behave the same?
   - **Decision:** Keep the difference: the iOS guest id survives a reinstall (Keychain), Android's doesn't.
+  - **Moot since 2026-12-01 (standalone):** the app has no guest id; local notes live on the device only.
 - **Q8.** Is Supabase captcha protection on for OTP? If so: Turnstile in a WebView, or App Attest / Play Integrity on a server endpoint?
   - **Decision:** Check the Supabase captcha setting. If it's on, use Turnstile in a WebView on the sign-in screen. No App Attest / Play Integrity endpoint.
   - **Checked 2026-11-30:** captcha protection is **on** (`signInWithOtp` without a token returns "captcha verification process failed"). The app shows Turnstile in a WebView (`apps/mobile/src/components/turnstile.tsx`) for sending and resending the code; verifying the code needs no token. The signup and magic-link hook emails both use `loginCodeEmail`, so the 6-digit code is always in the email.
 - **Q9.** Harden guest endpoints with a per-device secret before mobile ships (also a web change)?
   - **Decision:** Yes: add a per-device guest secret to the guest endpoints **before mobile ships** (web change too; plan it into milestone (b)'s backend work).
+  - **Status 2026-12-01:** the API half is built (`/api/v1/guest/*` require the device secret). Since the standalone change the app doesn't call the guest endpoints, so this no longer blocks mobile; the web half stays open for the web's own guests.
 - **Q10.** Store prices outside Australia: let the stores convert from AUD, or set USD/other prices by hand?
   - **Decision:** Let the stores convert from AUD.
 - **Q11.** Free trial or intro offer on the store subscriptions?
