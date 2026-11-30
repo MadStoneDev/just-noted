@@ -176,6 +176,8 @@ Target order (mockup): logo · Notes · Notebooks · Shared · ─ · Search (Ct
 - Row extras all stay (tags, hover TagPicker, hover delete, drag handle, storage dot, swipe), except the Ctrl+Alt+digit hover hint, which goes (C7). The Ctrl+Alt+digit shortcut itself still works.
 - Both searches stay (C8): the sidebar box filters the list, Ctrl+K jumps to a note.
   - Delete the dead `window.scrollTo` + ring code (`sidebar/index.tsx:438-457`); use `scrollIntoView({block:"nearest"})` on the active row.
+- **First-line titles (bug batch E2, moved here 2026-11-30).** A new note shows "New note" until the user types. Until the title is edited by hand, it follows the note's first line: markdown stripped, about 80 characters. Applies to local and cloud notes. Once the user renames the note, the title stops following.
+  - **Exception to the ground rules:** this writes titles, so it touches the title-save path (`updateTitle` in `use-notes-operations.tsx` / the queue's `updateTitle` op), not only the sidebar. Keep it to one place: derive the title from the content save, and send it with the same debounce as the content, so typing doesn't double the writes. Needs a per-note "title set by hand" flag; check whether that needs a column (cloud) and a field (guest notes in Valkey).
 
 **Risks**
 - **Long-press select** on mobile (`mobile-chrome.tsx` `SwipeableRow`) stays. Only the inline button moves.
@@ -188,6 +190,8 @@ Target order (mockup): logo · Notes · Notebooks · Shared · ─ · Search (Ct
 - Unit:
   - `html-utils.test.ts` cases for each new strip rule and for a markdown note containing `<br>`.
   - Count excludes tombstones.
+  - E2: first-line title derivation (markdown stripped, ~80 chars, blank/heading/list first lines); a hand-edited title stops following.
+- e2e (E2): a new note reads "New note"; typing a first line updates the sidebar row title; renaming it, then editing the first line, keeps the new name. Local and cloud.
 - e2e:
   - Header count reads "N", then "k of N" after typing in search.
   - The "…" menu has Select, Trash and Export all.
@@ -251,6 +255,8 @@ Wide "on" uses `accent-tint` / `accent-text` in **both** themes. Today it uses `
 - **The notebook pill under the title is removed** (C12b). The breadcrumb's notebook part is a button that filters the list to that notebook.
 - **Phones:** the bar stays `hidden md:flex`. `MobileEditorNav` (‹ Notes · Share · …) already matches the mockup's intent.
 - Fix the 768–1023 overlap where both the mobile nav and the desktop bar render.
+- **Floating chat button with unread badge (bug batch C9, moved here 2026-11-30; not the redesign's conflict C9 above).** On notes with collab chat, a floating button on the right edge of the note opens the chat drawer, with a badge showing the unread count. Reads the existing unread source (`use-chat-unread.ts`, `/api/chat-unread`); no new chat logic. It must not cover the editor's text or the phone's bottom bar, and it hides while the chat drawer is open.
+  - Files: `src/components/chat-drawer.tsx` / `note-chat-panel.tsx` (trigger only), `src/hooks/use-chat-unread.ts` (read only).
 
 **Risks**
 - Two places now show save state; they must never disagree (single selector or hook).
@@ -262,6 +268,7 @@ Wide "on" uses `accent-tint` / `accent-text` in **both** themes. Today it uses `
 - Update `note-action-bar.test.tsx` (wide active classes → `accent-tint`/`accent-text`).
 - Unit: save-status label mapping shared by both locations.
 - e2e: type in the editor, header goes Saving… → Saved; the breadcrumb shows the notebook.
+- e2e (bug-batch C9): a second context sends a chat message, the floating button's badge shows 1; opening the drawer clears it; the button is hidden while the drawer is open.
 - Screenshots: header desktop dark and light, wide on and off, shared-note (teal) variant.
 
 ---
