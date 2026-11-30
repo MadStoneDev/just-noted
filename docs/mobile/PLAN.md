@@ -463,6 +463,7 @@ Each ends with something you can test on your own iPhone and Android phone. Size
   - **Decision:** Keep the difference: the iOS guest id survives a reinstall (Keychain), Android's doesn't.
 - **Q8.** Is Supabase captcha protection on for OTP? If so: Turnstile in a WebView, or App Attest / Play Integrity on a server endpoint?
   - **Decision:** Check the Supabase captcha setting. If it's on, use Turnstile in a WebView on the sign-in screen. No App Attest / Play Integrity endpoint.
+  - **Checked 2026-11-30:** captcha protection is **on** (`signInWithOtp` without a token returns "captcha verification process failed"). The app shows Turnstile in a WebView (`apps/mobile/src/components/turnstile.tsx`) for sending and resending the code; verifying the code needs no token. The signup and magic-link hook emails both use `loginCodeEmail`, so the 6-digit code is always in the email.
 - **Q9.** Harden guest endpoints with a per-device secret before mobile ships (also a web change)?
   - **Decision:** Yes: add a per-device guest secret to the guest endpoints **before mobile ships** (web change too; plan it into milestone (b)'s backend work).
 - **Q10.** Store prices outside Australia: let the stores convert from AUD, or set USD/other prices by hand?

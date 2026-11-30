@@ -1,0 +1,26 @@
+// Build-time config. EXPO_PUBLIC_* values are inlined into the JS bundle, so
+// only public values belong here (the same ones the website ships to every
+// browser). Never put a service-role key or any other secret in one.
+//
+// Local dev: apps/mobile/.env.local. EAS builds: `eas env:push` / `eas env:set` (see README).
+// Expo only inlines `process.env.EXPO_PUBLIC_X` written out literally, so each
+// one is read by name.
+
+function required(name: string, value: string | undefined): string {
+  if (!value) {
+    throw new Error(`Missing ${name}. Set it in apps/mobile/.env.local or in the EAS environment.`);
+  }
+  return value;
+}
+
+export const env = {
+  supabaseUrl: required("EXPO_PUBLIC_SUPABASE_URL", process.env.EXPO_PUBLIC_SUPABASE_URL),
+  supabaseAnonKey: required("EXPO_PUBLIC_SUPABASE_ANON_KEY", process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY),
+  /** Cloudflare Turnstile site key. Supabase captcha protection is on, so OTP needs a token. */
+  turnstileSiteKey: process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY ?? "",
+  /**
+   * The origin the Turnstile widget is loaded under. It must be a hostname the
+   * site key allows in the Cloudflare dashboard (the website's own domain is).
+   */
+  turnstileBaseUrl: process.env.EXPO_PUBLIC_TURNSTILE_BASE_URL || "https://justnoted.app",
+};
