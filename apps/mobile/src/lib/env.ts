@@ -36,4 +36,9 @@ export const backend = describeBackend(env.supabaseUrl, process.env.EXPO_PUBLIC_
 
 if (__DEV__) {
   console.log(`[env] backend=${backend.label} supabase=${env.supabaseUrl} api=${env.apiUrl}`);
+  if (backend.mismatch) {
+    console.warn(
+      `[env] MISMATCH: this build asked for EXPO_PUBLIC_BACKEND=${process.env.EXPO_PUBLIC_BACKEND} but its Supabase URL is ${env.supabaseUrl}. A .env file is overriding the values Metro was started with.`,
+    );
+  }
 }

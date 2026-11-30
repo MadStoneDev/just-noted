@@ -6,15 +6,15 @@ import { useTheme } from "@/theme";
 
 export function BackendBadge() {
   const { colors } = useTheme();
-  if (!__DEV__ && backend.kind === "production") return null;
+  if (!__DEV__ && backend.kind === "production" && !backend.mismatch) return null;
   const local = backend.kind === "local";
-  const bg = local ? colors.warn : backend.kind === "production" ? colors.dangerStrong : colors.ink3;
+  const bg = backend.mismatch ? colors.dangerStrong : local ? colors.warn : backend.kind === "production" ? colors.dangerStrong : colors.ink3;
   return (
     <Pressable
       onPress={() =>
         Alert.alert(
-          `Backend: ${backend.label}`,
-          `Supabase: ${env.supabaseUrl}\nAPI: ${env.apiUrl}\nTurnstile key: ${env.turnstileSiteKey ? env.turnstileSiteKey.slice(0, 12) + "…" : "(none)"}\nOn-device data: ${backend.storagePrefix ? `separate (${backend.storagePrefix}*)` : "production"}`,
+          backend.mismatch ? `Backend: ${backend.label} (NOT what this build asked for)` : `Backend: ${backend.label}`,
+          `${backend.mismatch ? "This build was started for a different backend, but its Supabase URL is the one below. Restart Metro with `npm run mobile:local-stack`.\n\n" : ""}Supabase: ${env.supabaseUrl}\nAPI: ${env.apiUrl}\nTurnstile key: ${env.turnstileSiteKey ? env.turnstileSiteKey.slice(0, 12) + "…" : "(none)"}\nOn-device data: ${backend.storagePrefix ? `separate (${backend.storagePrefix}*)` : "production"}`,
         )
       }
       accessibilityRole="button"
@@ -22,7 +22,7 @@ export function BackendBadge() {
       hitSlop={6}
       style={[styles.pill, { backgroundColor: bg }]}
     >
-      <Text style={styles.text}>{backend.label}</Text>
+      <Text style={styles.text}>{backend.mismatch ? `${backend.label}?!` : backend.label}</Text>
     </Pressable>
   );
 }

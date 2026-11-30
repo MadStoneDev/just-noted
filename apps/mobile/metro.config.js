@@ -22,4 +22,19 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return resolve(context, moduleName, platform);
 };
 
+// EXPO_NO_DOTENV (set by `npm run mobile:local-stack`) only stops the CLI
+// from loading .env files into its own process. In development Expo ALSO
+// bundles this app's .env, .env.local, … as modules and merges them over
+// process.env at runtime (the expo/virtual/env context, for env hot reload),
+// so .env.local's production values still won. Hide those files from Metro
+// then: the context finds nothing and the app sees only the values the script
+// passes.
+const truthy = (v) => !!v && !/^(0|false|no)$/i.test(v);
+if (truthy(process.env.EXPO_NO_DOTENV)) {
+  const escaped = __dirname.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const dotenvFiles = new RegExp(`^${escaped}[\\/]\\.env(\\..*)?$`);
+  const existing = config.resolver.blockList;
+  config.resolver.blockList = [...(Array.isArray(existing) ? existing : existing ? [existing] : []), dotenvFiles];
+}
+
 module.exports = config;

@@ -7,8 +7,14 @@
 // Why it can't just set the variables: Expo also loads apps/mobile/.env.local
 // (production values from `eas env:pull`) for anything not set, and Metro's
 // transform cache keeps src/lib/env.ts with whatever values it was last built
-// with. So this runs Expo with EXPO_NO_DOTENV=1 (no .env file is read at all),
-// passes every EXPO_PUBLIC_* value explicitly, and starts Metro with --clear.
+// with. Worse, in development Expo bundles the app's .env* files themselves
+// and merges them over process.env at runtime (expo/virtual/env), so even with
+// the CLI told not to load them, .env.local's production Supabase URL won.
+// So this runs Expo with EXPO_NO_DOTENV=1, which (a) stops the CLI loading
+// .env files and (b) makes apps/mobile/metro.config.js hide them from Metro;
+// passes every EXPO_PUBLIC_* value explicitly; and starts Metro with --clear.
+// The app logs `[env] backend=… supabase=…` and, in dev builds, every Auth
+// request (`[auth] POST …/auth/v1/otp → 200 (via kong/…)`) to Metro.
 //
 // Then: `adb reverse` for Metro (8081), the API (3050) and Supabase (54321),
 // so a phone on USB reaches them as localhost, and once Metro answers, opens

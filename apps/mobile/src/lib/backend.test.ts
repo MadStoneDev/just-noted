@@ -10,8 +10,11 @@ describe("describeBackend", () => {
       expect(describeBackend(url)).toMatchObject({ kind: "local", label: "LOCAL", storagePrefix: "local-" });
     }
   });
-  it("a declared local backend is local whatever the host", () => {
-    expect(describeBackend("https://tunnel.example.com", "local").kind).toBe("local");
+  it("the host decides; a declared backend that disagrees is flagged, never trusted", () => {
+    // The (b) bug: the build declared local but .env.local's production URL won.
+    expect(describeBackend("https://supabase.justnoted.app", "local")).toMatchObject({ kind: "production", label: "PROD", mismatch: true, storagePrefix: "" });
+    expect(describeBackend("http://localhost:54321", "local")).toMatchObject({ kind: "local", mismatch: false });
+    expect(describeBackend("http://localhost:54321").mismatch).toBe(false);
   });
   it("anything else is separate from production too", () => {
     const b = describeBackend("https://staging.example.com");

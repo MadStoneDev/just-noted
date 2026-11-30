@@ -3,6 +3,7 @@ import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import KVStore from "expo-sqlite/kv-store";
 import { AppState } from "react-native";
+import { authDebugFetch } from "./auth-debug-fetch";
 import { createEncryptedStorage } from "./encrypted-storage";
 import { env } from "./env";
 
@@ -28,7 +29,11 @@ const sessionStorage = createEncryptedStorage({
   randomBytes: (n) => Crypto.getRandomBytes(n),
 });
 
+// Dev builds log every Auth request (URL, status, gateway) to Metro.
+const debugFetch = __DEV__ ? authDebugFetch((input, init) => fetch(input, init), (line) => console.log(line)) : undefined;
+
 export const supabase = createClient(env.supabaseUrl, env.supabaseAnonKey, {
+  ...(debugFetch ? { global: { fetch: debugFetch } } : {}),
   auth: {
     storage: sessionStorage,
     autoRefreshToken: true,
@@ -44,3 +49,9 @@ AppState.addEventListener("change", (state) => {
   if (state === "active") supabase.auth.startAutoRefresh();
   else supabase.auth.stopAutoRefresh();
 });
+
+// Dev builds: one Auth health check at launch, so Metro shows straight away
+// which Auth server this build really reaches.
+if (__DEV__ && debugFetch) {
+  void debugFetch(`${env.supabaseUrl}/auth/v1/health`, { headers: { apikey: env.supabaseAnonKey } }).catch(() => {});
+}
