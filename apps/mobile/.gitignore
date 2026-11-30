@@ -39,3 +39,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# build outputs (eas build --local, expo run:android)
+*.apk
+*.aab
+*.ipa
+build-*.tar.gz
