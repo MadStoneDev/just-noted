@@ -171,3 +171,26 @@ describe("SyncEngine (guest)", () => {
     expect(saves[0].body.conflictCopy).toBeTruthy();
   });
 });
+
+describe("save debounce", () => {
+  it("continuous typing still saves within the max wait", async () => {
+    vi.useFakeTimers();
+    try {
+      let t = 0;
+      const store = new SpaceStore(memoryDb(), "supabase", "u", uuid);
+      const saves: string[] = [];
+      const api = { notes: { save: async (_id: string, b: any) => (saves.push(b.content), { ok: true, status: 200, version: 2 }) } } as unknown as ApiClient;
+      const engine = new SyncEngine({ kind: "account", store, api, uuid, saveDelayMs: 1000, now: () => t, fetchList: async () => null });
+      store.replaceNotes([note("a")]);
+      // A keystroke every 300 ms for 8 s: the 1 s debounce alone would never fire.
+      for (let i = 0; i < 27; i++) {
+        engine.edit("a", "x".repeat(i + 1));
+        t += 300;
+        await vi.advanceTimersByTimeAsync(300);
+      }
+      expect(saves.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -67,6 +67,9 @@ export interface EngineEvents {
 
 export type SyncState = "synced" | "pending" | "problem";
 
+/** Continuous typing delays the network save by at most this long. */
+export const SAVE_MAX_WAIT_MS = 5000;
+
 export class SyncEngine {
   readonly kind: SpaceKind;
   readonly store: SpaceStore;
@@ -77,6 +80,8 @@ export class SyncEngine {
   private draining = false;
   private drainAgain = false;
   private drainTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When the pending debounced save was first scheduled (for the max wait). */
+  private debounceSince: number | null = null;
   private refreshing: Promise<void> | null = null;
   private stopped = false;
   /** The note open in the editor while the app is in the foreground. */
@@ -137,6 +142,12 @@ export class SyncEngine {
     const ok = this.store.writeEdit(noteId, markdown, this.now());
     if (ok) {
       this.emit("changed");
+      // Debounced, but never held back longer than SAVE_MAX_WAIT_MS by
+      // continuous typing (the text is already on disk either way).
+      const now = this.now();
+      if (this.debounceSince === null) this.debounceSince = now;
+      const waited = now - this.debounceSince;
+      if (this.drainTimer && waited >= SAVE_MAX_WAIT_MS) return ok;
       this.scheduleDrain(this.deps.saveDelayMs ?? 1000);
     }
     return ok;
@@ -180,6 +191,7 @@ export class SyncEngine {
     if (this.drainTimer) clearTimeout(this.drainTimer);
     this.drainTimer = setTimeout(() => {
       this.drainTimer = null;
+      this.debounceSince = null;
       void this.drain();
     }, delayMs);
   }
