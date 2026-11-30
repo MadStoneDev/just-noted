@@ -10,9 +10,12 @@
 // device then switches to that id (adoptGuestId).
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
+import { backend } from "@/lib/env";
 
-const ID_KEY = "jn.guest.id";
-const SECRET_KEY = "jn.guest.secret";
+// Per backend: the local stack's guest id never claims or reuses production's.
+// (SecureStore keys allow [A-Za-z0-9._-].)
+const ID_KEY = `jn.${backend.storagePrefix}guest.id`;
+const SECRET_KEY = `jn.${backend.storagePrefix}guest.secret`;
 const opts: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 
 export interface GuestIdentity {

@@ -1,0 +1,50 @@
+// Which backend this build talks to, for the dev badge and for keeping each
+// backend's data apart on the phone. Pure (tested).
+//
+// "local": the local stack (npm run mobile:local-stack declares it with
+// EXPO_PUBLIC_BACKEND=local; a localhost / LAN / emulator host counts too).
+// Local-stack data uses its own SQLite files and SecureStore keys, so testing
+// against the local stack never reads, overwrites or pushes the phone's
+// production notes, guest id or session.
+
+export type BackendKind = "local" | "production" | "other";
+
+export interface Backend {
+  kind: BackendKind;
+  /** Short label for the badge. */
+  label: "LOCAL" | "PROD" | "OTHER";
+  supabaseHost: string;
+  /** Prefix for on-device storage names ("" for production, so existing data stays where it is). */
+  storagePrefix: string;
+}
+
+const PRODUCTION_HOSTS = new Set(["supabase.justnoted.app"]);
+
+function isLocalHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return (
+    h === "localhost" ||
+    h.endsWith(".localhost") ||
+    h === "10.0.2.2" ||
+    /^127\./.test(h) ||
+    /^192\.168\./.test(h) ||
+    /^10\./.test(h) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+  );
+}
+
+export function describeBackend(supabaseUrl: string, declared?: string): Backend {
+  let host = "";
+  try {
+    host = new URL(supabaseUrl).hostname;
+  } catch {
+    host = supabaseUrl;
+  }
+  if (declared === "local" || isLocalHost(host)) {
+    return { kind: "local", label: "LOCAL", supabaseHost: host, storagePrefix: "local-" };
+  }
+  if (PRODUCTION_HOSTS.has(host.toLowerCase())) {
+    return { kind: "production", label: "PROD", supabaseHost: host, storagePrefix: "" };
+  }
+  return { kind: "other", label: "OTHER", supabaseHost: host, storagePrefix: `other-${host.replace(/[^a-z0-9]+/gi, "_").slice(0, 40)}-` };
+}

@@ -164,9 +164,28 @@ Milestone (b) added native modules, so the dev build you installed for (a) can't
    ```
    When it has installed and opened, stop it (Ctrl+C): it started Metro with your production `.env.local`.
 4. **Terminal 1: the web on the local stack** (repo root): `npm run dev:local-stack`. Wait for `Ready`. On the PC, open http://localhost:3050 for the web side of the tests.
-5. **Terminal 2: Metro for the phone** (repo root): `npm run mobile:local-stack`. It runs `adb reverse` for 8081 (Metro), 3050 (API) and 54321 (Supabase), so the phone reaches them as `localhost` over USB, and starts Metro with the app pointed at them. Open the JustNoted app on the phone (or press `a`). If it shows a red "Unable to load script" screen, re-run `adb reverse tcp:8081 tcp:8081` and reload.
+5. **Terminal 2: Metro for the phone** (repo root): `npm run mobile:local-stack`. It:
+   - points the app at the local stack **whatever `apps/mobile/.env.local` says** (it runs Expo with `EXPO_NO_DOTENV=1`, so no `.env` file is read, passes every `EXPO_PUBLIC_*` value itself, and starts Metro with `--clear` so no bundle built with production values is reused): Supabase `http://localhost:54321`, API `http://localhost:3050`, and Cloudflare's always-pass Turnstile **test** key;
+   - runs `adb reverse` for 8081 (Metro), 3050 (API) and 54321 (Supabase), so the phone reaches them as `localhost` over USB;
+   - once Metro answers, opens the dev build on the phone with the dev-client deep link (`adb shell am start -a android.intent.action.VIEW -d "exp+justnoted://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" app.justnoted`). Set `MOBILE_NO_OPEN=1` to skip that.
+
+   **Check the badge:** in a dev build, next to the menu button (and on the sign-in screen) the app shows **LOCAL** (amber) or **PROD** (red). Tap it to see the Supabase and API URLs in use. If it says PROD, you're on the plain `npm run mobile` Metro, not this one. Local-stack data on the phone is kept apart from production data (its own `local-*.db` files, guest id and session), so switching between the two never mixes them.
 6. **Sign-in codes**: open Mailpit at http://127.0.0.1:54324 on the PC; each code email is there.
 7. Run the **tests below**, then the editor gate: [`docs/mobile/editor-gate-android.md`](../../docs/mobile/editor-gate-android.md).
+
+### No USB in WSL? Install and connect with Windows adb.exe, or copy the APK
+
+If `usbipd` isn't set up, WSL's `adb` can't see the phone. Windows can:
+
+- **Windows adb.exe:** install Android's platform-tools for Windows (`winget install Google.PlatformTools`), plug the phone in, then in PowerShell:
+  ```powershell
+  adb.exe devices
+  adb.exe install -r \\wsl.localhost\Ubuntu\home\<you>\development-sandbox\justnoted\apps\mobile\android\app\build\outputs\apk\debug\app-debug.apk
+  adb.exe reverse tcp:8081 tcp:8081; adb.exe reverse tcp:3050 tcp:3050; adb.exe reverse tcp:54321 tcp:54321
+  adb.exe shell am start -a android.intent.action.VIEW -d "exp+justnoted://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" app.justnoted
+  ```
+  Build the APK in WSL first with `cd apps/mobile/android && ./gradlew assembleDebug`. WSL is in mirrored networking mode, so Windows' `localhost:8081/3050/54321` reach the servers running in WSL and `adb.exe reverse` carries them to the phone. Start Metro with `MOBILE_NO_OPEN=1 npm run mobile:local-stack` (its own `adb reverse` / deep-link steps would only warn). Use one adb at a time: a Windows adb server and a WSL adb server fight over port 5037 (`adb kill-server` on the side you're not using).
+- **File copy, no adb at all:** `explorer.exe apps/mobile/android/app/build/outputs/apk/debug` opens the folder in Windows; copy `app-debug.apk` to the phone (USB file transfer, or a cloud drive), tap it and allow installs from that app. Without adb there's no `adb reverse`, so the phone must reach the PC over Wi-Fi instead of `localhost`; that needs the LAN IP in place of `localhost` and the firewall rule from the Expo Go section, so prefer one of the adb routes for the local stack.
 
 ### Tests for (b) (PLAN.md §7)
 

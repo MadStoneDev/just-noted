@@ -3,11 +3,15 @@
 // signed in: its unsynced edits are parked there until that account is back.
 import * as Crypto from "expo-crypto";
 import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
+import { backend } from "@/lib/env";
 import { SpaceStore, type SqlDb } from "./space-store";
 
 const open = new Map<string, SQLiteDatabase>();
 
-function db(name: string): SqlDb {
+// Each backend's files are separate (local-guest.db … for the local stack),
+// so a local-stack session never touches production data on the phone.
+function db(base: string): SqlDb {
+  const name = `${backend.storagePrefix}${base}`;
   let d = open.get(name);
   if (!d) {
     d = openDatabaseSync(name);

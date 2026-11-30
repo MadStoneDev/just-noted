@@ -6,6 +6,8 @@
 // Expo only inlines `process.env.EXPO_PUBLIC_X` written out literally, so each
 // one is read by name.
 
+import { describeBackend } from "./backend";
+
 function required(name: string, value: string | undefined): string {
   if (!value) {
     throw new Error(`Missing ${name}. Set it in apps/mobile/.env.local or in the EAS environment.`);
@@ -28,3 +30,10 @@ export const env = {
   /** The website, for pages the app links to (roadmap). */
   webUrl: "https://justnoted.app",
 };
+
+/** Which backend this is (badge, storage separation). See backend.ts. */
+export const backend = describeBackend(env.supabaseUrl, process.env.EXPO_PUBLIC_BACKEND);
+
+if (__DEV__) {
+  console.log(`[env] backend=${backend.label} supabase=${env.supabaseUrl} api=${env.apiUrl}`);
+}

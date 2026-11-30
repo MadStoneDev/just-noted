@@ -40,7 +40,7 @@
     "start": "npm run editor && expo start",
     "go": "npm run editor && expo start --go",
     "android": "npm run editor && expo run:android",
-    "ios": "expo start --ios",
+    "ios": "expo run:ios",
     "test": "vitest run",
     "typecheck": "npm run editor && tsc --noEmit",
     "doctor": "expo-doctor",

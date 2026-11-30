@@ -6,6 +6,7 @@ import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BackendBadge } from "@/components/backend-badge";
 import { NoteEditor, type NoteEditorHandle } from "@/editor/note-editor";
 import { TwoStageDrawer, useDrawer } from "@/navigation/drawer";
 import { NotebooksPanel, NotesPanel, noteActions, SharedPanel } from "@/navigation/panels";
@@ -191,6 +192,7 @@ function EditorScreen({
         >
           <IconMenu2 size={24} color={theme.colors.ink2} strokeWidth={1.8} />
         </Pressable>
+        <BackendBadge />
         {note ? (
           <TextInput
             value={title}

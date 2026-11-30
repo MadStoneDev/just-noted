@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { BackendBadge } from "@/components/backend-badge";
 import { Turnstile } from "@/components/turnstile";
 import { env } from "@/lib/env";
 import { otpErrorMessage } from "@/lib/otp-errors";
@@ -99,7 +100,10 @@ export default function SignIn() {
           <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} accessibilityRole="button" hitSlop={8} style={s.close}>
             <Text style={s.closeText}>Not now</Text>
           </Pressable>
-          <Text style={s.brand}>JustNoted</Text>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            <Text style={s.brand}>JustNoted</Text>
+            <BackendBadge />
+          </View>
 
           {step === "email" ? (
             <>
