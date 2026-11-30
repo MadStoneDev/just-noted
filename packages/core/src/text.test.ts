@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blankEmptyLineMarkers, EMPTY_LINE_MARKER, isEmptyLineMarkerText, stripEmptyLineMarkers } from "./empty-line-marker";
-import { decodeHtmlEntities, getPlainTextPreview, stripContentToText, stripHtmlToText, stripMarkdownToText } from "./html-utils";
+import { decodeHtmlEntities, stripContentToText, stripHtmlToText, stripMarkdownToText } from "./html-utils";
 
 describe("empty-line markers", () => {
   it("removes marker lines, or blanks them with keepLines", () => {
@@ -26,10 +26,8 @@ describe("html-utils", () => {
     expect(stripHtmlToText("<p>Hi</p><p>&lt;b&gt;</p>")).toBe("Hi <b>");
     expect(stripMarkdownToText("# Head\n- **bold** [link](x)\n&nbsp;")).toBe("Head bold link");
   });
-  it("picks the stripper by format and truncates previews", () => {
+  it("picks the stripper by format", () => {
     expect(stripContentToText("**x**", "markdown")).toBe("x");
     expect(stripContentToText("<b>x</b>")).toBe("x");
-    expect(getPlainTextPreview("abcdef", 3, "markdown")).toBe("abc...");
-    expect(getPlainTextPreview("", 3)).toBe("");
   });
 });

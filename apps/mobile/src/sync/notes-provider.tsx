@@ -16,7 +16,7 @@ import { listNotes, type CombinedNote, type NoteSource, type Notebook } from "@j
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "@/lib/auth";
-import { DEFAULT_LIST, fetchAccountList } from "@/lib/notes";
+import { createAccountNotebook, DEFAULT_LIST, fetchAccountList } from "@/lib/notes";
 import { supabase } from "@/lib/supabase";
 import { api } from "./api";
 import { SyncEngine, type SyncState } from "./engine";
@@ -68,6 +68,11 @@ export interface NotesApi {
   /** One-time flags kept with the local notes (e.g. "the notice was shown"). */
   getFlag: (key: string) => boolean;
   setFlag: (key: string) => void;
+  /** Small per-device settings kept with the local notes (e.g. show private notebooks). */
+  getPref: (key: string) => string | null;
+  setPref: (key: string, value: string | null) => void;
+  /** Create a notebook in the account (needs a connection), then refresh the list. */
+  createNotebook: (name: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 /** The app's one sentence about local notes (first launch, the list, Settings). */
@@ -307,6 +312,15 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       },
       getFlag: (key) => guest.store.getMeta(`flag:${key}`) === "1",
       setFlag: (key) => guest.store.setMeta(`flag:${key}`, "1"),
+      getPref: (key) => guest.store.getMeta(`pref:${key}`),
+      setPref: (key, v) => guest.store.setMeta(`pref:${key}`, v),
+      createNotebook: async (name) => {
+        if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
+        const order = notebooks.reduce((m, nb) => Math.max(m, nb.displayOrder ?? 0), 0) + 1;
+        const res = await createAccountNotebook(accountId, name, order);
+        if (res.ok) await account.refresh();
+        return res;
+      },
     };
     // tick: re-read the stores whenever an engine reports a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps

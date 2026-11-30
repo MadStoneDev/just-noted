@@ -62,6 +62,16 @@ export function settleTarget(start: number, p: number, velocityX: number, panelW
   return from;
 }
 
+/**
+ * Whether the scrim over the editor takes touches (tap or drag to close).
+ * Only while open: navigation/drawer.tsx mounts the scrim's GestureDetector
+ * only then, because a mounted detector claims every touch in its bounds
+ * (drawer-touch.test.ts).
+ */
+export function scrimTakesTouches(stage: 0 | 1 | 2): boolean {
+  return stage !== 0;
+}
+
 export interface DrawerLayout {
   railW: number;
   panelW: number;

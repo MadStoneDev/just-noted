@@ -48,3 +48,30 @@ export async function fetchAccountList(userId: string): Promise<ServerList | nul
     return null;
   }
 }
+
+/** The longest notebook name the database takes (notebooks_name_len_chk). */
+export const NOTEBOOK_NAME_MAX = 80;
+
+/**
+ * Create a notebook in the signed-in account, last in the list. A direct
+ * insert under RLS ("Users can create own notebooks"): a notebook is a plain
+ * row with no server-side logic, the kind of write PLAN.md §0 lets the app
+ * make directly. Needs a connection.
+ */
+export async function createAccountNotebook(
+  userId: string,
+  name: string,
+  order: number,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const trimmed = name.trim();
+  if (!trimmed) return { ok: false, error: "A notebook needs a name." };
+  if (trimmed.length > NOTEBOOK_NAME_MAX) return { ok: false, error: `Notebook names can be up to ${NOTEBOOK_NAME_MAX} characters.` };
+  try {
+    const { error } = await supabase
+      .from("notebooks")
+      .insert({ owner: userId, name: trimmed, display_order: order, sort_index: order });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}

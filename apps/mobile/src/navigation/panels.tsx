@@ -1,11 +1,37 @@
 // The drawer's side panels (stage 1): Notes, Notebooks, Shared.
-import { filterAndSortNotes, formatWhen, getPlainTextPreview, type CombinedNote } from "@justnoted/core";
-import { IconAlertTriangle, IconCloudUpload, IconPin, IconPlus, IconSearch, IconTrash, IconX } from "@/components/icons";
+import {
+  buildNotebookTree,
+  countNotesByNotebook,
+  filterAndSortNotes,
+  formatWhen,
+  isPrivateNotebook,
+  notebookDotColour,
+  notePreview,
+  notesCountLabel,
+  SHOW_PRIVATE_NOTEBOOKS_KEY,
+  type CombinedNote,
+  type Notebook,
+} from "@justnoted/core";
+import {
+  IconAlertTriangle,
+  IconChevronDown,
+  IconChevronRight,
+  IconCloudUpload,
+  IconFileOff,
+  IconLock,
+  IconNote,
+  IconPin,
+  IconPlus,
+  IconSearch,
+  IconTrash,
+  IconX,
+} from "@/components/icons";
+import { TextPrompt } from "@/components/text-prompt";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
-import { DEFAULT_LIST } from "@/lib/notes";
+import { DEFAULT_LIST, NOTEBOOK_NAME_MAX } from "@/lib/notes";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 
@@ -58,7 +84,7 @@ export function NotesPanel({
   onOpen,
   onNewNote,
 }: {
-  notebookId: string | null;
+  notebookId: NotebookFilter;
   onClearNotebook: () => void;
   onOpen: (note: CombinedNote) => void;
   onNewNote: () => void;
@@ -77,7 +103,8 @@ export function NotesPanel({
         : notes.notes,
     [notes.notes, notes.notebooks, query, notebookId],
   );
-  const notebookName = notebookId ? notes.notebooks.find((nb) => nb.id === notebookId)?.name ?? "Notebook" : null;
+  const notebookName =
+    notebookId === "loose" ? "Loose notes" : notebookId ? notes.notebooks.find((nb) => nb.id === notebookId)?.name ?? "Notebook" : null;
 
   return (
     <View style={s.panel}>
@@ -164,7 +191,7 @@ export function NotesPanel({
                 ) : null}
               </View>
               <Text style={s.preview} numberOfLines={2}>
-                {getPlainTextPreview(item.content, 160, item.contentFormat) || " "}
+                {notePreview(item.content, { format: item.contentFormat, maxLength: 160 }) || " "}
               </Text>
               <View style={s.metaRow}>
                 <Text style={s.meta}>{formatWhen(item.updatedAt)}</Text>
@@ -228,39 +255,210 @@ export function TrashButton({ onPress }: { onPress?: () => void }) {
   );
 }
 
-export function NotebooksPanel({ onPick }: { onPick: (notebookId: string) => void }) {
+/** Which list the Notes panel shows: all notes, loose notes, or one notebook (and its sections). */
+export type NotebookFilter = null | "loose" | string;
+
+const EXPANDED_PREF = "nbExpanded";
+
+/**
+ * The Notebooks panel, the web's structure (src/components/sidebar/notebook-tree.tsx):
+ * All notes and Loose notes, a hairline, then the notebook tree. A chevron
+ * expands a notebook with sections; the colour dot is the notebook's colour.
+ * Rows: hairline between notebooks, the name in bold, "N notes" under it (the
+ * web uses the same). At the bottom: + New Notebook, and a toggle that shows
+ * or hides private notebooks, remembered on this phone. The tree itself is
+ * core's buildNotebookTree, shared with the web.
+ */
+export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; onPick: (filter: NotebookFilter) => void }) {
   const notes = useNotes();
   const theme = useTheme();
   const s = styles(theme);
-  const visible = notes.notebooks.filter((nb) => !nb.isHidden).sort((a, b) => a.displayOrder - b.displayOrder || a.name.localeCompare(b.name));
+  const [showPrivate, setShowPrivate] = useState(() => notes.getPref(SHOW_PRIVATE_NOTEBOOKS_KEY) !== "0");
+  const [expanded, setExpanded] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(notes.getPref(EXPANDED_PREF) ?? "[]") as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const [asking, setAsking] = useState(false);
+  const [creating, setCreating] = useState(false);
+
+  const counts = useMemo(() => countNotesByNotebook(notes.notes), [notes.notes]);
+  const tree = useMemo(
+    () => buildNotebookTree(notes.notebooks, counts.byNotebook, { showPrivate }),
+    [notes.notebooks, counts, showPrivate],
+  );
+  // The open notebook's parent stays expanded, so the current section shows.
+  const currentParent = current && current !== "loose" ? notes.notebooks.find((nb) => nb.id === current)?.parentId ?? null : null;
+  const isOpen = (id: string) => expanded.has(id) || id === currentParent;
+
+  const toggleExpanded = (id: string) => {
+    void Haptics.selectionAsync().catch(() => {});
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      notes.setPref(EXPANDED_PREF, JSON.stringify([...next]));
+      return next;
+    });
+  };
+  const toggleShowPrivate = () => {
+    void Haptics.selectionAsync().catch(() => {});
+    const next = !showPrivate;
+    setShowPrivate(next);
+    notes.setPref(SHOW_PRIVATE_NOTEBOOKS_KEY, next ? "1" : "0");
+  };
+  const newNotebook = () => {
+    if (!notes.signedIn) {
+      Alert.alert("Notebooks need an account", "Sign in to make notebooks and file notes in them.", [
+        { text: "Not now", style: "cancel" },
+        { text: "Sign in", onPress: () => router.push("/sign-in") },
+      ]);
+      return;
+    }
+    setAsking(true);
+  };
+  const create = async (name: string | null) => {
+    setAsking(false);
+    if (!name) return;
+    setCreating(true);
+    const res = await notes.createNotebook(name);
+    setCreating(false);
+    if (!res.ok) Alert.alert("Couldn't create the notebook", `${res.error}\n\nCreating a notebook needs a connection.`);
+  };
+
+  type Item =
+    | { kind: "all"; key: string }
+    | { kind: "loose"; key: string }
+    | { kind: "sep"; key: string }
+    | { kind: "notebook"; key: string; nb: Notebook; count: number; sections: number; section: boolean };
+  const items: Item[] = [{ kind: "all", key: "all" }];
+  if (notes.signedIn) items.push({ kind: "loose", key: "loose" });
+  if (tree.length) items.push({ kind: "sep", key: "sep" });
+  for (const node of tree) {
+    items.push({ kind: "notebook", key: node.notebook.id, nb: node.notebook, count: node.count, sections: node.sections.length, section: false });
+    if (node.sections.length && isOpen(node.notebook.id)) {
+      for (const c of node.sections) items.push({ kind: "notebook", key: c.notebook.id, nb: c.notebook, count: c.count, sections: 0, section: true });
+    }
+  }
+
+  const hasPrivate = notes.notebooks.some(isPrivateNotebook);
+
   return (
     <View style={s.panel}>
       <View style={s.head}>
         <Text style={s.heading} accessibilityRole="header">
           Notebooks
         </Text>
+        {creating ? <ActivityIndicator size="small" color={theme.colors.accentText} /> : null}
       </View>
       <FlatList
-        data={visible}
-        keyExtractor={(nb) => nb.id}
-        ListEmptyComponent={
-          <Text style={s.empty}>
-            {notes.signedIn ? "No notebooks yet. Create them on the website for now; notebooks come to the app in a later build." : "Sign in to use notebooks."}
-          </Text>
+        data={items}
+        keyExtractor={(it) => it.key}
+        ListFooterComponent={
+          notes.signedIn && notes.notebooks.length === 0 ? (
+            <Text style={s.empty}>No notebooks yet. Make one with New Notebook below.</Text>
+          ) : !notes.signedIn ? (
+            <Text style={s.empty}>Sign in to use notebooks.</Text>
+          ) : tree.length === 0 && hasPrivate && !showPrivate ? (
+            <Text style={s.empty}>Your notebooks are private. Show them with the lock button below.</Text>
+          ) : undefined
         }
         renderItem={({ item }) => {
-          const count = notes.notes.filter((n) => n.notebookId === item.id).length;
+          if (item.kind === "sep") return <View style={s.treeSep} />;
+          if (item.kind === "all" || item.kind === "loose") {
+            const all = item.kind === "all";
+            const on = all ? current === null : current === "loose";
+            const Icon = all ? IconNote : IconFileOff;
+            return (
+              <Pressable
+                onPress={() => onPick(all ? null : "loose")}
+                style={({ pressed }) => [s.viewRow, on && s.rowActive, pressed && s.rowPressed]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+              >
+                <View style={s.chevronSlot} />
+                <Icon size={16} color={theme.colors.ink4} strokeWidth={1.8} />
+                <Text style={s.viewLabel}>{all ? "All notes" : "Loose notes"}</Text>
+                <Text style={s.viewCount}>{all ? notes.notes.length : counts.loose}</Text>
+              </Pressable>
+            );
+          }
+          const { nb, count, sections, section } = item;
+          const on = current === nb.id;
+          const open = isOpen(nb.id);
+          const dot = notebookDotColour(nb) ?? theme.colors.accentFill;
+          const priv = isPrivateNotebook(nb);
           return (
-            <Pressable onPress={() => onPick(item.id)} style={({ pressed }) => [s.row, pressed && s.rowPressed]} accessibilityRole="button">
-              <Text style={s.title} numberOfLines={1}>
-                {item.name}
-              </Text>
-              <Text style={s.meta}>
-                {count} {count === 1 ? "note" : "notes"}
-              </Text>
-            </Pressable>
+            <View style={[s.nbRow, section && s.nbSection, on && s.rowActive]}>
+              {sections > 0 ? (
+                <Pressable
+                  onPress={() => toggleExpanded(nb.id)}
+                  style={s.chevronSlot}
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${open ? "Collapse" : "Expand"} ${nb.name}`}
+                  accessibilityState={{ expanded: open }}
+                >
+                  {open ? (
+                    <IconChevronDown size={16} color={theme.colors.ink4} />
+                  ) : (
+                    <IconChevronRight size={16} color={theme.colors.ink4} />
+                  )}
+                </Pressable>
+              ) : (
+                <View style={s.chevronSlot} />
+              )}
+              <Pressable
+                onPress={() => onPick(nb.id)}
+                style={({ pressed }) => [s.nbMain, pressed && s.rowPressed]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`${nb.name}${priv ? ", private" : ""}, ${notesCountLabel(count)}`}
+              >
+                <View style={[s.dot, { backgroundColor: dot }]} />
+                <View style={{ flex: 1 }}>
+                  <View style={s.rowTop}>
+                    <Text style={s.nbTitle} numberOfLines={1}>
+                      {nb.name}
+                    </Text>
+                    {priv ? <IconLock size={14} color={theme.colors.ink4} /> : null}
+                  </View>
+                  <Text style={s.meta}>{notesCountLabel(count)}</Text>
+                </View>
+              </Pressable>
+            </View>
           );
         }}
+      />
+      <View style={s.nbFooter}>
+        <Pressable
+          onPress={newNotebook}
+          style={({ pressed }) => [s.newNb, pressed && s.rowPressed]}
+          accessibilityRole="button"
+          accessibilityLabel="New Notebook"
+        >
+          <IconPlus size={18} color={theme.colors.ink3} strokeWidth={1.8} />
+          <Text style={s.newNbText}>New Notebook</Text>
+        </Pressable>
+        <Pressable
+          onPress={toggleShowPrivate}
+          style={({ pressed }) => [s.privToggle, showPrivate && s.privToggleOn, pressed && s.rowPressed]}
+          accessibilityRole="switch"
+          accessibilityLabel="Show private notebooks"
+          accessibilityState={{ checked: showPrivate }}
+          hitSlop={4}
+        >
+          <IconLock size={18} color={showPrivate ? theme.colors.accentText : theme.colors.ink4} strokeWidth={1.8} />
+        </Pressable>
+      </View>
+      <TextPrompt
+        title={asking ? "New notebook" : null}
+        placeholder="Name"
+        okLabel="Create"
+        maxLength={NOTEBOOK_NAME_MAX}
+        onDone={(name) => void create(name)}
       />
     </View>
   );
@@ -318,6 +516,7 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     rowPressed: { backgroundColor: colors.raisedSoft },
     rowTop: { flexDirection: "row", alignItems: "center", gap: space.xs },
     title: { flex: 1, color: colors.ink, fontSize: type.title - 1, fontWeight: "600" },
+    nbTitle: { flexShrink: 1, color: colors.ink, fontSize: type.title - 1, fontWeight: "600" },
     preview: { color: colors.ink3, fontSize: type.meta, marginTop: 2, lineHeight: 18 },
     metaRow: { flexDirection: "row", alignItems: "center", gap: space.sm, marginTop: space.xs },
     meta: { color: colors.ink4, fontSize: type.label },
@@ -347,4 +546,51 @@ const styles = ({ colors, space, type, radius }: Theme) =>
       backgroundColor: colors.panel,
     },
     trashText: { color: colors.ink2, fontSize: type.body },
+    // Notebooks panel
+    viewRow: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingLeft: space.sm, paddingRight: space.lg, paddingVertical: space.md },
+    viewLabel: { flex: 1, color: colors.ink2, fontSize: type.body },
+    viewCount: { color: colors.ink5, fontSize: type.meta },
+    treeSep: { height: StyleSheet.hairlineWidth, backgroundColor: colors.hairline, marginVertical: space.xs },
+    chevronSlot: { width: 24, alignSelf: "stretch", alignItems: "center", justifyContent: "center" },
+    nbRow: {
+      flexDirection: "row",
+      alignItems: "stretch",
+      paddingLeft: space.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    nbSection: { paddingLeft: space.sm + 24 },
+    nbMain: { flex: 1, flexDirection: "row", alignItems: "flex-start", gap: space.sm, paddingVertical: space.md, paddingRight: space.lg },
+    dot: { width: 8, height: 8, borderRadius: 2, marginTop: 7 },
+    nbFooter: {
+      flexDirection: "row",
+      gap: space.sm,
+      padding: space.sm,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.hairline,
+      backgroundColor: colors.panel,
+    },
+    newNb: {
+      flex: 1,
+      height: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: space.xs,
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderStyle: "dashed",
+      borderColor: colors.borderControl,
+    },
+    newNbText: { color: colors.ink2, fontSize: type.body },
+    privToggle: {
+      width: 44,
+      height: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.md,
+      borderWidth: 1,
+      borderColor: colors.borderControl,
+    },
+    privToggleOn: { backgroundColor: colors.accentTint, borderColor: colors.accentTintBorder },
   });

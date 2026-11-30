@@ -6,10 +6,10 @@ import {
   IconCloud,
   IconDeviceDesktop,
 } from "@tabler/icons-react";
-import { CombinedNote } from "@/types/combined-notes";
+import { CombinedNote, type ContentFormat } from "@/types/combined-notes";
 import { Notebook } from "@/types/notebook";
 import { Tag } from "@/types/tag";
-import { getPlainTextPreview } from "@/utils/html-utils";
+import { notePreview } from "@justnoted/core/note-preview";
 import { formatWhen } from "@/utils/format-date";
 
 // Shared presentational note card = the content column of a note list row (icon,
@@ -26,9 +26,8 @@ export function relativeTime(timestamp: number): string {
   return formatWhen(timestamp);
 }
 
-export function getNotePreview(content: string, maxLength = 60): string {
-  const isHtml = /<[a-z][\s\S]*>/i.test(content);
-  return getPlainTextPreview(content, maxLength, isHtml ? "html" : "markdown");
+export function getNotePreview(content: string, maxLength = 60, format?: ContentFormat): string {
+  return notePreview(content, { format, maxLength });
 }
 
 interface NoteCardProps {
@@ -104,7 +103,7 @@ function NoteCard({
           </span>
         ))}
       <p className="text-[13.5px] md:text-meta text-[var(--color-ink-5)] truncate mt-0.5 leading-relaxed">
-        {getNotePreview(note.content) || "Empty note"}
+        {getNotePreview(note.content, 60, note.contentFormat) || "Empty note"}
       </p>
       <div className="flex items-center gap-1.5 mt-1">
         {onStorageInfo ? (

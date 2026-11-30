@@ -424,7 +424,12 @@ function receive(raw: ToEditor | string): void {
       if (msg.noteId === noteId) setReadOnly(msg.readOnly);
       return;
     case "blur":
+      // Blur AND clear the selection: a selection left behind keeps Android's
+      // Cut/Copy/Select all bar (and its handles) on screen over the drawer.
+      // ProseMirror doesn't put it back while unfocused, so the keyboard stays
+      // down until the user taps the note again.
       (document.activeElement as HTMLElement | null)?.blur();
+      window.getSelection()?.removeAllRanges();
       return;
     case "focus":
       focusEnd();

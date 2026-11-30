@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BackendBadge } from "@/components/backend-badge";
 import { NoteEditor, type NoteEditorHandle } from "@/editor/note-editor";
 import { TwoStageDrawer, useDrawer } from "@/navigation/drawer";
-import { NotebooksPanel, NotesPanel, noteActions, SharedPanel, TrashButton } from "@/navigation/panels";
+import { NotebooksPanel, NotesPanel, noteActions, SharedPanel, TrashButton, type NotebookFilter } from "@/navigation/panels";
 import { Rail, type PanelId } from "@/navigation/rail";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { router } from "expo-router";
@@ -19,7 +19,7 @@ import { useTheme, type Theme } from "@/theme";
 export default function Main() {
   const notes = useNotes();
   const [panel, setPanel] = useState<PanelId>("notes");
-  const [notebookId, setNotebookId] = useState<string | null>(null);
+  const [notebookId, setNotebookId] = useState<NotebookFilter>(null);
   const [focusNew, setFocusNew] = useState(false);
   const editor = useRef<NoteEditorHandle>(null);
 
@@ -67,6 +67,9 @@ export default function Main() {
 
   return (
     <TwoStageDrawer
+      // Opening the drawer (swipe or button) blurs the editor: keyboard down,
+      // selection cleared, so its Cut/Copy menu never shows over the drawer.
+      onOpenStart={() => editor.current?.blur()}
       rail={<RailContainer panel={panel} setPanel={setPanel} onNewNote={newNote} />}
       panel={
         <PanelContainer
@@ -105,28 +108,29 @@ function RailContainer({ panel, setPanel, onNewNote }: { panel: PanelId; setPane
 
 function PanelContainer(props: {
   panel: PanelId;
-  notebookId: string | null;
-  setNotebookId: (id: string | null) => void;
+  notebookId: NotebookFilter;
+  setNotebookId: (id: NotebookFilter) => void;
   setPanel: (p: PanelId) => void;
   onOpen: (n: CombinedNote) => void;
   onNewNote: () => void;
 }) {
   const drawer = useDrawer();
-  // Every panel ends with the sticky Trash button (accounts).
+  // The sticky Trash button (accounts) ends the Notes and Shared panels; the
+  // Notebooks panel ends with + New Notebook and the private toggle instead.
   return (
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>
         <ActivePanel {...props} />
       </View>
-      <TrashButton onPress={drawer.close} />
+      {props.panel !== "notebooks" ? <TrashButton onPress={drawer.close} /> : null}
     </View>
   );
 }
 
 function ActivePanel(props: {
   panel: PanelId;
-  notebookId: string | null;
-  setNotebookId: (id: string | null) => void;
+  notebookId: NotebookFilter;
+  setNotebookId: (id: NotebookFilter) => void;
   setPanel: (p: PanelId) => void;
   onOpen: (n: CombinedNote) => void;
   onNewNote: () => void;
@@ -135,6 +139,7 @@ function ActivePanel(props: {
   if (props.panel === "notebooks") {
     return (
       <NotebooksPanel
+        current={props.notebookId}
         onPick={(id) => {
           props.setNotebookId(id);
           props.setPanel("notes");
@@ -204,10 +209,7 @@ function EditorScreen({
       <HeaderGesture>
         <View style={s.header}>
           <Pressable
-            onPress={() => {
-              editorRef.current?.blur();
-              drawer.open(1);
-            }}
+            onPress={() => drawer.open(1)}
             accessibilityRole="button"
             accessibilityLabel="Open menu"
             hitSlop={8}

@@ -309,3 +309,23 @@ test("14: wide tables are reported as horizontally scrollable regions", async ({
   expect(r.w).toBeGreaterThan(100);
   expect(r.h).toBeGreaterThan(20);
 });
+
+test("round 3, 2: blur (the drawer is opening) drops focus and clears the selection, and nothing refocuses", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "select these words");
+  await page.click(".ProseMirror");
+  await page.keyboard.press("Control+A");
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe("select these words");
+  await send(page, { type: "blur" });
+  const state = await page.evaluate(() => ({
+    focused: !!document.activeElement?.closest(".ProseMirror"),
+    ranges: document.getSelection()?.rangeCount ?? 0,
+    text: document.getSelection()?.toString() ?? "",
+  }));
+  expect(state).toEqual({ focused: false, ranges: 0, text: "" });
+  // A later theme or remote load doesn't bring the selection (or the keyboard) back.
+  await send(page, { type: "load", noteId: "n1", markdown: "select these words!", contentFormat: "markdown", readOnly: false, placeholder: "", focus: false });
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => [!!document.activeElement?.closest(".ProseMirror"), document.getSelection()?.rangeCount ?? 0])).toEqual([false, 0]);
+  expect((await msgs(page)).filter((m) => m.type === "blur").length).toBeGreaterThan(0);
+});

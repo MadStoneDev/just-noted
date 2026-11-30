@@ -1,5 +1,5 @@
 // Trash (accounts): the server's trashed notes, restore or delete for good.
-import { formatWhen, getPlainTextPreview, type CombinedNote } from "@justnoted/core";
+import { formatWhen, notePreview, type CombinedNote } from "@justnoted/core";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { useNotes } from "@/sync/notes-provider";
@@ -53,7 +53,7 @@ export default function Trash() {
             {item.title || "Untitled"}
           </Text>
           <Text style={s.preview} numberOfLines={2}>
-            {getPlainTextPreview(item.content, 140, item.contentFormat) || " "}
+            {notePreview(item.content, { format: item.contentFormat, maxLength: 140 }) || " "}
           </Text>
           <Text style={s.meta}>Deleted {item.deletedAt ? formatWhen(item.deletedAt) : ""}</Text>
           <View style={s.actions}>

@@ -35,3 +35,8 @@ export { default as IconUser } from "@tabler/icons-react-native/IconUser";
 export { default as IconUsers } from "@tabler/icons-react-native/IconUsers";
 export { default as IconX } from "@tabler/icons-react-native/IconX";
 export { default as IconCornerDownLeft } from "@tabler/icons-react-native/IconCornerDownLeft";
+export { default as IconChevronDown } from "@tabler/icons-react-native/IconChevronDown";
+export { default as IconChevronRight } from "@tabler/icons-react-native/IconChevronRight";
+export { default as IconFileOff } from "@tabler/icons-react-native/IconFileOff";
+export { default as IconLock } from "@tabler/icons-react-native/IconLock";
+export { default as IconNote } from "@tabler/icons-react-native/IconNote";

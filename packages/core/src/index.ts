@@ -10,6 +10,8 @@ export * from "./tag";
 export * from "./subscription";
 export * from "./empty-line-marker";
 export * from "./html-utils";
+export * from "./note-preview";
+export * from "./notebook-tree";
 export * from "./notes-utils";
 export * from "./filter-notes";
 export * from "./readable-text";

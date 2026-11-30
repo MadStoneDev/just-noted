@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { decodeHtmlEntities, stripContentToText, getPlainTextPreview } from "./html-utils";
+import { decodeHtmlEntities, stripContentToText } from "./html-utils";
+import { notePreview } from "@justnoted/core/note-preview";
 import { getNotePreview } from "@/components/notes/note-card";
 
 const RAW = /&(?:#x?[0-9a-f]+|[a-z]+);/i;
@@ -35,6 +36,7 @@ describe("previews and search text have no raw entities", () => {
   });
   it("sidebar note card preview", () => {
     expect(getNotePreview("Hello&nbsp;world &amp; more")).toBe("Hello world & more");
-    expect(getPlainTextPreview("a&nbsp;&nbsp;b", 200, "markdown")).toBe("a b");
+    expect(notePreview("a&nbsp;&nbsp;b", { format: "markdown" })).toBe("a b");
+    expect(getNotePreview("**Bold** \\_x\\_ [link](u)", 60, "markdown")).toBe("Bold _x_ link");
   });
 });

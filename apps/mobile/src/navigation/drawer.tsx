@@ -16,12 +16,22 @@
 //    A slow swipe moves one stage (rail first when closing); a fling closing
 //    closes both at once. Rules and thresholds: drawer-math.ts.
 //  - Tap the dimmed editor to close. Android back closes one stage.
+//  - Opening (a swipe or a button) calls onOpenStart first: the editor drops
+//    its keyboard and text selection, so nothing of it shows over the drawer.
 //  - Reduce Motion: the drawer jumps to its stage instead of sliding.
+//
+// The scrim's gestures exist only while the drawer is open. In
+// gesture-handler 3 a GestureDetector is a box-none native view that, when
+// none of its children takes a touch, still claims every touch inside its
+// child's bounds, even when that child is pointerEvents="none". A full-screen
+// scrim detector mounted while closed therefore received every touch on the
+// screen: its pan took any sideways swipe on the formatting bar before the
+// bar's ScrollView could scroll it (round 3, item 1; drawer-touch.test.ts).
 //
 // The rail sits to the LEFT of the panel: stage 2 slides the pair right, so
 // the panel stays in view next to the rail.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BackHandler, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   GestureDetector,
@@ -48,6 +58,7 @@ import {
   drawerTranslateX,
   openSwipeDecision,
   pointInRects,
+  scrimTakesTouches,
   settleTarget,
   stagePositions,
   type Rect,
@@ -85,10 +96,13 @@ export function TwoStageDrawer({
   rail,
   panel,
   children,
+  onOpenStart,
 }: {
   rail: ReactNode;
   panel: ReactNode;
   children: ReactNode;
+  /** The closed drawer starts opening (swipe or button). */
+  onOpenStart?: () => void;
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -110,6 +124,9 @@ export function TwoStageDrawer({
     [panelW],
   );
   const settledAt = useCallback((target: number) => setStage(stageOf(target)), [stageOf]);
+  const onOpenStartRef = useRef(onOpenStart);
+  onOpenStartRef.current = onOpenStart;
+  const openStarted = useCallback(() => onOpenStartRef.current?.(), []);
 
   // From the UI thread (a gesture ended).
   const settleUI = (target: number) => {
@@ -162,6 +179,10 @@ export function TwoStageDrawer({
       "worklet";
       start.value = pos.value;
     },
+    onActivate: () => {
+      "worklet";
+      if (start.value === 0) scheduleOnRN(openStarted);
+    },
     onUpdate: (e: { translationX: number }) => {
       "worklet";
       pos.value = clampDrag(start.value, e.translationX, panelW, RAIL_WIDTH);
@@ -177,12 +198,15 @@ export function TwoStageDrawer({
   const control = useMemo<DrawerControl>(
     () => ({
       stage,
-      open: (s = 1) => goTo(stagePositions(panelW, RAIL_WIDTH)[s]),
+      open: (s = 1) => {
+        if (stage === 0) openStarted();
+        goTo(stagePositions(panelW, RAIL_WIDTH)[s]);
+      },
       close: () => goTo(0),
       openGestures: { header: headerOpen, content: contentOpen },
       scrollableRects,
     }),
-    [stage, goTo, panelW, headerOpen, contentOpen, scrollableRects],
+    [stage, goTo, openStarted, panelW, headerOpen, contentOpen, scrollableRects],
   );
 
   // Android back: one stage at a time.
@@ -242,16 +266,20 @@ export function TwoStageDrawer({
       <View style={styles.fill}>
         {children}
 
-        <GestureDetector gesture={scrimGesture}>
-          <Animated.View
-            style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}
-            pointerEvents={stage === 0 ? "none" : "auto"}
-            accessibilityLabel="Close menu"
-            accessibilityRole="button"
-            accessible={stage !== 0}
-            onAccessibilityTap={control.close}
-          />
-        </GestureDetector>
+        {/* The dimming: drawn while the drawer moves, never touchable itself. */}
+        <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]} pointerEvents="none" />
+        {/* Its gestures: mounted only while open (see the note at the top). */}
+        {scrimTakesTouches(stage) ? (
+          <GestureDetector gesture={scrimGesture}>
+            <View
+              style={StyleSheet.absoluteFill}
+              accessibilityLabel="Close menu"
+              accessibilityRole="button"
+              accessible
+              onAccessibilityTap={control.close}
+            />
+          </GestureDetector>
+        ) : null}
 
         <GestureDetector gesture={drawerPan}>
           <Animated.View

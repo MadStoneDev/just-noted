@@ -1,8 +1,16 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useNotesStore, useNotebooks } from "@/stores/notes-store";
+import {
+  buildNotebookTree,
+  isPrivateNotebook,
+  notebookDotColour,
+  notesCountLabel,
+  SHOW_PRIVATE_NOTEBOOKS_KEY,
+  type Notebook,
+} from "@justnoted/core";
 import {
   IconChevronRight,
   IconChevronDown,
@@ -14,26 +22,17 @@ import {
 } from "@tabler/icons-react";
 
 // Sidebar notebook tree (03-notebooks.md §3). Visible at both Level 1 (/notebooks)
-// and Level 2 (/notebooks/:id). Its job is filing + fast switching: one-line
-// rows, All/Loose above a hairline, chevrons only on parents with sections,
-// counts that include sections, drag-to-file with auto-expand, persisted collapse.
+// and Level 2 (/notebooks/:id). Its job is filing + fast switching: All/Loose
+// above a hairline, chevrons only on parents with sections, counts that include
+// sections, drag-to-file with auto-expand, persisted collapse. Rows match the
+// app's Notebooks panel: hairline between notebooks, the name in bold, "N notes"
+// under it. The tree itself (order, sections, private filter) is shared with the
+// app: packages/core/src/notebook-tree.ts.
 
 const EXPANDED_KEY = "jn_nb_expanded";
 
-// Dot colour from the new `colour` enum (spec §9, dark values), with a legacy
-// fallback to the old flat hex.
-const COLOUR_HEX: Record<string, string> = {
-  violet: "#8B7BF0",
-  "violet-light": "#A897F7",
-  blue: "#3B82F6",
-  indigo: "#6366F1",
-  pink: "#EC4899",
-  green: "#10B981",
-};
-function dotColour(nb: { colour?: string; coverType?: string; coverValue?: string }): string {
-  if (nb.colour && COLOUR_HEX[nb.colour]) return COLOUR_HEX[nb.colour];
-  if (nb.coverType === "color" && nb.coverValue) return nb.coverValue;
-  return "var(--color-accent-fill)";
+function dotColour(nb: Notebook): string {
+  return notebookDotColour(nb) ?? "var(--color-accent-fill)";
 }
 
 export default function NotebookTree() {
@@ -54,10 +53,25 @@ export default function NotebookTree() {
     return m ? decodeURIComponent(m[1]) : null;
   }, [pathname]);
 
-  const rootNotebooks = useMemo(() => notebooks.filter((nb) => !nb.parentId), [notebooks]);
-  const childrenOf = useCallback(
-    (id: string) => notebooks.filter((nb) => nb.parentId === id),
-    [notebooks],
+  // Show or hide private notebooks; remembered on this device (default: shown).
+  const [showPrivate, setShowPrivate] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(SHOW_PRIVATE_NOTEBOOKS_KEY) === "0") setShowPrivate(false);
+    } catch {}
+  }, []);
+  const toggleShowPrivate = () => {
+    setShowPrivate((prev) => {
+      const next = !prev;
+      try { localStorage.setItem(SHOW_PRIVATE_NOTEBOOKS_KEY, next ? "1" : "0"); } catch {}
+      return next;
+    });
+  };
+  const hasPrivate = useMemo(() => notebooks.some(isPrivateNotebook), [notebooks]);
+
+  const tree = useMemo(
+    () => buildNotebookTree(notebooks, notebookCounts, { showPrivate }),
+    [notebooks, notebookCounts, showPrivate],
   );
 
   const totalNotesCount = useMemo(
@@ -134,28 +148,24 @@ export default function NotebookTree() {
     router.push("/");
   };
 
-  const Row = ({ nb, isSection }: { nb: typeof notebooks[number]; isSection: boolean }) => {
-    const children = childrenOf(nb.id);
-    const hasChildren = children.length > 0;
-    const childTotal = children.reduce((s, c) => s + (notebookCounts[c.id] || 0), 0);
-    const count = (notebookCounts[nb.id] || 0) + (isSection ? 0 : childTotal);
+  const Row = ({ nb, count, hasChildren, isSection }: { nb: Notebook; count: number; hasChildren: boolean; isSection: boolean }) => {
     const selected = selectedId === nb.id;
-    const priv = (nb as { isHidden?: boolean; isPrivate?: boolean }).isHidden ||
-      (nb as { isPrivate?: boolean }).isPrivate;
+    const priv = isPrivateNotebook(nb);
 
     return (
       <div
+        data-testid="notebook-row"
         onDragOver={(e) => onRowDragOver(e, nb.id, hasChildren)}
         onDragLeave={() => setDragOverId((c) => (c === nb.id ? null : c))}
         onDrop={(e) => onRowDrop(e, nb.id)}
-        className={`group/row flex items-center h-9 rounded-[var(--radius-8)] pr-1.5 transition-colors ${
+        className={`group/row flex items-center py-2 pr-1.5 border-b border-[var(--color-hairline-soft)] transition-colors ${
           isSection ? "pl-[28px]" : "pl-2.5"
         } ${
           dragOverId === nb.id
             ? "ring-1"
             : selected
-              ? "bg-[var(--color-accent-tint)] border border-[var(--color-accent-tint-border)]"
-              : "border border-transparent hover:bg-[var(--color-raised-soft)]"
+              ? "bg-[var(--color-accent-tint)]"
+              : "hover:bg-[var(--color-raised-soft)]"
         }`}
         style={dragOverId === nb.id ? { backgroundColor: dotColour(nb) + "24", boxShadow: `inset 0 0 0 1px ${dotColour(nb)}` } : undefined}
       >
@@ -164,7 +174,8 @@ export default function NotebookTree() {
           <button
             onClick={(e) => { e.stopPropagation(); toggle(nb.id); }}
             aria-label={isExpanded(nb.id) ? "Collapse" : "Expand"}
-            className="w-3 flex-none text-[var(--color-ink-4)] hover:text-[var(--color-ink-2)]"
+            aria-expanded={isExpanded(nb.id)}
+            className="w-3 flex-none self-stretch flex items-center text-[var(--color-ink-4)] hover:text-[var(--color-ink-2)]"
           >
             {isExpanded(nb.id) ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
           </button>
@@ -174,15 +185,17 @@ export default function NotebookTree() {
 
         <button
           onClick={() => openNotebook(nb.id, hasChildren)}
-          className="flex-1 min-w-0 flex items-center gap-2.5 pl-1.5 text-left"
+          className="flex-1 min-w-0 flex items-start gap-2.5 pl-1.5 text-left"
         >
-          <span className="w-[7px] h-[7px] rounded-[2px] flex-none" style={{ backgroundColor: dotColour(nb) }} />
-          <span className={`flex-1 min-w-0 truncate text-[13.5px] ${selected ? "text-[var(--color-ink)]" : "text-[var(--color-ink-3)]"}`}>
-            {nb.name}
-          </span>
-          {priv && <IconLock size={12} className="flex-none text-[var(--color-ink-4)]" />}
-          <span className={`flex-none font-[family-name:var(--font-meta)] text-meta ${selected ? "text-[var(--color-accent-text)]" : "text-[var(--color-ink-5)]"}`}>
-            {count}
+          <span className="mt-[6px] w-[7px] h-[7px] rounded-[2px] flex-none" style={{ backgroundColor: dotColour(nb) }} />
+          <span className="flex-1 min-w-0 flex flex-col">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--color-ink)]">{nb.name}</span>
+              {priv && <IconLock size={12} aria-label="Private" className="flex-none text-[var(--color-ink-4)]" />}
+            </span>
+            <span className={`font-[family-name:var(--font-meta)] text-meta ${selected ? "text-[var(--color-accent-text)]" : "text-[var(--color-ink-5)]"}`}>
+              {notesCountLabel(count)}
+            </span>
           </span>
         </button>
 
@@ -205,7 +218,7 @@ export default function NotebookTree() {
       <div className="flex items-center justify-between h-[52px] flex-none px-4 border-b border-[var(--color-hairline-soft)]">
         <h2 className="text-sm font-semibold text-[var(--color-ink-1)] tracking-tight">Notebooks</h2>
         <span className="font-[family-name:var(--font-meta)] text-meta text-[var(--color-ink-5)]">
-          {rootNotebooks.length}
+          {tree.length}
         </span>
       </div>
 
@@ -230,28 +243,38 @@ export default function NotebookTree() {
           <span className="flex-none font-[family-name:var(--font-meta)] text-meta text-[var(--color-ink-5)]">{looseNotesCount}</span>
         </button>
 
-        {rootNotebooks.length > 0 && <div className="h-px bg-[var(--color-hairline-soft)] my-2" />}
+        {tree.length > 0 && <div className="h-px bg-[var(--color-hairline-soft)] my-2" />}
 
         {/* Top-level notebooks + their sections */}
-        {rootNotebooks.map((nb) => {
-          const children = childrenOf(nb.id);
-          return (
-            <React.Fragment key={nb.id}>
-              <Row nb={nb} isSection={false} />
-              {children.length > 0 && isExpanded(nb.id) &&
-                children.map((c) => <Row key={c.id} nb={c} isSection />)}
-            </React.Fragment>
-          );
-        })}
+        {tree.map(({ notebook: nb, count, sections }) => (
+          <React.Fragment key={nb.id}>
+            <Row nb={nb} count={count} hasChildren={sections.length > 0} isSection={false} />
+            {sections.length > 0 && isExpanded(nb.id) &&
+              sections.map((c) => <Row key={c.notebook.id} nb={c.notebook} count={c.count} hasChildren={false} isSection />)}
+          </React.Fragment>
+        ))}
       </div>
 
-      {/* New notebook */}
-      <div className="flex-none p-2 border-t border-[var(--color-hairline-soft)]">
+      {/* New notebook, and the show/hide private notebooks toggle (same as the app) */}
+      <div className="flex-none flex gap-2 p-2 border-t border-[var(--color-hairline-soft)]">
         <button
           onClick={() => window.dispatchEvent(new Event("justnoted:new-notebook"))}
-          className="w-full flex items-center justify-center gap-1.5 h-9 rounded-[var(--radius-8)] border border-dashed border-[var(--color-border-control)] text-[13px] text-[var(--color-ink-3)] hover:bg-[var(--color-accent-tint)] hover:text-[var(--color-accent-text)] hover:border-[var(--color-accent-text)] transition-colors"
+          className="flex-1 flex items-center justify-center gap-1.5 h-9 rounded-[var(--radius-8)] border border-dashed border-[var(--color-border-control)] text-[13px] text-[var(--color-ink-3)] hover:bg-[var(--color-accent-tint)] hover:text-[var(--color-accent-text)] hover:border-[var(--color-accent-text)] transition-colors"
         >
-          <IconPlus size={15} /> New notebook
+          <IconPlus size={15} /> New Notebook
+        </button>
+        <button
+          onClick={toggleShowPrivate}
+          aria-pressed={showPrivate}
+          aria-label={showPrivate ? "Hide private notebooks" : "Show private notebooks"}
+          title={showPrivate ? "Hide private notebooks" : "Show private notebooks"}
+          className={`w-9 h-9 flex-none flex items-center justify-center rounded-[var(--radius-8)] border transition-colors ${
+            showPrivate
+              ? "border-[var(--color-accent-tint-border)] bg-[var(--color-accent-tint)] text-[var(--color-accent-text)]"
+              : "border-[var(--color-border-control)] text-[var(--color-ink-4)] hover:bg-[var(--color-raised-soft)]"
+          } ${hasPrivate ? "" : "opacity-60"}`}
+        >
+          <IconLock size={15} />
         </button>
       </div>
     </div>

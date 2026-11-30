@@ -45,6 +45,7 @@ import { UrlPrompt } from "./url-prompt";
 export interface NoteEditorHandle {
   /** Send any unsent change to RN (and so to SQLite). Resolves when done (or after a short timeout). */
   flush: () => Promise<void>;
+  /** Drop the keyboard and the text selection (the drawer is opening). Nothing refocuses afterwards. */
   blur: () => void;
 }
 
@@ -159,7 +160,17 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
       });
     }, [ready, send]);
 
-    useImperativeHandle(ref, () => ({ flush, blur: () => send({ type: "blur" }) }), [flush, send]);
+    useImperativeHandle(
+      ref,
+      () => ({
+        flush,
+        blur: () => {
+          send({ type: "blur" });
+          Keyboard.dismiss();
+        },
+      }),
+      [flush, send],
+    );
 
     const load = useCallback(
       (n: CombinedNote, focus: boolean) => {

@@ -10,7 +10,7 @@ import React, {
   lazy,
 } from "react";
 import { useNotesStore } from "@/stores/notes-store";
-import { getPlainTextPreview } from "@/utils/html-utils";
+import { notePreview } from "@justnoted/core/note-preview";
 import { SkeletonText } from "@/components/ds/skeleton";
 import type { ContentFormat } from "@/types/combined-notes";
 
@@ -43,7 +43,7 @@ function ContentPreview({
   className?: string;
 }) {
   const previewText = useMemo(() => {
-    return getPlainTextPreview(content, 200, contentFormat);
+    return notePreview(content, { format: contentFormat, maxLength: 200 });
   }, [content, contentFormat]);
 
   if (!previewText.trim()) {

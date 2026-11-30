@@ -77,16 +77,3 @@ export function stripContentToText(
   if (format === "markdown") return stripMarkdownToText(content);
   return stripHtmlToText(content);
 }
-
-/**
- * Truncated preview suitable for sidebar / collapsed notes.
- */
-export function getPlainTextPreview(
-  content: string,
-  maxLength = 200,
-  format: ContentFormat = "html",
-): string {
-  const text = stripContentToText(content, format);
-  if (!text) return "";
-  return text.length > maxLength ? text.slice(0, maxLength) + "..." : text;
-}
