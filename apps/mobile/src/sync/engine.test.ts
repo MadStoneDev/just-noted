@@ -13,7 +13,7 @@ const note = (id: string, over: Partial<CombinedNote> = {}): CombinedNote => ({
 });
 
 type Saves = { id: string; body: any }[];
-function setup(kind: "account" | "guest", save: (id: string, body: any, call: number) => any, list: () => CombinedNote[] | null = () => []) {
+function setup(kind: "account", save: (id: string, body: any, call: number) => any, list: () => CombinedNote[] | null = () => []) {
   const store = new SpaceStore(memoryDb(), kind === "account" ? "supabase" : "redis", kind === "account" ? "u" : null, uuid);
   const saves: Saves = [];
   let call = 0;
@@ -27,12 +27,6 @@ function setup(kind: "account" | "guest", save: (id: string, body: any, call: nu
       restore: vi.fn(async () => ok()),
       purge: vi.fn(async () => ok()),
       listTrash: vi.fn(async () => ok({ notes: [] })),
-    },
-    guest: {
-      save: async (id: string, body: any) => (saves.push({ id, body }), save(id, body, call++)),
-      create: vi.fn(async () => ok({ notes: [] })),
-      fields: vi.fn(async () => ok()),
-      remove: vi.fn(async () => ok()),
     },
   } as unknown as ApiClient;
   const engine = new SyncEngine({
@@ -150,25 +144,6 @@ describe("SyncEngine (account)", () => {
     await engine.refresh();
     expect(store.isPendingDelete("a")).toBe(false);
     expect(engine.notes().map((x) => x.id)).toEqual(["b"]);
-  });
-});
-
-describe("SyncEngine (guest)", () => {
-  it("foreground save: plain versioned save (Valkey copies the stale text itself)", async () => {
-    const { store, engine, saves } = setup("guest", () => ({ ok: true, status: 200, version: 3 }));
-    store.replaceNotes([note("g", { source: "redis", version: 2 })]);
-    engine.foregroundNoteId = "g";
-    engine.edit("g", "hi");
-    await engine.drain();
-    expect(saves[0].body).toEqual({ content: "hi", goal: 0, goalType: "", baseVersion: 2 });
-  });
-
-  it("background save carries the copy spec", async () => {
-    const { store, engine, saves } = setup("guest", () => ({ ok: true, status: 200, version: 3 }));
-    store.replaceNotes([note("g", { source: "redis", version: 2 })]);
-    engine.edit("g", "hi");
-    await engine.drain();
-    expect(saves[0].body.conflictCopy).toBeTruthy();
   });
 });
 

@@ -1,13 +1,13 @@
 // Typed client for /api/v1/* (docs/mobile/PLAN.md §1, "packages/api-client").
 // The request and response shapes mirror the route handlers in
-// src/app/api/v1 and the service functions behind them (lib/notes-service.ts,
-// lib/guest-notes.ts, lib/guest-recovery.ts, lib/guest-move.ts).
+// src/app/api/v1 and the service behind them (lib/notes-service.ts). Account
+// notes only: guest notes stay on the phone.
 //
 // Every call resolves to an ApiResult; it never throws for an HTTP error. A
 // network failure is `{ ok: false, status: 0 }`. Callers decide what to retry
 // with `isRetryable`.
 
-import type { CombinedNote, RedisNote } from "@justnoted/core";
+import type { CombinedNote } from "@justnoted/core";
 import type { ConflictCopySpec } from "@justnoted/core/background-conflict";
 
 export type Fetch = (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
@@ -15,19 +15,12 @@ export type Fetch = (input: string, init?: { method?: string; headers?: Record<s
   json(): Promise<unknown>;
 }>;
 
-export interface GuestCredentials {
-  guestId: string;
-  secret: string;
-}
-
 export interface ClientConfig {
   /** e.g. "https://justnoted.app" (no trailing slash). */
   baseUrl: string;
   fetch: Fetch;
   /** The current Supabase access token, or null when signed out. */
   accessToken: () => Promise<string | null>;
-  /** This device's guest id and secret. */
-  guest: () => Promise<GuestCredentials>;
   /** Per-request timeout (ms). Default 20 s. */
   timeoutMs?: number;
 }
@@ -43,9 +36,6 @@ export function isRetryable(r: { ok: boolean; status: number }): boolean {
 
 /** The server has no /api/v1 (not deployed yet). Retryable; not a missing note. */
 export const API_UNAVAILABLE = "api_unavailable";
-
-export const GUEST_ID_HEADER = "x-guest-id";
-export const GUEST_SECRET_HEADER = "x-guest-secret";
 
 export interface SaveContentInput {
   content: string;
@@ -72,32 +62,19 @@ export interface NoteFields {
   order?: number;
 }
 
-export interface MoveResult {
-  moved: string[];
-  failed: string[];
-}
-
 export function createApiClient(cfg: ClientConfig) {
   const timeoutMs = cfg.timeoutMs ?? 20_000;
 
   async function call<T>(
     method: string,
     path: string,
-    auth: "user" | "guest" | "both",
     body?: unknown,
   ): Promise<ApiResult<T>> {
     const headers: Record<string, string> = { Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    if (auth === "user" || auth === "both") {
-      const token = await cfg.accessToken();
-      if (!token) return { ok: false, status: 401, error: "User not authenticated" };
-      headers.Authorization = `Bearer ${token}`;
-    }
-    if (auth === "guest" || auth === "both") {
-      const g = await cfg.guest();
-      headers[GUEST_ID_HEADER] = g.guestId;
-      headers[GUEST_SECRET_HEADER] = g.secret;
-    }
+    const token = await cfg.accessToken();
+    if (!token) return { ok: false, status: 401, error: "User not authenticated" };
+    headers.Authorization = `Bearer ${token}`;
     const controller = typeof AbortController !== "undefined" ? new AbortController() : undefined;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
     try {
@@ -140,34 +117,17 @@ export function createApiClient(cfg: ClientConfig) {
 
   return {
     notes: {
-      list: () => call<{ notes: CombinedNote[] }>("GET", "/notes", "user"),
-      get: (noteId: string) => call<{ note: CombinedNote }>("GET", `/notes/${id(noteId)}`, "user"),
+      list: () => call<{ notes: CombinedNote[] }>("GET", "/notes"),
+      get: (noteId: string) => call<{ note: CombinedNote }>("GET", `/notes/${id(noteId)}`),
       create: (note: Partial<CombinedNote> & { id: string }) =>
-        call<{ note: CombinedNote }>("POST", "/notes", "user", { note }),
+        call<{ note: CombinedNote }>("POST", "/notes", { note }),
       save: (noteId: string, input: SaveContentInput) =>
-        call<SaveContentResult>("PATCH", `/notes/${id(noteId)}`, "user", input),
-      fields: (noteId: string, fields: NoteFields) => call<object>("PATCH", `/notes/${id(noteId)}/fields`, "user", fields),
-      trash: (noteId: string) => call<object>("DELETE", `/notes/${id(noteId)}`, "user"),
-      restore: (noteId: string) => call<object>("POST", `/notes/${id(noteId)}/restore`, "user"),
-      purge: (noteId: string) => call<object>("POST", `/notes/${id(noteId)}/purge`, "user"),
-      listTrash: () => call<{ notes: CombinedNote[] }>("GET", "/notes/trash", "user"),
-    },
-    guest: {
-      list: () => call<{ notes: RedisNote[] }>("GET", "/guest/notes", "guest"),
-      create: (note: RedisNote) => call<{ notes: RedisNote[] }>("POST", "/guest/notes", "guest", { note }),
-      save: (noteId: string, input: Omit<SaveContentInput, "collabState">) =>
-        call<SaveContentResult>("PATCH", `/guest/notes/${id(noteId)}`, "guest", input),
-      fields: (noteId: string, fields: NoteFields) =>
-        call<object>("PATCH", `/guest/notes/${id(noteId)}/fields`, "guest", fields),
-      remove: (noteId: string) => call<object>("DELETE", `/guest/notes/${id(noteId)}`, "guest"),
-      revision: () => call<{ revision: number }>("GET", "/guest/revision", "guest"),
-      recoveryStatus: () => call<{ exists: boolean }>("GET", "/guest/recovery-key", "guest"),
-      createRecoveryKey: () => call<{ key: string }>("POST", "/guest/recovery-key", "guest"),
-      /** Authenticated as the CURRENT guest; on success the device secret is valid for the returned id too. */
-      recover: (key: string) => call<{ guestId: string }>("POST", "/guest/recover", "guest", { key }),
-      /** Authenticated as the recovered (new) guest; moves `fromGuestId`'s notes into it. */
-      merge: (fromGuestId: string) => call<{ moved: number }>("POST", "/guest/merge", "guest", { fromGuestId }),
-      moveToAccount: (noteIds: string[]) => call<MoveResult>("POST", "/guest/move-to-account", "both", { noteIds }),
+        call<SaveContentResult>("PATCH", `/notes/${id(noteId)}`, input),
+      fields: (noteId: string, fields: NoteFields) => call<object>("PATCH", `/notes/${id(noteId)}/fields`, fields),
+      trash: (noteId: string) => call<object>("DELETE", `/notes/${id(noteId)}`),
+      restore: (noteId: string) => call<object>("POST", `/notes/${id(noteId)}/restore`),
+      purge: (noteId: string) => call<object>("POST", `/notes/${id(noteId)}/purge`),
+      listTrash: () => call<{ notes: CombinedNote[] }>("GET", "/notes/trash"),
     },
   };
 }

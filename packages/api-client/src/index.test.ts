@@ -13,7 +13,6 @@ function client(respond: (url: string, init: any) => { status: number; body?: un
     baseUrl: "https://x.test",
     fetch,
     accessToken: async () => "tok",
-    guest: async () => ({ guestId: "g-id", secret: "s".repeat(43) }),
   });
   return { api, calls };
 }
@@ -27,22 +26,6 @@ describe("api client", () => {
     expect(calls[0].init.method).toBe("PATCH");
     expect(calls[0].init.headers.Authorization).toBe("Bearer tok");
     expect(JSON.parse(calls[0].init.body)).toEqual({ content: "hi", baseVersion: 3 });
-  });
-
-  it("sends guest credentials in headers, never the URL", async () => {
-    const { api, calls } = client(() => ({ status: 200, body: { success: true, notes: [] } }));
-    await api.guest.list();
-    expect(calls[0].url).toBe("https://x.test/api/v1/guest/notes");
-    expect(calls[0].init.headers["x-guest-id"]).toBe("g-id");
-    expect(calls[0].init.headers["x-guest-secret"]).toHaveLength(43);
-    expect(calls[0].init.headers.Authorization).toBeUndefined();
-  });
-
-  it("move-to-account sends both", async () => {
-    const { api, calls } = client(() => ({ status: 200, body: { success: true, moved: ["a"], failed: [] } }));
-    await api.guest.moveToAccount(["a"]);
-    expect(calls[0].init.headers.Authorization).toBe("Bearer tok");
-    expect(calls[0].init.headers["x-guest-id"]).toBe("g-id");
   });
 
   it("a conflict comes back as a 409 with the body", async () => {
@@ -68,7 +51,7 @@ describe("api client", () => {
 
   it("a server without /api/v1 (HTML 404) is api_unavailable and retryable, not 'note gone'", async () => {
     const fetch: Fetch = async () => ({ status: 404, json: async () => { throw new SyntaxError("Unexpected token <"); } });
-    const api = createApiClient({ baseUrl: "https://x.test", fetch, accessToken: async () => "t", guest: async () => ({ guestId: "", secret: "" }) });
+    const api = createApiClient({ baseUrl: "https://x.test", fetch, accessToken: async () => "t" });
     const r = await api.notes.save("n1", { content: "x" });
     expect(r).toMatchObject({ ok: false, status: 503, error: "api_unavailable" });
     expect(isRetryable(r)).toBe(true);
@@ -83,7 +66,7 @@ describe("api client", () => {
     const fetch: Fetch = async () => {
       throw new Error("should not be called");
     };
-    const api = createApiClient({ baseUrl: "", fetch, accessToken: async () => null, guest: async () => ({ guestId: "", secret: "" }) });
+    const api = createApiClient({ baseUrl: "", fetch, accessToken: async () => null });
     expect(await api.notes.list()).toMatchObject({ ok: false, status: 401 });
   });
 });

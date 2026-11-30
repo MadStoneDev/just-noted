@@ -1,6 +1,6 @@
 "use server";
 
-// Bodies in lib/guest-recovery.ts, shared with the mobile API (/api/v1/guest).
+// Bodies in lib/guest-recovery.ts.
 import { headers } from "next/headers";
 import * as recovery from "@/lib/guest-recovery";
 

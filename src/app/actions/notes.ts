@@ -22,8 +22,7 @@ import {
 // ===========================
 // TYPES
 // ===========================
-// The guest (Valkey) operations live in lib/guest-notes.ts, shared with the
-// mobile API (/api/v1/guest).
+// The guest (Valkey) operations live in lib/guest-notes.ts.
 type NoteOperationParams = GuestNoteOperationParams;
 
 async function isBotRequest(action: string): Promise<boolean> {

@@ -1,7 +1,6 @@
-// Guest recovery keys, shared by the server actions (src/app/actions/
-// recoveryActions.ts) and the mobile API (src/app/api/v1/guest). The caller
-// supplies the client IP for the rate limit (the action reads it from the
-// request headers; a route handler from its Request).
+// Guest recovery keys for the web, used by the server actions
+// (src/app/actions/recoveryActions.ts). The caller supplies the client IP for
+// the rate limit (the action reads it from the request headers).
 //
 // Not a "use server" file.
 

@@ -1,8 +1,7 @@
-// Guest ("local") notes in Valkey, shared by the server action
-// (src/app/actions/notes.ts, noteOperation("redis", …)) and the mobile API
-// (src/app/api/v1/guest). `userId` is the guest id: the caller has already
-// decided the request may act for it (the action trusts the browser as before;
-// the API checks the device secret, lib/api/guest-auth.ts).
+// The web's guest ("local") notes in Valkey, used by the server action
+// (src/app/actions/notes.ts, noteOperation("redis", …)). `userId` is the guest
+// id: the caller has already decided the request may act for it. (The mobile
+// app's guest notes stay on the phone; there is no guest API.)
 //
 // Not a "use server" file.
 

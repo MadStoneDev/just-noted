@@ -1,5 +1,5 @@
-// The sync engine for one space (the guest, or one signed-in account): it
-// sends the outbox to the server and folds server lists back into the local
+// The sync engine for one space (local notes on this device, or one signed-in
+// account): an account space sends the outbox to the server and folds server lists back into the local
 // store. PLAN.md §3 "Web guarantee → native equivalent".
 //
 // Conflict policy, as on the web (use-notes-operations saveNoteContent and the
@@ -21,14 +21,7 @@
 //
 // Framework-free; the React layer (notes-provider.tsx) drives it.
 
-import {
-  combiToRedis,
-  redisToCombi,
-  sameNoteContent,
-  type CombinedNote,
-  type Notebook,
-  type RedisNote,
-} from "@justnoted/core";
+import { sameNoteContent, type CombinedNote, type Notebook } from "@justnoted/core";
 import { conflictCopyTitle, conflictStamp } from "@justnoted/core/background-conflict";
 import { settlePendingDeletes, hidePendingDeletes, RESEND_GRACE_MS } from "@justnoted/core/pending-deletes";
 import { API_UNAVAILABLE, isRetryable, type ApiClient, type ApiResult } from "@justnoted/api-client";
@@ -37,10 +30,8 @@ import { SpaceStore, type OutboxOp, type FieldsPatch } from "./space-store";
 /**
  * "local": notes stored on this device only (no server at all; PLAN.md §4).
  * "account": a signed-in account, synced through /api/v1.
- * "guest": guest notes synced to Valkey (the web's model); not used by the
- * app since the standalone change, kept for the optional recovery-key sync.
  */
-export type SpaceKind = "local" | "account" | "guest";
+export type SpaceKind = "local" | "account";
 
 /** How long to wait before asking again when the server has no /api/v1 yet. */
 export const SERVER_NOT_READY_RETRY_MS = 5 * 60_000;
@@ -254,9 +245,9 @@ export class SyncEngine {
         case "save":
           return await this.sendSave(op);
         case "fields":
-          return this.finish(op, this.kind === "account" ? await this.api.notes.fields(op.noteId, op.payload) : await this.api.guest.fields(op.noteId, op.payload), { gone: "drop" });
+          return this.finish(op, await this.api.notes.fields(op.noteId, op.payload), { gone: "drop" });
         case "delete":
-          return this.finish(op, this.kind === "account" ? await this.api.notes.trash(op.noteId) : await this.api.guest.remove(op.noteId), { gone: "drop" });
+          return this.finish(op, await this.api.notes.trash(op.noteId), { gone: "drop" });
         case "restore": {
           const out = this.finish(op, await this.api.notes.restore(op.noteId), { gone: "drop" });
           void this.refresh();
@@ -305,10 +296,7 @@ export class SyncEngine {
   private async sendCreate(op: OutboxOp): Promise<"next" | "stop"> {
     const note = op.payload as unknown as CombinedNote;
     const content = typeof note.content === "string" ? note.content : "";
-    const r =
-      this.kind === "account"
-        ? await this.api.notes.create({ ...note, source: "supabase" })
-        : await this.api.guest.create(combiToRedis({ ...note, source: "redis" }));
+    const r = await this.api.notes.create({ ...note, source: "supabase" });
     if (r.ok) {
       this.store.createLanded(op.seq, op.noteId, content);
       this.offline = false;
@@ -322,26 +310,6 @@ export class SyncEngine {
     const p = op.payload as { content: string; goal?: number; goalType?: string };
     const foreground = op.noteId === this.foregroundNoteId;
     const base = op.baseVersion ?? undefined;
-
-    if (this.kind === "guest") {
-      const r = await this.api.guest.save(op.noteId, {
-        content: p.content,
-        goal: p.goal,
-        goalType: p.goalType,
-        baseVersion: base,
-        ...(foreground || !op.copy ? {} : { conflictCopy: op.copy }),
-      });
-      if (r.ok) {
-        this.store.saveLanded(op.seq, p.content, r.version);
-        this.offline = false;
-        this.serverNotReady = false;
-        // Valkey made a copy (of the old text, foreground; of ours, background).
-        if (r.conflicted) void this.refresh();
-        return "next";
-      }
-      if (r.status === 404) return this.salvage(op, p.content);
-      return this.finish(op, r, { gone: "keep" });
-    }
 
     if (!foreground) {
       const r = await this.api.notes.save(op.noteId, {
@@ -474,7 +442,7 @@ export class SyncEngine {
       account: this.store.account,
       at: p.at,
     }));
-    const fetched = { redis: this.kind === "guest", supabase: this.kind === "account" };
+    const fetched = { redis: false, supabase: this.kind === "account" };
     const { confirmed, resend } = settlePendingDeletes(
       pending,
       list.notes,
@@ -518,9 +486,4 @@ export class SyncEngine {
     if (this.store.applyServerNote(note)) this.emit("remoteNote", note);
     this.emit("changed");
   }
-}
-
-/** Guest notes from the API → CombinedNote. */
-export function guestListToNotes(notes: RedisNote[]): CombinedNote[] {
-  return notes.filter((n) => n && n.id).map((n) => redisToCombi(n));
 }

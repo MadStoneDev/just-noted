@@ -21,7 +21,7 @@ JustNoted mobile works on the phone alone: no PC, no network, no server. This is
 - **The app tells people plainly**, on first launch, at the top of the notes list and in Settings: *"Notes without an account are saved only on this phone. Sign in to sync and back them up."*
 - **Signing in is optional and only adds sync.** Every note, account notes included, is saved on the phone (SQLite) the moment it changes; nothing waits on the network. The account's notes are read from Supabase and written through `/api/v1` from the outbox. Flight mode, no signal, server down: the app works fully, queues, and syncs when the connection returns. If the server is unreachable, or doesn't have `/api/v1` yet (production until this work is deployed), the app keeps working fully: changes wait in the account's outbox and go up when the server is ready. A missing API (a 404/405 that isn't one of our JSON answers) is "not ready", never "note deleted", and doesn't count towards "Sync problem".
 - **Moving local notes into the account:** offered right after signing in ("Move your notes into your account?"), and any time from the notes list, Settings or a note's menu. Done on the phone: each note becomes an account note with the same id, written to the account's SQLite and queued as a create, and the local copy goes. It works offline; the outbox uploads them when it can. Repeating it never duplicates a note.
-- **No recovery key for local notes in the app:** they're on this phone only by design; signing in is how they're backed up. The server side built in milestone (b) (`/api/v1/guest/*`, the device secret, server-side `move-to-account`) stays for the web's Valkey guests; the app doesn't call it.
+- **No recovery key for local notes in the app:** they're on this phone only by design; signing in is how they're backed up. The server side built in milestone (b) (`/api/v1/guest/*`, the device secret, server-side `move-to-account`) was removed on 2026-12-01: guest notes are phone-only. The web's guests use server actions, not `/api/v1`.
 - **Builds:** a release APK built locally with Gradle in WSL (`npm run mobile:apk:prod`, JS embedded, signed with a local keystore) uses the production config; sync simply queues until `/api/v1` is deployed. See `apps/mobile/README.md`.
 
 ## 0. What changed from mobile-readiness.md
@@ -217,7 +217,7 @@ Refactor each server action's body into a function taking `(supabase, userId, in
 
 - Notes: `GET /notes` (list, or read direct under RLS), `POST /notes` (create), `PATCH /notes/:id` (content: CAS / background / projection / collabState), `PATCH /notes/:id/fields` (title, pin, privacy, collapsed, order, notebook), `DELETE /notes/:id`, `POST /notes/:id/restore`, trash.
 - Collab: `GET/POST /collab/:target` (load and merge the Yjs doc; wraps `loadCollabState`/`saveCollabState`).
-- Guests: `GET /guest/notes`, `POST/PATCH/DELETE /guest/notes/:id`, `GET /guest/revision`, `POST /guest/recovery-key`, `POST /guest/recover`, `POST /guest/merge`, `POST /guest/move-to-account` (§4). Built in milestone (b); **not called by the app since the standalone change** (kept for the web's Valkey guests).
+- Guests: none. The `/api/v1/guest/*` routes built in milestone (b) were removed on 2026-12-01 (guest notes are phone-only since the standalone change).
 - Sharing, chat, notifications, versions, export, R2 upload signing, account deletion, billing status/sync (§5), app config (§5 switch).
 - Roadmap (milestone d): `GET /roadmap/votes` (the signed-in caller's voted item ids; `roadmap_votes` is service-role only), `POST /roadmap/:id/vote` (toggle, returns `{voted, count}`), `POST /roadmap/suggestions` (`{title, body, category}`). The items themselves are read directly under RLS ("Public can read published roadmap items"). The bodies of `getRoadmap`/`toggleVote`/`submitSuggestion` in `src/app/actions/roadmapActions.ts` move to `lib/roadmap-service.ts`, taking the voter (`{userId}` or the web's guest `{voterKey}` cookie) as a parameter, so the web keeps its cookie voting and the API uses the bearer user.
 - Every handler: rate-limited, and checks `Origin`-free bearer auth (the cookie routes keep their existing `Origin` checks, e.g. `leave-save`).
@@ -250,7 +250,7 @@ Refactor each server action's body into a function taking `(supabase, userId, in
 
 ### Guests (Valkey): superseded 2026-12-01
 
-The earlier design (guest id in secure storage, Valkey sync through `/api/v1/guest/*`, recovery key, "Move all my local notes" after first sign-in) is superseded by the standalone decision above. The server side remains for the web and for the optional features.
+The earlier design (guest id in secure storage, Valkey sync through `/api/v1/guest/*`, recovery key, "Move all my local notes" after first sign-in) is superseded by the standalone decision above. The `/api/v1/guest/*` server side was removed on 2026-12-01.
 
 ---
 
@@ -477,7 +477,7 @@ Each ends with something you can test on your own iPhone and Android phone. Size
   - **Checked 2026-11-30:** captcha protection is **on** (`signInWithOtp` without a token returns "captcha verification process failed"). The app shows Turnstile in a WebView (`apps/mobile/src/components/turnstile.tsx`) for sending and resending the code; verifying the code needs no token. The signup and magic-link hook emails both use `loginCodeEmail`, so the 6-digit code is always in the email.
 - **Q9.** Harden guest endpoints with a per-device secret before mobile ships (also a web change)?
   - **Decision:** Yes: add a per-device guest secret to the guest endpoints **before mobile ships** (web change too; plan it into milestone (b)'s backend work).
-  - **Status 2026-12-01:** the API half is built (`/api/v1/guest/*` require the device secret). Since the standalone change the app doesn't call the guest endpoints, so this no longer blocks mobile; the web half stays open for the web's own guests.
+  - **Status 2026-12-01:** the API half was built, then removed on 2026-12-01 with `/api/v1/guest/*` (guest notes are phone-only). This no longer blocks mobile; the web half stays open for the web's own guests.
 - **Q10.** Store prices outside Australia: let the stores convert from AUD, or set USD/other prices by hand?
   - **Decision:** Let the stores convert from AUD.
 - **Q11.** Free trial or intro offer on the store subscriptions?

@@ -2,18 +2,17 @@
 //
 // Auth is a bearer token (the Supabase access token the app holds), never a
 // cookie, so these routes need no Origin/CSRF check: a browser can't attach
-// the header cross-site without the token itself. Guest routes authenticate
-// with the guest id plus the device secret (lib/api/guest-auth.ts).
+// the header cross-site without the token itself. There are no guest routes:
+// guest notes on the phone stay on the device.
 //
 // Every handler is rate-limited per caller. Results are the same objects the
-// server actions return (lib/notes-service.ts, lib/guest-notes.ts), with an
+// server actions return (lib/notes-service.ts), with an
 // HTTP status the client can act on: 2xx done; 409 stale (CAS conflict, the
 // current note is in the body); 4xx don't retry; 5xx / network: retry later.
 
 import { createClient as createSupabaseJsClient } from "@supabase/supabase-js";
 import { checkRateLimit } from "@/utils/rate-limit";
 import type { NoteDb } from "@/lib/notes-service";
-import { authenticateGuest, GUEST_ID_HEADER, GUEST_SECRET_HEADER } from "@/lib/api/guest-auth";
 
 export const API_VERSION = 1;
 
@@ -109,20 +108,4 @@ export async function withUser(
   if (!db) return fail(401, "User not authenticated");
   if (await rateLimited(db.userId, feature)) return fail(429, "Too many requests");
   return fn(db);
-}
-
-/** Run `fn` for a guest request (guest id + device secret), rate-limited. */
-export async function withGuest(
-  req: Request,
-  feature: string,
-  fn: (guestId: string, secret: string) => Promise<Response>,
-): Promise<Response> {
-  const guestId = req.headers.get(GUEST_ID_HEADER) ?? "";
-  const secret = req.headers.get(GUEST_SECRET_HEADER) ?? "";
-  if (await rateLimited(`${guestId || "none"}:${clientIp(req)}`, `guest:${feature}`)) {
-    return fail(429, "Too many requests");
-  }
-  const auth = await authenticateGuest(guestId, secret);
-  if (!auth.ok) return fail(auth.status, auth.error);
-  return fn(guestId, secret);
 }
