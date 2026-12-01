@@ -43,7 +43,10 @@ import {
   softBreak,
   listKeys,
   taskCheckbox,
+  showTaskSwipe,
+  taskItemPos,
   toggleTaskItem,
+  toggleTaskItemAt,
 } from "../plugins";
 import { taskSwipeCommits, taskSwipeMove, taskSwipeShift, type TaskSwipeState } from "../task-swipe";
 import { htmlToMarkdown } from "../html-to-markdown";
@@ -312,52 +315,90 @@ for (const t of EDITING_INPUT_EVENTS) {
 // Leftward only (the app's drawer opens on rightward swipes). Task items are
 // `touch-action: pan-y` (editor.css), so a horizontal move reaches us instead
 // of the page; vertical moves still scroll.
-let swipe: { li: HTMLElement; x: number; y: number; state: TaskSwipeState } | null = null;
+//
+// The rest of the touch is listened for on the element the touch started on:
+// the browser sends a touch's touchmove / touchend to that element even if
+// it has left the document (a remote update redrawing the note), where a
+// listener higher up would never hear them. The item follows the finger as a
+// ProseMirror decoration (showTaskSwipe), never a style set by hand, which
+// ProseMirror would undo by redrawing the item under the finger (I4).
+let swipe: { li: HTMLElement; target: EventTarget; pos: number; x: number; y: number; state: TaskSwipeState } | null = null;
+
+const SETTLE_MS = 180;
+let settleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function onSwipeMove(e: Event) {
+  const s = swipe;
+  const t = (e as TouchEvent).touches[0];
+  if (!s || !t) return;
+  const dx = t.clientX - s.x;
+  const dy = t.clientY - s.y;
+  s.state = taskSwipeMove(s.state, dx, dy);
+  if (s.state !== "swiping") {
+    if (s.state === "ignored") stopListening(s.target);
+    return;
+  }
+  if (e.cancelable) e.preventDefault();
+  const v = view();
+  if (v && !document.documentElement.dataset.reduceMotion) {
+    showTaskSwipe(v, s.pos, `transform: translateX(${taskSwipeShift(dx)}px); transition: none`);
+  }
+}
+
+function onSwipeEnd(e: Event) {
+  const s = swipe;
+  swipe = null;
+  if (!s) return;
+  stopListening(s.target);
+  if (s.state !== "swiping") return;
+  const cancelled = e.type === "touchcancel";
+  const t = (e as TouchEvent).changedTouches[0];
+  const dx = t ? t.clientX - s.x : 0;
+  // No caret move, no keyboard: this touch was a swipe.
+  if (e.cancelable) e.preventDefault();
+  const v = view();
+  if (!v) return;
+  const reduce = !!document.documentElement.dataset.reduceMotion;
+  // Slide back, then drop the decoration.
+  showTaskSwipe(v, s.pos, reduce ? null : `transform: translateX(0); transition: transform ${SETTLE_MS}ms ease-out`);
+  if (settleTimer) clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => {
+    settleTimer = null;
+    const cur = view();
+    if (cur && !swipe) showTaskSwipe(cur, null, null);
+  }, SETTLE_MS + 20);
+  if (!cancelled && taskSwipeCommits(s.state, dx)) {
+    // The item as it is now (normally the same element; by position if it was redrawn).
+    if (s.li.isConnected) toggleTaskItem(v, s.li, taskOpts);
+    else toggleTaskItemAt(v, s.pos, taskOpts);
+  }
+}
+
+function stopListening(target: EventTarget) {
+  target.removeEventListener("touchmove", onSwipeMove);
+  target.removeEventListener("touchend", onSwipeEnd);
+  target.removeEventListener("touchcancel", onSwipeEnd);
+}
 
 host.addEventListener(
   "touchstart",
   (e) => {
+    if (swipe) stopListening(swipe.target);
     swipe = null;
     const t = e.touches[0];
-    if (!t || e.touches.length > 1 || readOnly) return;
+    if (!t || e.touches.length > 1 || readOnly || !e.target) return;
     const li = (e.target as HTMLElement | null)?.closest?.("li[data-item-type='task']") as HTMLElement | null;
-    if (li) swipe = { li, x: t.clientX, y: t.clientY, state: "undecided" };
+    const v = view();
+    if (!li || !v) return;
+    const pos = taskItemPos(v, li);
+    if (pos === null) return;
+    swipe = { li, target: e.target, pos, x: t.clientX, y: t.clientY, state: "undecided" };
+    e.target.addEventListener("touchmove", onSwipeMove, { passive: false });
+    e.target.addEventListener("touchend", onSwipeEnd, { passive: false });
+    e.target.addEventListener("touchcancel", onSwipeEnd, { passive: false });
   },
   { passive: true },
 );
-
-host.addEventListener(
-  "touchmove",
-  (e) => {
-    if (!swipe) return;
-    const t = e.touches[0];
-    if (!t) return;
-    const dx = t.clientX - swipe.x;
-    const dy = t.clientY - swipe.y;
-    swipe.state = taskSwipeMove(swipe.state, dx, dy);
-    if (swipe.state !== "swiping") return;
-    e.preventDefault();
-    swipe.li.style.transition = "none";
-    swipe.li.style.transform = document.documentElement.dataset.reduceMotion ? "" : `translateX(${taskSwipeShift(dx)}px)`;
-  },
-  { passive: false },
-);
-
-const endSwipe = (e: TouchEvent, cancelled: boolean) => {
-  const s = swipe;
-  swipe = null;
-  if (!s || s.state !== "swiping") return;
-  const t = e.changedTouches[0];
-  const dx = t ? t.clientX - s.x : 0;
-  // No caret move, no keyboard: this touch was a swipe.
-  if (e.cancelable) e.preventDefault();
-  s.li.style.transition = document.documentElement.dataset.reduceMotion ? "none" : "transform 180ms ease-out";
-  s.li.style.transform = "";
-  const v = view();
-  if (!cancelled && v && taskSwipeCommits(s.state, dx)) toggleTaskItem(v, s.li, taskOpts);
-};
-host.addEventListener("touchend", (e) => endSwipe(e, false), { passive: false });
-host.addEventListener("touchcancel", (e) => endSwipe(e, true), { passive: false });
 
 // ── Horizontally scrollable regions, for the app's drawer gesture ──────────
 // A wide table or code block scrolls sideways; a swipe that starts on one must

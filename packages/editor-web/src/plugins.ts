@@ -256,32 +256,69 @@ export function taskCheckboxHit(li: HTMLElement, clientX: number): boolean {
 }
 
 /** Tick / untick the task item whose DOM is `li`. True if it toggled. */
-export function toggleTaskItem(view: EditorView, li: HTMLElement, opts: TaskToggleOptions = {}): boolean {
-  if (!view.editable) return false;
+/** The document position of the task item drawn as `li` (null if it isn't one). */
+export function taskItemPos(view: EditorView, li: HTMLElement): number | null {
   let pos: number;
   try {
     pos = view.posAtDOM(li, 0);
   } catch {
-    return false;
+    return null;
   }
   const $pos = view.state.doc.resolve(pos);
   for (let d = $pos.depth; d > 0; d--) {
     const node = $pos.node(d);
-    if (node.type.name !== "list_item" || node.attrs.checked == null) continue;
-    const from = $pos.before(d);
-    const checked = !node.attrs.checked;
-    opts.onBeforeEdit?.();
-    const tr = view.state.tr.setNodeMarkup(from, undefined, { ...node.attrs, checked });
-    // A short tick + strike-through animation (CSS: .jn-task-ticked), as a
-    // node decoration: a class set on the DOM by hand is undone by
-    // ProseMirror's own redraw.
-    if (checked) tr.setMeta(taskTickKey, { add: from });
-    view.dispatch(tr);
-    if (checked) scheduleTickClear(view);
-    opts.onToggled?.(checked);
-    return true;
+    if (node.type.name === "list_item" && node.attrs.checked != null) return $pos.before(d);
   }
-  return false;
+  return null;
+}
+
+export function toggleTaskItem(view: EditorView, li: HTMLElement, opts: TaskToggleOptions = {}): boolean {
+  const from = taskItemPos(view, li);
+  return from !== null && toggleTaskItemAt(view, from, opts);
+}
+
+/** Toggle the task item that starts at document position `from`. */
+export function toggleTaskItemAt(view: EditorView, from: number, opts: TaskToggleOptions = {}): boolean {
+  if (!view.editable) return false;
+  const node = view.state.doc.nodeAt(from);
+  if (!node || node.type.name !== "list_item" || node.attrs.checked == null) return false;
+  const checked = !node.attrs.checked;
+  opts.onBeforeEdit?.();
+  const tr = view.state.tr.setNodeMarkup(from, undefined, { ...node.attrs, checked });
+  // A short tick + strike-through animation (CSS: .jn-task-ticked), as a
+  // node decoration: a class set on the DOM by hand is undone by
+  // ProseMirror's own redraw.
+  if (checked) tr.setMeta(taskTickKey, { add: from });
+  view.dispatch(tr);
+  if (checked) scheduleTickClear(view);
+  opts.onToggled?.(checked);
+  return true;
+}
+
+// ── The swiped task item following the finger ─────────────────────────────
+// Drawn as a decoration (a style on the item's <li>), never by setting the
+// style on the DOM by hand: ProseMirror's DOM observer treats a hand-made
+// change to its DOM as foreign and redraws the item, which REPLACES the
+// element under the finger. The browser keeps sending that touch's touchmove
+// and touchend to the old, now detached, element, so the page never sees the
+// rest of the swipe (issue I4: on Android the item didn't follow the finger
+// and never ticked). A decoration is ProseMirror's own change: it patches the
+// attribute in place and the element stays.
+//
+// Set through the view's own props, not a transaction: any transaction runs
+// the plugins' appendTransaction (the trailing paragraph …), which can
+// normalise the document and report a "change" for a swipe that ticked
+// nothing.
+/** Draw the task item at `pos` with `style` (a transform / transition), or clear it (null). */
+export function showTaskSwipe(view: EditorView, pos: number | null, style: string | null): void {
+  const doc = view.state.doc;
+  const node = pos === null ? null : doc.nodeAt(pos);
+  const set =
+    pos === null || style === null || !node
+      ? DecorationSet.empty
+      : DecorationSet.create(doc, [Decoration.node(pos, pos + node.nodeSize, { style })]);
+  // Only for the document it was made for: an edit or a reload drops it.
+  view.setProps({ decorations: (state) => (state.doc === doc ? set : DecorationSet.empty) });
 }
 
 const TICK_MS = 450;

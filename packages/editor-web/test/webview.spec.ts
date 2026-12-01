@@ -175,33 +175,101 @@ test("C9: a mouse click on the checkbox ticks it too (the web's path)", async ({
   await expect.poll(() => lastMd(page)).toBe("- [x] one");
 });
 
-test("17: swipe left on a task ticks it; again unticks; a short swipe doesn't", async ({ page }) => {
+// I4: swipes are sent through Chromium's real touch input (CDP
+// Input.dispatchTouchEvent on the Pixel 7 profile: the Android System
+// WebView's engine), not TouchEvents dispatched by hand. Real input goes
+// through touch-action, passive listeners and the gesture/scroll decision,
+// and its touchmove / touchend go to the element the touch STARTED on. When
+// the swipe styled the item by hand, ProseMirror redrew it, the element under
+// the finger left the document, and the rest of the swipe never reached the
+// editor: the item didn't follow the finger and never ticked. Hand-made
+// TouchEvents (the old test) can't show that.
+async function realSwipe(
+  page: Page,
+  selector: string,
+  dx: number,
+  opts: { dy?: number; steps?: number; check?: () => Promise<void> } = {},
+) {
+  const box = (await page.locator(selector).first().boundingBox())!;
+  const x0 = box.x + Math.min(box.width * 0.6, box.width - 4);
+  const y0 = box.y + box.height / 2;
+  const steps = opts.steps ?? 12;
+  const cdp = await page.context().newCDPSession(page);
+  const at = (i: number) => [{ x: x0 + (dx * i) / steps, y: y0 + ((opts.dy ?? 0) * i) / steps, id: 1 }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+  for (let i = 1; i <= steps; i++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i) });
+    await page.waitForTimeout(16); // a frame apart, so moves aren't merged
+  }
+  await opts.check?.();
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
+const checked = (page: Page, nth = 0) =>
+  page.evaluate((i) => document.querySelectorAll("li[data-item-type='task']")[i]?.getAttribute("data-checked"), nth);
+
+test("17 / I4: swipe left on a task ticks it (real touch input); again unticks; a short swipe doesn't", async ({ page }) => {
   await open(page);
   await loadNote(page, "- [ ] water plants");
-  const swipeLeft = (dist: number) =>
-    page.evaluate((d) => {
-      const li = document.querySelector("li[data-item-type='task'] > p") as HTMLElement;
-      const r = li.getBoundingClientRect();
-      const x0 = r.left + r.width * 0.6;
-      const y = r.top + r.height / 2;
-      const mk = (x: number) => new Touch({ identifier: 1, target: li, clientX: x, clientY: y });
-      li.dispatchEvent(new TouchEvent("touchstart", { touches: [mk(x0)], changedTouches: [mk(x0)], bubbles: true, cancelable: true }));
-      for (let i = 1; i <= 6; i++) {
-        const t = mk(x0 - (d * i) / 6);
-        li.dispatchEvent(new TouchEvent("touchmove", { touches: [t], changedTouches: [t], bubbles: true, cancelable: true }));
-      }
-      const end = mk(x0 - d);
-      li.dispatchEvent(new TouchEvent("touchend", { touches: [], changedTouches: [end], bubbles: true, cancelable: true }));
-    }, dist);
-  await swipeLeft(30);
+  const task = "li[data-item-type='task'] > p";
+
+  await realSwipe(page, task, -30);
   await page.waitForTimeout(300);
+  expect(await checked(page)).toBe("false");
   expect((await msgs(page)).filter((m) => m.type === "change")).toEqual([]);
-  await swipeLeft(90);
-  // The tick animation runs (class set right after the toggle, removed after it).
-  expect(await page.evaluate(() => !!document.querySelector("li.jn-task-ticked"))).toBe(true);
+
+  // While swiping: the item follows the finger and the element under it stays in the document.
+  await page.evaluate(() => ((window as any).__p = document.querySelector("li[data-item-type='task'] > p")));
+  await realSwipe(page, task, -96, {
+    check: async () => {
+      const st = await page.evaluate(() => ({
+        connected: (window as any).__p.isConnected,
+        transform: (document.querySelector("li[data-item-type='task']") as HTMLElement).style.transform,
+      }));
+      expect(st.connected).toBe(true);
+      expect(st.transform).toMatch(/translateX\(-\d/);
+    },
+  });
+  await expect.poll(() => checked(page)).toBe("true");
   await expect.poll(() => lastMd(page)).toBe("- [x] water plants");
-  await swipeLeft(90);
+  // It slides back and the decoration goes.
+  await expect.poll(() => page.evaluate(() => (document.querySelector("li[data-item-type='task']") as HTMLElement).style.transform || "")).toBe("");
+
+  await realSwipe(page, task, -96);
   await expect.poll(() => lastMd(page)).toBe("- [ ] water plants");
+});
+
+test("I4: any task item swipes: second item, nested, next to bullets, in a long scrolled note, with the keyboard up", async ({ page }) => {
+  await open(page);
+  const filler = Array.from({ length: 30 }, (_, i) => `Paragraph ${i}.`).join("\n\n");
+  await loadNote(page, `${filler}\n\n- [ ] first\n- [ ] second\n  - [ ] nested\n- plain bullet\n- [ ] after a bullet\n`);
+  await page.evaluate(() => document.querySelectorAll("li[data-item-type='task']")[3].scrollIntoView({ block: "center" }));
+  // Keyboard up: the editor has focus (a tap at the end of a paragraph).
+  const para = page.locator(".ProseMirror p").first();
+  await para.scrollIntoViewIfNeeded();
+  const pb = (await para.boundingBox())!;
+  await page.touchscreen.tap(pb.x + pb.width - 2, pb.y + pb.height / 2);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(true);
+
+  const items = ["first", "second", "nested", "after a bullet"];
+  for (const [i, text] of items.entries()) {
+    const sel = `li[data-item-type='task']:has(> p:text-is("${text}")) > p`;
+    await page.locator(sel).scrollIntoViewIfNeeded();
+    await realSwipe(page, sel, -96);
+    await expect.poll(() => checked(page, i), { message: text }).toBe("true");
+  }
+  // The plain bullet is left alone.
+  expect(await lastMd(page)).toContain("- plain bullet");
+});
+
+test("I4: a vertical drag on a task scrolls and doesn't tick", async ({ page }) => {
+  await open(page);
+  const filler = Array.from({ length: 30 }, (_, i) => `Paragraph ${i}.`).join("\n\n");
+  await loadNote(page, `- [ ] stays unticked\n\n${filler}`);
+  await realSwipe(page, "li[data-item-type='task'] > p", -10, { dy: -160 });
+  await page.waitForTimeout(300);
+  expect(await checked(page)).toBe("false");
+  expect((await msgs(page)).filter((m) => m.type === "change")).toEqual([]);
 });
 
 test("12: Gboard's Shift+Enter (beforeinput insertLineBreak) is a soft break in a paragraph and a bullet", async ({ page }) => {
