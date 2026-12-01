@@ -131,3 +131,22 @@ describe("opening the drawer (rightward swipe from anywhere)", () => {
     expect(pointInRects(100, 350, [])).toBe(false);
   });
 });
+
+describe("drawer dimming and status bar", () => {
+  it("the dimming starts at the drawer's right edge", async () => {
+    const { scrimLeft, drawerLayout, drawerTranslateX } = await import("./drawer-math");
+    const layout = drawerLayout(390, 72);
+    for (const pos of [0, 100, layout.panelW, layout.total]) {
+      expect(scrimLeft(pos)).toBe(drawerTranslateX(pos, layout) + layout.total);
+    }
+    expect(scrimLeft(-5)).toBe(0);
+  });
+
+  it("dark icons on the light drawer, light icons on the dark one", async () => {
+    const { statusBarStyleOn } = await import("./drawer-math");
+    expect(statusBarStyleOn("#F2F5F4")).toBe("dark"); // light theme panel
+    expect(statusBarStyleOn("#0A0C0C")).toBe("light"); // dark theme panel
+    expect(statusBarStyleOn("#fff")).toBe("dark");
+    expect(statusBarStyleOn("#000")).toBe("light");
+  });
+});

@@ -30,6 +30,13 @@
 //
 // The rail sits to the LEFT of the panel: stage 2 slides the pair right, so
 // the panel stays in view next to the rail.
+//
+// Edge to edge: the drawer runs the full height of the window, behind the
+// status bar and the gesture/navigation bar. The rail's and the panel's
+// backgrounds fill that whole height; only their content is inset by the
+// safe area. The dimming starts at the drawer's right edge, so it never falls
+// on the drawer. While the drawer is out, the status-bar icons suit the
+// drawer's background.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BackHandler, StyleSheet, useWindowDimensions, View } from "react-native";
@@ -45,12 +52,15 @@ import Animated, {
   type SharedValue,
   Easing,
   interpolate,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { StatusBar } from "expo-status-bar";
+import { useTheme } from "@/theme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   clampDrag,
@@ -58,9 +68,11 @@ import {
   drawerTranslateX,
   openSwipeDecision,
   pointInRects,
+  scrimLeft,
   scrimTakesTouches,
   settleTarget,
   stagePositions,
+  statusBarStyleOn,
   type Rect,
 } from "./drawer-math";
 
@@ -106,6 +118,7 @@ export function TwoStageDrawer({
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   // Stage 1: panel = screen − rail (a rail-wide strip of the editor shows);
   // stage 2: rail + panel = the screen. See drawerLayout.
   const layout = drawerLayout(width, RAIL_WIDTH);
@@ -258,8 +271,18 @@ export function TwoStageDrawer({
     transform: [{ translateX: drawerTranslateX(pos.value, layout) }],
   }));
   const scrimStyle = useAnimatedStyle(() => ({
+    left: scrimLeft(pos.value),
     opacity: interpolate(pos.value, [0, panelW], [0, 0.45], "clamp"),
   }));
+
+  // The drawer is out (any amount, moving or settled): status-bar icons for its background.
+  const [out, setOut] = useState(false);
+  useAnimatedReaction(
+    () => pos.value > 0,
+    (now, before) => {
+      if (now !== before) scheduleOnRN(setOut, now);
+    },
+  );
 
   return (
     <DrawerCtx.Provider value={control}>
@@ -283,20 +306,37 @@ export function TwoStageDrawer({
 
         <GestureDetector gesture={drawerPan}>
           <Animated.View
-            style={[styles.drawer, { width: total, paddingTop: insets.top, paddingBottom: insets.bottom }, drawerStyle]}
+            style={[styles.drawer, { width: total }, drawerStyle]}
             accessibilityViewIsModal={stage !== 0}
             importantForAccessibility={stage === 0 ? "no-hide-descendants" : "auto"}
           >
             <View
               // Above the panel, so a rail button's long-press name can overlap it.
-              style={{ width: RAIL_WIDTH, zIndex: 2, elevation: 2 }}
+              // Its background and edge line run the full height; the rail's content is inset.
+              style={[
+                styles.column,
+                {
+                  width: RAIL_WIDTH,
+                  zIndex: 2,
+                  elevation: 2,
+                  paddingTop: insets.top,
+                  paddingBottom: insets.bottom,
+                  backgroundColor: colors.raisedSoft,
+                  borderRightWidth: StyleSheet.hairlineWidth,
+                  borderRightColor: colors.hairline,
+                },
+              ]}
               importantForAccessibility={stage === 2 ? "auto" : "no-hide-descendants"}
             >
               {rail}
             </View>
-            <View style={{ width: panelW, zIndex: 1 }}>{panel}</View>
+            <View style={[styles.column, { width: panelW, zIndex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: colors.panel }]}>
+              {panel}
+            </View>
           </Animated.View>
         </GestureDetector>
+        {/* Mounted only while the drawer is out; unmounting restores the app's own style. */}
+        {out ? <StatusBar style={statusBarStyleOn(colors.panel)} /> : null}
       </View>
     </DrawerCtx.Provider>
   );
@@ -305,6 +345,7 @@ export function TwoStageDrawer({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   scrim: { backgroundColor: "#000" },
+  column: { alignSelf: "stretch" },
   drawer: {
     position: "absolute",
     left: 0,

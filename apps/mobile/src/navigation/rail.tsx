@@ -158,9 +158,7 @@ const styles = ({ colors, space, type, radius }: Theme) =>
   StyleSheet.create({
     rail: {
       flex: 1,
-      backgroundColor: colors.raisedSoft,
-      borderRightWidth: StyleSheet.hairlineWidth,
-      borderRightColor: colors.hairline,
+      // Background and edge line: the drawer's rail column (navigation/drawer.tsx), full height.
       alignItems: "center",
       justifyContent: "space-between",
       paddingVertical: space.md,

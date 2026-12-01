@@ -143,3 +143,33 @@ export function openSwipeDecision(dx: number, dy: number, msSinceDown: number, s
   if (msSinceDown > OPEN_LONG_PRESS_MS && Math.abs(dx) < 6 && Math.abs(dy) < 6) return "fail";
   return "wait";
 }
+
+// ── The dimming and the status bar while the drawer is out ─────────────────
+
+/**
+ * Where the dimming starts: the drawer's right edge. The drawer's right edge
+ * is at `pos` (translateX = pos − total, width total), so the dimming covers
+ * only the editor still showing to the right of it, never the drawer.
+ */
+export function scrimLeft(pos: number): number {
+  "worklet";
+  return Math.max(0, pos);
+}
+
+/**
+ * Status-bar icons that read on a background colour (#rgb or #rrggbb):
+ * "dark" icons on a light background, "light" icons on a dark one (WCAG
+ * relative luminance, split at the point of equal contrast with black and white).
+ */
+export function statusBarStyleOn(hex: string): "light" | "dark" {
+  let h = hex.replace("#", "");
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  const n = parseInt(h.slice(0, 6), 16);
+  if (!Number.isFinite(n)) return "dark";
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const L = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  return L > 0.179 ? "dark" : "light";
+}
