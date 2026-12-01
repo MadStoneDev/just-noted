@@ -979,6 +979,9 @@ export function useNotesSync() {
       const incomingV = msg.version ?? 0;
       const existingV = existing.version ?? 1;
       const contentChanged = typeof msg.content === "string" && msg.content !== existing.content;
+      // Never back to an older version: a late message (that tab's earlier
+      // save) after realtime brought a newer one put the older text back.
+      if (typeof msg.version === "number" && incomingV < existingV) return;
       if (incomingV > existingV || contentChanged) {
         store.optimisticUpdateNote(msg.noteId, {
           content: typeof msg.content === "string" ? msg.content : existing.content,

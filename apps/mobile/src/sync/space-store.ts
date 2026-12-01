@@ -499,6 +499,13 @@ export class SpaceStore {
       };
       for (const raw of list) {
         const n = withFields(raw);
+        // A list read before our latest save landed: this device already has
+        // a newer server version of the note. Keep it (the next list brings
+        // the server up to it). Taking the older copy put an older text back
+        // (a task unticked again), and the next edit's stale base then made a
+        // "(conflicted copy)" of our own text.
+        const cached = this.getNote(n.id);
+        if (cached && !cached.deletedAt && (cached.version ?? 1) > (n.version ?? 1)) continue;
         if (unsynced.has(n.id)) {
           const local = this.getNote(n.id);
           if (local && local.localEdit) {

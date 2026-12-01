@@ -154,5 +154,7 @@ export const KEYBOARD_SHORTCUTS = [
   { keys: ["Mod", "Shift", "S"], description: "Split view" },
   { keys: ["Mod", "Alt", "1-9, 0"], description: "Jump to note 1-10" },
   { keys: ["Mod", "Alt", "↑/↓"], description: "Previous/next note" },
+  // Handled in the editor itself (packages/editor-web list keys).
+  { keys: ["Mod", "Enter"], description: "Tick or untick the task at the cursor" },
   { keys: ["Esc"], description: "Close the open popover, modal or drawer" },
 ];

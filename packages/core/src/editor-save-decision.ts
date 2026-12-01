@@ -135,3 +135,39 @@ export function localEditForReturn(input: {
   if (same(openingContent, value)) return openingMark;
   return true;
 }
+
+/**
+ * Whether the open editor should take a note text that reached the store from
+ * outside it (another tab, realtime, a refresh): replace its text and remount.
+ *
+ * Only a genuinely newer server version, and only while this editor has
+ * nothing of its own still on its way. The newest local edit always wins:
+ *   - unsaved text (`editorText` isn't `lastSaved`): it's the newest;
+ *   - a save in flight: whatever lands is ours, or older than what we sent.
+ *     The store can take that save's version a beat BEFORE the editor records
+ *     the save as landed, and the text it shows then is the save's, not the
+ *     editor's (untick while a tick's save is out: the editor is back on its
+ *     old baseline, the store has the tick at a newer version). Adopting it
+ *     put the old state back;
+ *   - a version at or below the editor's base: our own echo, or older.
+ */
+export function shouldAdoptIncoming(input: {
+  /** The text that arrived (the store's copy of the note). */
+  incoming: string;
+  incomingVersion: number | undefined;
+  /** The editor's current text (latest emission, synchronously). */
+  editorText: string;
+  /** The text the editor considers saved. */
+  lastSaved: string;
+  /** The version the editor's text is based on. */
+  baseVersion: number | undefined;
+  /** A save by this editor has started and not finished. */
+  saveInFlight: boolean;
+}): boolean {
+  const { incoming, incomingVersion, editorText, lastSaved, baseVersion, saveInFlight } = input;
+  if (incoming === editorText) return false;
+  if (editorText !== lastSaved) return false;
+  if (saveInFlight) return false;
+  if (typeof incomingVersion === "number" && typeof baseVersion === "number" && incomingVersion <= baseVersion) return false;
+  return true;
+}

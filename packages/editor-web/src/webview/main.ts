@@ -41,7 +41,7 @@ import {
   codeBlockEscape,
   inputRuleUndo,
   softBreak,
-  listItemBackspace,
+  listKeys,
   taskCheckbox,
   toggleTaskItem,
 } from "../plugins";
@@ -228,7 +228,7 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
     .use(cursor)
     .use(codeBlockEscape)
     .use(inputRuleUndo)
-    .use(listItemBackspace)
+    .use(listKeys)
     .use(softBreak)
     .use(taskCheckbox(taskOpts))
     .use(seedEmittedDoc);

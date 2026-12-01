@@ -53,6 +53,39 @@ describe("SpaceStore", () => {
     expect(s.getNote("a")!.localEdit).toBeTruthy();
   });
 
+  it("a list read before our latest save landed doesn't put the older text back", () => {
+    const s = store();
+    s.replaceNotes([note("a", { content: "- [ ] milk", version: 1 })]);
+    // Tick (lands as v2), untick (lands as v3): the note is synced at v3.
+    s.writeEdit("a", "- [x] milk", 10);
+    s.saveLanded(s.outbox()[0].seq, "- [x] milk", 2);
+    s.writeEdit("a", "- [ ] milk", 20);
+    s.saveLanded(s.outbox()[0].seq, "- [ ] milk", 3);
+    expect(s.outbox()).toHaveLength(0);
+    // A refresh that started at v2 answers now.
+    s.replaceNotes([note("a", { content: "- [x] milk", version: 2 })]);
+    expect(s.getNote("a")).toMatchObject({ content: "- [ ] milk", version: 3 });
+    // A newer list is taken as usual.
+    s.replaceNotes([note("a", { content: "- [ ] milk, eggs", version: 4 })]);
+    expect(s.getNote("a")).toMatchObject({ content: "- [ ] milk, eggs", version: 4 });
+  });
+
+  it("realtime: an echo older than what we have is ignored; our pending text survives a newer one", () => {
+    const s = store();
+    s.replaceNotes([note("a", { content: "- [ ] milk", version: 1 })]);
+    s.writeEdit("a", "- [x] milk", 10);
+    const [op] = s.outbox();
+    // Untick while the tick's save is out; then it lands, then its echo comes.
+    s.writeEdit("a", "- [ ] milk", 20);
+    s.saveLanded(op.seq, "- [x] milk", 2);
+    expect(s.applyServerNote(note("a", { content: "- [x] milk", version: 2 }))).toBe(false);
+    expect(s.getNote("a")!.content).toBe("- [ ] milk");
+    // The untick's save lands; a late echo of the tick changes nothing.
+    s.saveLanded(s.outbox()[0].seq, "- [ ] milk", 3);
+    expect(s.applyServerNote(note("a", { content: "- [x] milk", version: 2 }))).toBe(false);
+    expect(s.getNote("a")).toMatchObject({ content: "- [ ] milk", version: 3 });
+  });
+
   it("a save that lands with the current text clears the queue and the mark", () => {
     const s = store();
     s.replaceNotes([note("a", { content: "one" })]);

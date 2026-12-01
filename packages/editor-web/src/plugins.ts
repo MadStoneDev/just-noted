@@ -5,10 +5,16 @@
 import { parserCtx } from "@milkdown/core";
 import { $prose } from "@milkdown/utils";
 import { keymap } from "@milkdown/prose/keymap";
-import { Plugin, PluginKey, TextSelection, type Command, type Transaction } from "@milkdown/prose/state";
+import { Plugin, PluginKey } from "@milkdown/prose/state";
 import { Slice } from "@milkdown/prose/model";
-import { joinBackward, joinTextblockBackward } from "@milkdown/prose/commands";
+import { chainCommands } from "@milkdown/prose/commands";
 import { Decoration, DecorationSet, type EditorView } from "@milkdown/prose/view";
+import {
+  joinParagraphOntoListAbove,
+  splitTaskItemUnchecked,
+  toggleTaskAtCursor,
+  unwrapListItemBackward,
+} from "./list-commands";
 
 // Markdown-on-paste. When someone pastes plain text that contains Markdown
 // (### headings, **bold**, - lists, > quotes, ``` fences, [links](…)), convert
@@ -203,44 +209,30 @@ export const softBreak = $prose(
     }),
 );
 
-// ── Backspace at the start of a list item joins it onto the previous line ───
-// ProseMirror's joinBackward merges the item into the previous one as a
-// second paragraph (a paragraph-sized gap inside one bullet). Join the text
-// onto the end of the previous item's line instead, as word processors do;
-// any nested list the item had comes along. Only for the first paragraph of
-// a list item that has a previous sibling; everything else is untouched.
-export const joinListItemBackward: Command = (state, dispatch) => {
-  const sel = state.selection;
-  if (!(sel instanceof TextSelection) || !sel.empty) return false;
-  const { $from } = sel;
-  if ($from.parentOffset !== 0 || !$from.parent.isTextblock) return false;
-  const d = $from.depth;
-  if (d < 2) return false;
-  const item = $from.node(d - 1);
-  if (item.type.name !== "list_item" || $from.index(d - 1) !== 0) return false;
-  if ($from.index(d - 2) === 0) return false; // first item: Milkdown's lift applies
-  let first: Transaction | null = null;
-  if (!joinBackward(state, (t) => (first = t))) return false;
-  if (!first) return false;
-  const firstTr = first as Transaction;
-  const mid = state.apply(firstTr);
-  let second: Transaction | null = null;
-  joinTextblockBackward(mid, (t) => (second = t));
-  if (!dispatch) return true;
-  if (!second) {
-    dispatch(firstTr.scrollIntoView());
-    return true;
-  }
-  const secondTr = second as Transaction;
-  const tr = state.tr;
-  for (const step of firstTr.steps) tr.step(step);
-  for (const step of secondTr.steps) tr.step(step);
-  tr.setSelection(TextSelection.create(tr.doc, secondTr.selection.from));
-  dispatch(tr.scrollIntoView());
-  return true;
-};
-
-export const listItemBackspace = $prose(() => keymap({ Backspace: joinListItemBackward }));
+// ── List keys: Enter, Mod-Enter and Backspace in lists and tasks ─────────────
+// See list-commands.ts. These $prose keymaps run before Milkdown's own (its
+// keymap plugin comes after every prose plugin), so they take the keys first
+// and fall through to Milkdown's when they don't apply.
+//  - Enter in a ticked task: the new item starts unticked.
+//  - Mod-Enter (Ctrl+Enter, Cmd+Enter on a Mac): tick / untick the task at the
+//    caret.
+//  - Backspace at the start of a list item: first removes its bullet, number
+//    or checkbox (the text stays in place as a paragraph); a second Backspace
+//    joins that line onto the one above.
+// On Android, Gboard's Enter and Backspace reach ProseMirror's keymaps as
+// synthesised key events, so the app's editor behaves the same.
+export const listKeys = $prose(() =>
+  keymap({
+    Enter: splitTaskItemUnchecked,
+    "Mod-Enter": (state, dispatch, view) =>
+      toggleTaskAtCursor((tr, pos, checked) => {
+        if (!checked) return;
+        tr.setMeta(taskTickKey, { add: pos });
+        if (view) scheduleTickClear(view);
+      })(state, dispatch, view),
+    Backspace: chainCommands(unwrapListItemBackward, joinParagraphOntoListAbove),
+  }),
+);
 
 // ── Task checkboxes: tap to tick ────────────────────────────────────────────
 // The checkbox is the task item's ::before, in the item's left padding (an
@@ -285,15 +277,7 @@ export function toggleTaskItem(view: EditorView, li: HTMLElement, opts: TaskTogg
     // ProseMirror's own redraw.
     if (checked) tr.setMeta(taskTickKey, { add: from });
     view.dispatch(tr);
-    if (checked) {
-      setTimeout(() => {
-        try {
-          view.dispatch(view.state.tr.setMeta(taskTickKey, { clear: true }).setMeta("addToHistory", false));
-        } catch {
-          // editor gone
-        }
-      }, TICK_MS);
-    }
+    if (checked) scheduleTickClear(view);
     opts.onToggled?.(checked);
     return true;
   }
@@ -302,6 +286,16 @@ export function toggleTaskItem(view: EditorView, li: HTMLElement, opts: TaskTogg
 
 const TICK_MS = 450;
 const taskTickKey = new PluginKey<DecorationSet>("jn-task-tick");
+
+function scheduleTickClear(view: EditorView): void {
+  setTimeout(() => {
+    try {
+      view.dispatch(view.state.tr.setMeta(taskTickKey, { clear: true }).setMeta("addToHistory", false));
+    } catch {
+      // editor gone
+    }
+  }, TICK_MS);
+}
 const taskTickDecorations = $prose(
   () =>
     new Plugin<DecorationSet>({

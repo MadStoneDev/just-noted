@@ -242,24 +242,93 @@ test("8: the line-break button inserts the same soft break", async ({ page }) =>
   await expect.poll(() => lastMd(page)).toMatch(/^one(\\| {2})\ntwo$/);
 });
 
-test("11: Backspace at the start of a bullet joins its text onto the previous bullet's line", async ({ page }) => {
+/** Put the caret in the nth list item's first line (all `li > p` in order), at `offset`. */
+async function caretInItem(page: Page, nth: number, offset = 0) {
+  await page.evaluate(
+    ([i, off]) => {
+      const p = document.querySelectorAll(".ProseMirror li > p")[i];
+      const r = document.createRange();
+      r.setStart(p.firstChild ?? p, off);
+      r.collapse(true);
+      const s = window.getSelection()!;
+      s.removeAllRanges();
+      s.addRange(r);
+    },
+    [nth, offset] as const,
+  );
+  await page.focus(".ProseMirror");
+}
+
+test("11: Backspace at the start of a bullet: first removes the bullet, then joins onto the line above", async ({ page }) => {
   await open(page);
   await loadNote(page, "- one\n- two\n- three");
-  // Caret at the start of "two".
-  await page.evaluate(() => {
-    const p = document.querySelectorAll(".ProseMirror li > p")[1];
-    const r = document.createRange();
-    r.setStart(p.firstChild!, 0);
-    r.collapse(true);
-    const s = window.getSelection()!;
-    s.removeAllRanges();
-    s.addRange(r);
-  });
-  await page.focus(".ProseMirror");
+  await caretInItem(page, 1); // start of "two"
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => lastMd(page)).toBe("- one\n\ntwo\n\n- three");
   await page.keyboard.press("Backspace");
   await expect.poll(() => lastMd(page)).toBe("- onetwo\n- three");
   await page.keyboard.type("+");
   await expect.poll(() => lastMd(page)).toBe("- one+two\n- three");
+});
+
+test("11: the same two steps on a task (the checkbox goes first) and in a numbered list (numbers carry on)", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "- [ ] a\n- [x] b\n- [ ] c", "t");
+  await caretInItem(page, 1);
+  await page.keyboard.press("Backspace");
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "change" && m.noteId === "t").at(-1)?.markdown?.trim()).toBe("- [ ] a\n\nb\n\n- [ ] c");
+  await page.keyboard.press("Backspace");
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "change" && m.noteId === "t").at(-1)?.markdown?.trim()).toBe("- [ ] ab\n- [ ] c");
+
+  await loadNote(page, "1. one\n2. two\n3. three", "o");
+  await caretInItem(page, 1);
+  await page.keyboard.press("Backspace");
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "change" && m.noteId === "o").at(-1)?.markdown?.trim()).toBe("1. one\n\ntwo\n\n2. three");
+  // On screen too: the last item still reads "2.".
+  expect(await page.evaluate(() => [...document.querySelectorAll(".ProseMirror ol")].map((ol) => ol.getAttribute("start") ?? "1"))).toEqual(["1", "2"]);
+});
+
+test("Enter on a ticked task makes the new item unticked", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "- [x] buy milk");
+  await caretInItem(page, 0, "buy milk".length);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("call home");
+  await expect.poll(() => lastMd(page)).toBe("- [x] buy milk\n- [ ] call home");
+  // In the middle of a ticked line: the part that moves down is unticked.
+  await loadNote(page, "- [x] milkeggs", "n2");
+  await caretInItem(page, 0, "milk".length);
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "change" && m.noteId === "n2").at(-1)?.markdown?.trim()).toBe("- [x] milk\n- [ ] eggs");
+});
+
+test("Ctrl+Enter ticks and unticks the task at the caret, reporting input first", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "- [ ] one\n- [ ] two\n\nplain");
+  await caretInItem(page, 1, 1);
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(() => lastMd(page)).toBe("- [ ] one\n- [x] two\n\nplain");
+  const all = await msgs(page);
+  expect(all.findIndex((m) => m.type === "inputSeen")).toBeLessThan(all.findIndex((m) => m.type === "change"));
+  // The tick animation runs, as for a tap.
+  expect(await page.evaluate(() => !!document.querySelector("li.jn-task-ticked"))).toBe(true);
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(() => lastMd(page)).toBe("- [ ] one\n- [ ] two\n\nplain");
+  // The caret stayed put, and the text is untouched.
+  await page.keyboard.type("!");
+  await expect.poll(() => lastMd(page)).toBe("- [ ] one\n- [ ] t!wo\n\nplain");
+  // Outside a task it does nothing.
+  await page.evaluate(() => {
+    const p = [...document.querySelectorAll(".ProseMirror > p")].find((el) => el.textContent === "plain")!;
+    const r = document.createRange();
+    r.setStart(p.firstChild!, 2);
+    r.collapse(true);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(r);
+  });
+  await page.keyboard.press("Control+Enter");
+  await page.waitForTimeout(400);
+  expect(await lastMd(page)).toBe("- [ ] one\n- [ ] t!wo\n\nplain");
 });
 
 test("15: the checklist command turns lines into tasks and back", async ({ page }) => {

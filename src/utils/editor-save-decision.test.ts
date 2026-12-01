@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { decideEditorChange, isEditingInputEvent, localEditForReturn, LOAD_EMISSION_WINDOW_MS } from "./editor-save-decision";
+import { decideEditorChange, isEditingInputEvent, localEditForReturn, shouldAdoptIncoming, LOAD_EMISSION_WINDOW_MS } from "./editor-save-decision";
 import { sameNoteContent } from "./notes-utils";
 
 // A note with headings, lists, bold, inline code and links — the kind of
@@ -251,5 +251,40 @@ describe("localEditForReturn", () => {
     expect(
       localEditForReturn({ ...base, value: "offline text\r\n", openingContent: "offline text", openingMark: 99 }),
     ).toBe(99);
+  });
+});
+
+describe("shouldAdoptIncoming (the last local edit wins)", () => {
+  const UNTICKED = "- [ ] buy milk";
+  const TICKED = "- [x] buy milk";
+  const base = { incoming: TICKED, incomingVersion: 3, editorText: UNTICKED, lastSaved: UNTICKED, baseVersion: 2, saveInFlight: false };
+
+  it("adopts a newer version from elsewhere when the editor has nothing pending", () => {
+    expect(shouldAdoptIncoming(base)).toBe(true);
+  });
+
+  it("never while a save of ours is in flight: the tick's save landing after an untick", () => {
+    // Tick → save S1 out (v2). Untick → text is back on the baseline, nothing
+    // new queued. S1 lands: the store has TICKED at v3 before the editor has
+    // recorded S1 as saved (lastSaved / base still the old ones).
+    expect(shouldAdoptIncoming({ ...base, saveInFlight: true })).toBe(false);
+  });
+
+  it("never over unsaved text, whatever the version", () => {
+    expect(shouldAdoptIncoming({ ...base, editorText: UNTICKED, lastSaved: TICKED, incomingVersion: 99 })).toBe(false);
+  });
+
+  it("never our own echo or anything older than the editor's base", () => {
+    expect(shouldAdoptIncoming({ ...base, incomingVersion: 2 })).toBe(false);
+    expect(shouldAdoptIncoming({ ...base, incomingVersion: 1 })).toBe(false);
+  });
+
+  it("nothing to adopt when the text is the same", () => {
+    expect(shouldAdoptIncoming({ ...base, incoming: UNTICKED })).toBe(false);
+  });
+
+  it("without versions to compare, only the pending checks apply", () => {
+    expect(shouldAdoptIncoming({ ...base, incomingVersion: undefined, baseVersion: undefined })).toBe(true);
+    expect(shouldAdoptIncoming({ ...base, incomingVersion: undefined, saveInFlight: true })).toBe(false);
   });
 });

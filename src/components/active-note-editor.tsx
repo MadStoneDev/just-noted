@@ -16,7 +16,7 @@ import { exportNote, EXPORT_FORMATS } from "@/utils/export-note";
 import { useNotesStore, useNotebooks, useNoteById } from "@/stores/notes-store";
 import { useAutoSave, type SaveAttempt } from "@/hooks/use-auto-save";
 import { saveNoteToLocal, getLocalNote } from "@/utils/notes-idb-cache";
-import { decideEditorChange, localEditForReturn } from "@/utils/editor-save-decision";
+import { decideEditorChange, localEditForReturn, shouldAdoptIncoming } from "@/utils/editor-save-decision";
 import { decideNoteSwitch, readNoteSwitchContext } from "@/utils/note-switch-focus";
 import { useNoteStatistics } from "@/hooks/use-note-statistics";
 import { CombinedNote } from "@/types/combined-notes";
@@ -1354,6 +1354,8 @@ export function NoteEditor({
     // version), so a newer server version becomes a conflicted copy rather than a
     // silent overwrite. baseVersionRef is deliberately NOT advanced here.
     if (content !== lastSavedContentRef.current) return;
+    // Same for an edit of ours still on its way (see shouldAdoptIncoming).
+    if (latestValueRef.current !== lastSavedContentRef.current || savesInFlightRef.current.size > 0) return;
     if (latest.content !== content) {
       setContent(latest.content);
       setContentFormat(latest.contentFormat || "markdown");
@@ -1386,19 +1388,27 @@ export function NoteEditor({
     }) ?? baseVersionRef.current;
     if (note.content === content) return; // nothing new
     if (content !== lastSavedContentRef.current) return; // we have unsaved edits — keep them
-    // Only adopt a genuinely NEWER server version. A background refresh (the 12s
-    // visible poll, realtime, BroadcastChannel) routinely returns the server's own
-    // re-serialised echo of the note WE just saved: same version, but the markdown
-    // round-trip collapses the blank lines between blocks. note.content then
-    // differs textually while being the same edit, so without this guard we remount
-    // Milkdown for nothing — stealing focus mid-type, dropping the last word or two,
-    // and visibly erasing empty lines. baseVersionRef is the version this editor is
-    // based on (advanced on every save and clean adopt); anything <= it is our own
-    // echo or older, never a new external edit worth adopting.
+    // Only a genuinely NEWER server version, and never while this editor still
+    // has an edit of its own on its way (see shouldAdoptIncoming): the newest
+    // local edit wins. A background refresh (the 12s visible poll, realtime,
+    // BroadcastChannel) routinely returns the server's own re-serialised echo of
+    // the note WE just saved: same version, textually different (the markdown
+    // round-trip collapses blank lines). baseVersionRef is the version this
+    // editor is based on (advanced on every save and clean adopt); anything <= it
+    // is our own echo or older. And a save of ours landing reaches the store
+    // (its text, its new version) before saveContentNow records it: adopting
+    // then put an older state back — untick a task while the tick's save is out,
+    // and it snapped back to ticked. saveState is a dependency so that an edit
+    // from elsewhere skipped meanwhile is still picked up once our saves settle.
     if (
-      typeof note.version === "number" &&
-      typeof baseVersionRef.current === "number" &&
-      note.version <= baseVersionRef.current
+      !shouldAdoptIncoming({
+        incoming: note.content,
+        incomingVersion: note.version,
+        editorText: latestValueRef.current,
+        lastSaved: lastSavedContentRef.current,
+        baseVersion: baseVersionRef.current,
+        saveInFlight: savesInFlightRef.current.size > 0,
+      })
     )
       return;
     setContent(note.content);
@@ -1407,7 +1417,7 @@ export function NoteEditor({
     baseVersionRef.current = note.version; // clean adopt — move the base forward
     setEditorRemountKey((k) => k + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note.content, note.version]);
+  }, [note.content, note.version, saveState]);
 
   // Focus the editor body (caret at the end) when:
   //  - a freshly-created note opens. Without this the cursor never enters the

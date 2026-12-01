@@ -36,7 +36,7 @@ import {
   codeBlockEscape,
   inputRuleUndo,
   softBreak,
-  listItemBackspace,
+  listKeys,
   taskCheckbox,
 } from "@justnoted/editor-web/plugins";
 import {
@@ -309,7 +309,7 @@ function MilkdownEditorInner({
       // at the start of a list item joins onto the previous line; Shift+Enter
       // from any input source is a soft break; task checkboxes tick on press,
       // with the tick animation.
-      .use(listItemBackspace)
+      .use(listKeys)
       .use(softBreak)
       .use(taskCheckbox({ onBeforeEdit: () => onUserInputRef.current?.() }))
       .use(seedEmittedDoc(emittedDocRef))
