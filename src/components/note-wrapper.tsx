@@ -620,6 +620,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
           onNewNote={handleNewNote}
           onTogglePin={(noteId, isPinned) => notesOperations.updatePinStatus(noteId, isPinned)}
           onTransferNote={(noteId, targetSource) => notesOperations.transferNote(noteId, targetSource)}
+          onReorderNote={(draggedId, targetId) => notesOperations.reorderByDrag(draggedId, targetId)}
           onOpenShared={(shortcode) => {
             setSharedShortcode(shortcode);
             if (typeof window !== "undefined" && window.innerWidth < 768) {

@@ -6,9 +6,10 @@ export interface SidebarData {
   tags: Tag[];
   counts: Record<string, number>;
   looseCount: number;
+  sharedTagIds: string[];
 }
 
-const EMPTY: SidebarData = { notebooks: [], tags: [], counts: {}, looseCount: 0 };
+const EMPTY: SidebarData = { notebooks: [], tags: [], counts: {}, looseCount: 0, sharedTagIds: [] };
 
 // Client loader for the batched sidebar data — hits /api/sidebar (plain fetch)
 // so it runs concurrently instead of queued behind other server actions.
@@ -22,6 +23,7 @@ export async function fetchSidebar(): Promise<SidebarData> {
       tags: (data?.tags as Tag[]) ?? [],
       counts: (data?.counts as Record<string, number>) ?? {},
       looseCount: (data?.looseCount as number) ?? 0,
+      sharedTagIds: Array.isArray(data?.sharedTagIds) ? (data.sharedTagIds as string[]) : [],
     };
   } catch {
     return EMPTY;

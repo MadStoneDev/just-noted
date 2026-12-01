@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { accountName } from "@/components/account-sheet";
+import * as haptics from "@/lib/haptics";
 import {
   IconAlertTriangle,
   IconBug,
@@ -27,6 +28,7 @@ import {
   IconSunMoon,
   IconTrash,
   IconUser,
+  IconVibration,
 } from "@/components/icons";
 import { useTheme, type Theme } from "@/theme";
 
@@ -95,6 +97,7 @@ export default function Settings() {
   const s = styles(theme);
   const [busy, setBusy] = useState(false);
   const [devTaps, setDevTaps] = useState(0);
+  const [hapticInfo, setHapticInfo] = useState("");
   const devMenu = __DEV__ || devTaps >= 7;
   const others = auth.accounts.accounts.length - (auth.activeId ? 1 : 0);
   const plan = notes.plan;
@@ -194,6 +197,20 @@ export default function Settings() {
 
       {devMenu ? (
         <Section title="Testing">
+          <Row
+            icon={IconVibration}
+            label="Haptics: tap, tick, warning"
+            detail={hapticInfo || "Plays the task-tick tap, then a tick, then the conflict warning. Shows how they were played."}
+            onPress={() => {
+              haptics.tap();
+              const first = haptics.lastHaptic;
+              setTimeout(() => haptics.select(), 700);
+              setTimeout(() => {
+                haptics.warn();
+                setHapticInfo(`${first} · ${haptics.lastHaptic}`);
+              }, 1400);
+            }}
+          />
           <Row
             icon={IconBug}
             label="Crash the editor"

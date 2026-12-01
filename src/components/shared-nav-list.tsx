@@ -253,6 +253,7 @@ export default function SharedNavList({ onOpen, onOpenOwned, activeShortcode, ac
   // Apply/remove one of the recipient's own tags to a shared note (their view
   // only), optimistically.
   const handleAddTag = async (shortcode: string, tagId: string) => {
+    const had = !!items.find((i) => i.shortcode === shortcode)?.tagIds?.includes(tagId);
     setItems((prev) =>
       prev.map((i) =>
         i.shortcode === shortcode
@@ -262,9 +263,12 @@ export default function SharedNavList({ onOpen, onOpenOwned, activeShortcode, ac
     );
     const res = await addSharedNoteTag(shortcode, tagId);
     if (!res.success) load();
+    // The Notes view lists only my tags (not ones used just on shared notes).
+    else if (!had) useNotesStore.getState().addSharedTagUse(tagId);
   };
 
   const handleRemoveTag = async (shortcode: string, tagId: string) => {
+    const had = !!items.find((i) => i.shortcode === shortcode)?.tagIds?.includes(tagId);
     setItems((prev) =>
       prev.map((i) =>
         i.shortcode === shortcode
@@ -274,6 +278,7 @@ export default function SharedNavList({ onOpen, onOpenOwned, activeShortcode, ac
     );
     const res = await removeSharedNoteTag(shortcode, tagId);
     if (!res.success) load();
+    else if (had) useNotesStore.getState().removeSharedTagUse(tagId);
   };
 
   const handleAddLink = async () => {

@@ -19,7 +19,7 @@
 import NetInfo from "@react-native-community/netinfo";
 import * as Crypto from "expo-crypto";
 import * as haptics from "@/lib/haptics";
-import { listNotes, type CombinedNote, type NoteSource, type Notebook, type Tag } from "@justnoted/core";
+import { listNotes, normaliseOrdering, reorderManual, sortNotes, type CombinedNote, type NoteSource, type Notebook, type Tag } from "@justnoted/core";
 import {
   planLimitOf,
   type CreateNotebookInput,
@@ -132,6 +132,12 @@ export interface NotesApi {
   createNotebook: (input: CreateNotebookInput) => Promise<NotebookResult>;
   updateNotebook: (id: string, patch: UpdateNotebookInput) => Promise<NotebookResult>;
   deleteNotebook: (id: string) => Promise<NotebookResult>;
+  /**
+   * Manual order: move `draggedId` to where `targetId` is (the web's drag to
+   * reorder; core reorderManual over the whole manual list, so notes hidden
+   * by a filter keep their places). Queued order writes: works offline.
+   */
+  reorder: (draggedId: string, targetId: string) => void;
   /** Move a note into a notebook (null: loose). Queued: works offline. */
   moveNote: (note: CombinedNote, notebookId: string | null) => void;
   /** My tags (account): not the ones only used on notes shared with me. */
@@ -546,6 +552,16 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         await account.refresh();
         void refreshPlan();
         return { ok: true };
+      },
+      reorder: (draggedId, targetId) => {
+        const raw = all.filter((n) => !n.deletedAt);
+        const byId = new Map(raw.map((n) => [n.id, n]));
+        // The manual order as shown, carrying each note's stored order.
+        const full = sortNotes(normaliseOrdering(raw), null).map((n) => byId.get(n.id)!);
+        for (const c of reorderManual(full, draggedId, targetId)) {
+          const n = byId.get(c.id);
+          if (n) eng(n)?.setFields(n.id, { order: c.order });
+        }
       },
       moveNote: (n, notebookId) => {
         if (n.source !== "supabase") return;

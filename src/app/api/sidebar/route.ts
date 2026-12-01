@@ -9,6 +9,6 @@ export async function GET() {
   try {
     return NextResponse.json(await loadSidebar());
   } catch {
-    return NextResponse.json({ notebooks: [], tags: [], counts: {}, looseCount: 0 }, { status: 500 });
+    return NextResponse.json({ notebooks: [], tags: [], counts: {}, looseCount: 0, sharedTagIds: [] }, { status: 500 });
   }
 }

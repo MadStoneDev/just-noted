@@ -492,6 +492,9 @@ export function useNotesSync() {
         // (the queue survives sign-outs and the account-switch reload).
         setActiveSupabaseUser(sessionUserId);
         setAccountId(sessionUserId);
+        // This account's own sort + tag filter (per account on this browser),
+        // before the first paint below so the list never shows another's.
+        useNotesStore.getState().loadListPrefs(sessionUserId);
 
         // STEP 0: Render IDB cache immediately for fast first paint. Notes
         // already in the store (created while the cache was being read, or
@@ -697,6 +700,7 @@ export function useNotesSync() {
         // itself, after syncing or the user's say-so (utils/sign-out.ts).
         setActiveSupabaseUser(session?.user?.id ?? null);
         setAccountId(session?.user?.id ?? null);
+        useNotesStore.getState().loadListPrefs(session?.user?.id ?? null);
         setAuthenticated(nowAuthenticated);
 
         if (hasInitialisedRef.current && wasAuthenticated !== nowAuthenticated) {

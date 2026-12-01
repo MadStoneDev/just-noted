@@ -7,6 +7,8 @@ import { Tag } from "@/types/tag";
 import { TocHeading } from "@/lib/toc-parser";
 import { filterAndSortNotes } from "@/lib/filter-notes";
 import { hidePendingDeletes, isPendingDelete } from "@/utils/pending-deletes";
+import { DEFAULT_SORT } from "@justnoted/core/list-options";
+import { readListPrefs, writeListSort, writeListTags } from "@/lib/list-prefs";
 
 // Deleted note with timestamp for undo functionality
 interface DeletedNote {
@@ -75,12 +77,21 @@ interface NotesStore {
   filterPinned: "all" | "pinned" | "unpinned";
   sortBy: "manual" | "edited" | "created" | "title" | "notebook";
   setSortBy: (sort: NotesStore["sortBy"]) => void;
+  /** Whose sort + tag filter are loaded (null = guest); undefined until the
+   *  account is known. Writes are remembered only once it is. */
+  listPrefsAccount: string | null | undefined;
+  /** Load an account's remembered sort + tag filter (null = guest). A no-op
+   *  for the account already loaded. */
+  loadListPrefs: (account: string | null) => void;
 
   // ========== Tags State ==========
   tags: Tag[];
   noteTagMap: Record<string, string[]>;
   tagsLoading: boolean;
   filterTagIds: string[];
+  /** One tag id per (note shared with me, tag) row of shared_note_tags: tags
+   *  used only there are not "my" tags in the Notes view (core myTags). */
+  sharedTagIds: string[];
 
   // ========== Undo Delete ==========
   recentlyDeleted: DeletedNote | null;
@@ -164,6 +175,10 @@ interface NotesStore {
   removeTagFromNoteInStore: (noteId: string, tagId: string) => void;
   setFilterTagIds: (tagIds: string[]) => void;
   setTagsLoading: (loading: boolean) => void;
+  setSharedTagIds: (ids: string[]) => void;
+  /** A tag put on / taken off a note shared with me (one row each). */
+  addSharedTagUse: (tagId: string) => void;
+  removeSharedTagUse: (tagId: string) => void;
 
   // ========== Sync ==========
   syncFromBackend: (notes: CombinedNote[]) => void;
@@ -236,10 +251,19 @@ export const useNotesStore = create<NotesStore>()(
     searchQuery: "",
     filterSource: "all",
     filterPinned: "all",
-    sortBy: (typeof window !== "undefined" && localStorage.getItem("justnoted_sort") as any) || "manual",
+    // Remembered per account (lib/list-prefs), loaded by loadListPrefs once
+    // the signed-in account (or guest) is known — use-notes-sync does that.
+    sortBy: DEFAULT_SORT,
     setSortBy: (sort) => {
-      localStorage.setItem("justnoted_sort", sort);
+      const account = get().listPrefsAccount;
+      if (account !== undefined) writeListSort(account, sort);
       set({ sortBy: sort });
+    },
+    listPrefsAccount: undefined,
+    loadListPrefs: (account) => {
+      if (get().listPrefsAccount === account) return;
+      const prefs = readListPrefs(account);
+      set({ listPrefsAccount: account, sortBy: prefs.sortBy, filterTagIds: prefs.filterTagIds });
     },
 
     // ========== Initial Tags State ==========
@@ -247,6 +271,7 @@ export const useNotesStore = create<NotesStore>()(
     noteTagMap: {},
     tagsLoading: false,
     filterTagIds: [],
+    sharedTagIds: [],
 
     // ========== Initial Undo State ==========
     recentlyDeleted: null,
@@ -560,7 +585,15 @@ export const useNotesStore = create<NotesStore>()(
     },
 
     // ========== Tags Actions ==========
-    setTags: (tags) => set({ tags }),
+    // A remembered tag filter may name a tag deleted elsewhere since: drop it
+    // once the tag list arrives (not on an empty list — a failed load reads as
+    // one), so it can't hide every note with nothing on screen to clear it.
+    setTags: (tags) => {
+      const { filterTagIds } = get();
+      const known = new Set(tags.map((t) => t.id));
+      const kept = tags.length > 0 ? filterTagIds.filter((id) => known.has(id)) : filterTagIds;
+      set(kept.length !== filterTagIds.length ? { tags, filterTagIds: kept } : { tags });
+    },
     addTag: (tag) => set((state) => ({ tags: [...state.tags, tag] })),
     updateTagInStore: (id, updates) =>
       set((state) => ({
@@ -576,6 +609,7 @@ export const useNotesStore = create<NotesStore>()(
           ]),
         ),
         filterTagIds: state.filterTagIds.filter((tid) => tid !== id),
+        sharedTagIds: state.sharedTagIds.filter((tid) => tid !== id),
       })),
     setNoteTagMap: (noteTagMap) => set({ noteTagMap }),
     assignTagToNoteInStore: (noteId, tagId) =>
@@ -598,6 +632,16 @@ export const useNotesStore = create<NotesStore>()(
       }),
     setFilterTagIds: (filterTagIds) => set({ filterTagIds }),
     setTagsLoading: (tagsLoading) => set({ tagsLoading }),
+    setSharedTagIds: (sharedTagIds) => set({ sharedTagIds }),
+    addSharedTagUse: (tagId) => set((state) => ({ sharedTagIds: [...state.sharedTagIds, tagId] })),
+    removeSharedTagUse: (tagId) =>
+      set((state) => {
+        const i = state.sharedTagIds.indexOf(tagId);
+        if (i < 0) return state;
+        const next = [...state.sharedTagIds];
+        next.splice(i, 1);
+        return { sharedTagIds: next };
+      }),
 
     // ========== Sync ==========
     // Both commits keep notes this device deleted hidden until the server has
@@ -668,6 +712,19 @@ export const useNotesStore = create<NotesStore>()(
   }))
 );
 
+// Remember the tag filter for the loaded account whenever it changes (covers
+// removeTag too). Before the account is known nothing is written.
+function persistTags(tagIds: string[]): void {
+  const account = useNotesStore.getState().listPrefsAccount;
+  if (account !== undefined) writeListTags(account, tagIds);
+}
+useNotesStore.subscribe(
+  (s) => s.filterTagIds,
+  (ids, prev) => {
+    if (ids !== prev) persistTags(ids);
+  },
+);
+
 // Memoized filtered notes cache
 let _filteredNotesCache: CombinedNote[] = [];
 let _filteredNotesCacheKey = "";
@@ -689,7 +746,7 @@ function computeFilteredNotesCacheKey(state: {
   // restored notes rendering from a stale cache. sortBy and the notebook
   // hidden-state fingerprint must be here too — both change the filtered output.
   const noteFingerprint = state.notes
-    .map((n) => n.id + n.isPinned + n.source + n.notebookId + n.updatedAt + n.deletedAt)
+    .map((n) => n.id + n.isPinned + n.source + n.notebookId + n.updatedAt + n.deletedAt + ":" + n.order)
     .join(",");
   const notebookFingerprint = state.notebooks
     .map((nb) => nb.id + nb.isHidden + nb.showHiddenChildren + nb.parentId)

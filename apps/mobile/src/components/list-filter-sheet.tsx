@@ -1,7 +1,9 @@
-// The notes list's filter sheet (round 5): Sort (Last edited, the default;
-// Created; Title A–Z) and Tags (tick any: a note with any of them shows,
-// most used first, a search box over 8 tags; inside a notebook only the tags
-// used there). Rules: lib/list-filter.ts.
+// The notes list's sort and filter sheet: the web's options, names and order
+// (core list-options): Sort (Manual, the default; Last edited; Created;
+// Title A–Z; Notebook), Source (All / Local / Cloud), Pinned (All / Pinned /
+// Unpinned) and Tags (tick any: a note with any of them shows; most used
+// first; a search box over 8 tags; inside a notebook only the tags used
+// there). Rules: lib/list-filter.ts.
 import type { Tag } from "@justnoted/core";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
@@ -9,7 +11,17 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { BottomSheet } from "@/components/bottom-sheet";
 import { IconCheck, IconSearch, IconTag } from "@/components/icons";
 import * as haptics from "@/lib/haptics";
-import { searchTags, SORT_OPTIONS, TAG_SEARCH_OVER, type ListSort, type TagChoice } from "@/lib/list-filter";
+import {
+  PINNED_OPTIONS,
+  searchTags,
+  SORT_OPTIONS,
+  SOURCE_OPTIONS,
+  TAG_SEARCH_OVER,
+  type FilterPinned,
+  type FilterSource,
+  type SortBy,
+  type TagChoice,
+} from "@/lib/list-filter";
 import { useTheme, type Theme } from "@/theme";
 
 export function ListFilterSheet({
@@ -17,6 +29,12 @@ export function ListFilterSheet({
   onClose,
   sort,
   onSort,
+  source,
+  onSource,
+  pinned,
+  onPinned,
+  showCloud,
+  anyActive,
   choices,
   selected,
   onToggleTag,
@@ -26,8 +44,16 @@ export function ListFilterSheet({
 }: {
   visible: boolean;
   onClose: () => void;
-  sort: ListSort;
-  onSort: (s: ListSort) => void;
+  sort: SortBy;
+  onSort: (s: SortBy) => void;
+  source: FilterSource;
+  onSource: (s: FilterSource) => void;
+  pinned: FilterPinned;
+  onPinned: (p: FilterPinned) => void;
+  /** Signed in: Cloud is a source (the web offers it only then too). */
+  showCloud: boolean;
+  /** Any filter or a non-default sort is on (Clear resets them all). */
+  anyActive: boolean;
   choices: TagChoice[];
   selected: string[];
   onToggleTag: (t: Tag) => void;
@@ -45,32 +71,16 @@ export function ListFilterSheet({
     <BottomSheet visible={visible} onClose={onClose} accessibilityLabel="Sort and filter" maxHeight="85%">
       <View style={s.head}>
         <Text style={s.title}>Sort and filter</Text>
-        {selected.length ? (
+        {anyActive ? (
           <Pressable onPress={onClear} accessibilityRole="button" hitSlop={8}>
             <Text style={s.link}>Clear</Text>
           </Pressable>
         ) : null}
       </View>
       <ScrollView keyboardShouldPersistTaps="handled">
-        <Text style={s.section}>Sort</Text>
-        {SORT_OPTIONS.map((o) => {
-          const on = o.value === sort;
-          return (
-            <Pressable
-              key={o.value}
-              onPress={() => {
-                haptics.select();
-                onSort(o.value);
-              }}
-              style={({ pressed }) => [s.row, pressed && s.pressed]}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: on }}
-            >
-              <View style={[s.radio, on && s.radioOn]}>{on ? <View style={s.radioDot} /> : null}</View>
-              <Text style={s.rowText}>{o.label}</Text>
-            </Pressable>
-          );
-        })}
+        <Radio title="Sort" options={SORT_OPTIONS} value={sort} onChange={onSort} />
+        <Radio title="Source" options={SOURCE_OPTIONS.filter((o) => showCloud || o.value !== "cloud")} value={source} onChange={onSource} />
+        <Radio title="Pinned" options={PINNED_OPTIONS} value={pinned} onChange={onPinned} />
 
         <Text style={s.section}>Tags{inNotebook ? " in this notebook" : ""}</Text>
         {choices.length > TAG_SEARCH_OVER ? (
@@ -125,6 +135,40 @@ export function ListFilterSheet({
         </Pressable>
       </ScrollView>
     </BottomSheet>
+  );
+}
+
+/** One section of single-choice rows (Sort, Source, Pinned). */
+function Radio<T extends string>({ title, options, value, onChange }: { title: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  const theme = useTheme();
+  const s = styles(theme);
+  return (
+    <>
+      <Text style={s.section} accessibilityRole="header">
+        {title}
+      </Text>
+      <View accessibilityRole="radiogroup">
+        {options.map((o) => {
+          const on = o.value === value;
+          return (
+            <Pressable
+              key={o.value}
+              onPress={() => {
+                haptics.select();
+                onChange(o.value);
+              }}
+              style={({ pressed }) => [s.row, pressed && s.pressed]}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={`${title}: ${o.label}`}
+            >
+              <View style={[s.radio, on && s.radioOn]}>{on ? <View style={s.radioDot} /> : null}</View>
+              <Text style={s.rowText}>{o.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </>
   );
 }
 

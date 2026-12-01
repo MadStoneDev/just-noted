@@ -49,6 +49,7 @@ import { sendLeaveSave } from "@/utils/leave-save";
 import { announceLeave } from "@/utils/leave-handoff";
 import { conflictStamp } from "@/utils/background-conflict";
 import { v4 as uuidv4 } from "uuid";
+import { manualReorderChanges } from "@/lib/manual-reorder";
 
 export interface NotesOperations {
   addNote: (templateContent?: string, templateTitle?: string) => Promise<void>;
@@ -68,6 +69,13 @@ export interface NotesOperations {
   saveNoteTitle: (noteId: string, title: string) => Promise<{ success: boolean }>;
   refreshSingleNote: (noteId: string) => Promise<CombinedNote | null>;
   transferNote: (noteId: string, targetSource: NoteSource) => Promise<void>;
+  /**
+   * Manual sort, drag to reorder: put `draggedId` where `targetId` (the note
+   * it was dropped on) is, show it at once and save every order that changed
+   * (cloud: updateSupabaseNoteOrder; local: redis "updateOrder"). A failed
+   * save reloads the notes.
+   */
+  reorderByDrag: (draggedId: string, targetId: string) => Promise<void>;
   /**
    * Make an unsaved edit durable while the tab is hiding or closing. Runs
    * synchronously up to the IDB/network requests (an unload handler can't
@@ -477,6 +485,42 @@ export function useNotesOperations(
       }
     },
     [userId, notes, optimisticReorderNotes, setReordering, refreshNotes],
+  );
+
+  const reorderByDrag = useCallback(
+    async (draggedId: string, targetId: string) => {
+      if (!userId) return;
+      const current = useNotesStore.getState().notes;
+      const changes = manualReorderChanges(current, draggedId, targetId);
+      if (changes.length === 0) return;
+      const orderOf = new Map(changes.map((c) => [c.id, c.order]));
+      const byId = new Map(current.map((n) => [n.id, n]));
+
+      setReordering(true);
+      // Optimistic: only the order values change.
+      optimisticReorderNotes(
+        current.map((n) => (orderOf.has(n.id) ? { ...n, order: orderOf.get(n.id)! } : n)),
+      );
+      try {
+        const results = await Promise.all(
+          changes.map(({ id, order }) => {
+            const note = byId.get(id)!;
+            return note.source === "redis"
+              ? noteOperation("redis", { operation: "updateOrder", userId, noteId: id, order })
+              : updateSupabaseNoteOrder(id, order);
+          }),
+        );
+        if (results.some((r) => !r || (r as { success?: boolean }).success === false)) {
+          throw new Error("Saving the new order failed");
+        }
+      } catch (error) {
+        console.error("Failed to reorder notes:", error);
+        await refreshNotes();
+      } finally {
+        setReordering(false);
+      }
+    },
+    [userId, optimisticReorderNotes, setReordering, refreshNotes],
   );
 
   // Transfer Note
@@ -1329,6 +1373,7 @@ export function useNotesOperations(
     saveNoteTitle,
     refreshSingleNote,
     transferNote,
+    reorderByDrag,
     persistForLeave,
-  }), [addNote, updatePinStatus, updatePrivacyStatus, deleteNote, restoreNote, discardFailedRestore, saveNoteContent, saveNoteTitle, refreshSingleNote, transferNote, persistForLeave]);
+  }), [addNote, updatePinStatus, updatePrivacyStatus, deleteNote, restoreNote, discardFailedRestore, saveNoteContent, saveNoteTitle, refreshSingleNote, transferNote, reorderByDrag, persistForLeave]);
 }

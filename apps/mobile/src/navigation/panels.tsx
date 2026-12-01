@@ -45,8 +45,22 @@ import { useTheme, type Theme } from "@/theme";
 import { showAlert } from "@/components/dialog";
 import { NoteStatusDot } from "@/components/note-status-dot";
 import { NoteMenu } from "@/components/note-menu";
+import { DragReorderProvider, DragRow, useDragReorder } from "@/components/drag-reorder";
 import { ListFilterSheet } from "@/components/list-filter-sheet";
-import { activeFilterCount, DEFAULT_SORT, parseSort, SORT_LABEL, tagChoices, type ListSort } from "@/lib/list-filter";
+import {
+  activeFilterCount,
+  DEFAULT_SORT,
+  listPrefKey,
+  parseSortBy,
+  parseTagIds,
+  PINNED_CHIP,
+  SORT_LABELS,
+  SOURCE_CHIP,
+  tagChoices,
+  type FilterPinned,
+  type FilterSource,
+  type SortBy,
+} from "@/lib/list-filter";
 
 
 export function NotesPanel({
@@ -67,35 +81,53 @@ export function NotesPanel({
   const [refreshing, setRefreshing] = useState(false);
   const [menuNote, setMenuNote] = useState<CombinedNote | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  // Sort and the tag filter: remembered per account (or for local notes).
+  // Sort and the tag filter: remembered per account (the web's keys, in
+  // this phone's prefs); source and pinned last for the session, as on the web.
   const drawer = useDrawer();
-  const scope = notes.accountId ?? "local";
-  const readTags = () => {
-    try {
-      return JSON.parse(notes.getPref(`${TAG_FILTER_PREF}:${scope}`) ?? "[]") as string[];
-    } catch {
-      return [];
-    }
-  };
-  const [sort, setSortState] = useState<ListSort>(() => parseSort(notes.getPref(`${SORT_PREF}:${scope}`)));
-  const [tagFilter, setTagFilterState] = useState<string[]>(readTags);
+  const account = notes.accountId;
+  const [sort, setSortState] = useState<SortBy>(() => parseSortBy(notes.getPref(listPrefKey("sort", account))));
+  const [tagFilter, setTagFilterState] = useState<string[]>(() => parseTagIds(notes.getPref(listPrefKey("tags", account))));
+  const [source, setSource] = useState<FilterSource>("all");
+  const [pinned, setPinned] = useState<FilterPinned>("all");
   const [filterOpen, setFilterOpen] = useState(false);
   useEffect(() => {
-    setSortState(parseSort(notes.getPref(`${SORT_PREF}:${scope}`)));
-    setTagFilterState(readTags());
+    setSortState(parseSortBy(notes.getPref(listPrefKey("sort", account))));
+    setTagFilterState(parseTagIds(notes.getPref(listPrefKey("tags", account))));
+    setSource("all");
+    setPinned("all");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scope]);
-  const setSort = (v: ListSort) => {
+  }, [account]);
+  const setSort = (v: SortBy) => {
     setSortState(v);
-    notes.setPref(`${SORT_PREF}:${scope}`, v === DEFAULT_SORT ? null : v);
+    notes.setPref(listPrefKey("sort", account), v === DEFAULT_SORT ? null : v);
   };
   const setTagFilter = (ids: string[]) => {
     setTagFilterState(ids);
-    notes.setPref(`${TAG_FILTER_PREF}:${scope}`, ids.length ? JSON.stringify(ids) : null);
+    notes.setPref(listPrefKey("tags", account), ids.length ? JSON.stringify(ids) : null);
   };
   // Only tags the account still has (another account's, or deleted ones, drop out).
   const activeTags = useMemo(() => pruneTagFilter(tagFilter, notes.tags), [tagFilter, notes.tags]);
-  const filterCount = activeFilterCount(sort, activeTags);
+  const filterCount = activeFilterCount({ sort, source, pinned, tagIds: activeTags });
+  // Manual sort: hold a note and drag it to reorder (the web's drag); a hold
+  // without moving opens its menu, as a long-press does in the other sorts.
+  const manual = sort === "manual";
+  const drag = useDragReorder<CombinedNote>({
+    enabled: manual,
+    onDrop: (id, targetId) => notes.reorder(id, targetId),
+    onHold: (id) => {
+      const n = notes.getNote(id);
+      if (n) {
+        setMenuNote(n);
+        setMenuOpen(true);
+      }
+    },
+  });
+  const clearAll = () => {
+    setTagFilter([]);
+    setSort(DEFAULT_SORT);
+    setSource("all");
+    setPinned("all");
+  };
 
   // Search, the notebook filter, the tag filter (any of the chosen tags) and
   // the sort: the web's own rules (core listNotes, over the loaded notes).
@@ -106,9 +138,11 @@ export function NotesPanel({
         searchQuery: query,
         activeNotebookId: notebookId,
         filterTagIds: activeTags,
+        filterSource: source,
+        filterPinned: pinned,
         sortBy: sort,
       }),
-    [notes.notes, notes.notebooks, notes.noteTags, query, notebookId, activeTags, sort],
+    [notes.notes, notes.notebooks, notes.noteTags, query, notebookId, activeTags, sort, source, pinned],
   );
   // The sheet's tags: most used first; inside a notebook only the ones used there.
   const tagList = useMemo(() => {
@@ -183,8 +217,20 @@ export function NotesPanel({
       {filterCount > 0 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tagRow} contentContainerStyle={s.tagRowContent} keyboardShouldPersistTaps="handled">
           {sort !== DEFAULT_SORT ? (
-            <Pressable onPress={() => setSort(DEFAULT_SORT)} style={s.activeChip} accessibilityRole="button" accessibilityLabel={`Sorted by ${SORT_LABEL[sort]}. Remove`} hitSlop={4}>
-              <Text style={s.activeChipText}>{SORT_LABEL[sort]}</Text>
+            <Pressable onPress={() => setSort(DEFAULT_SORT)} style={s.activeChip} accessibilityRole="button" accessibilityLabel={`Sorted by ${SORT_LABELS[sort]}. Back to Manual`} hitSlop={4}>
+              <Text style={s.activeChipText}>{SORT_LABELS[sort]}</Text>
+              <IconX size={12} color={theme.colors.ink3} />
+            </Pressable>
+          ) : null}
+          {source !== "all" ? (
+            <Pressable onPress={() => setSource("all")} style={s.activeChip} accessibilityRole="button" accessibilityLabel={`${SOURCE_CHIP[source]} notes only. Remove`} hitSlop={4}>
+              <Text style={s.activeChipText}>{SOURCE_CHIP[source]}</Text>
+              <IconX size={12} color={theme.colors.ink3} />
+            </Pressable>
+          ) : null}
+          {pinned !== "all" ? (
+            <Pressable onPress={() => setPinned("all")} style={s.activeChip} accessibilityRole="button" accessibilityLabel={`${PINNED_CHIP[pinned]} only. Remove`} hitSlop={4}>
+              <Text style={s.activeChipText}>{PINNED_CHIP[pinned]}</Text>
               <IconX size={12} color={theme.colors.ink3} />
             </Pressable>
           ) : null}
@@ -200,10 +246,7 @@ export function NotesPanel({
             );
           })}
           <Pressable
-            onPress={() => {
-              setTagFilter([]);
-              setSort(DEFAULT_SORT);
-            }}
+            onPress={clearAll}
             accessibilityRole="button"
             accessibilityLabel="Clear filters"
             hitSlop={6}
@@ -218,14 +261,23 @@ export function NotesPanel({
         onClose={() => setFilterOpen(false)}
         sort={sort}
         onSort={setSort}
+        source={source}
+        onSource={setSource}
+        pinned={pinned}
+        onPinned={setPinned}
+        showCloud={notes.signedIn}
+        anyActive={filterCount > 0}
         choices={tagList}
         selected={activeTags}
         onToggleTag={(t) => setTagFilter(activeTags.includes(t.id) ? activeTags.filter((x) => x !== t.id) : [...activeTags, t.id])}
-        onClear={() => setTagFilter([])}
+        onClear={clearAll}
         inNotebook={!!notebookId}
         onNavigate={drawer.close}
       />
+      <View ref={drag.listView} style={{ flex: 1 }} collapsable={false}>
+      <DragReorderProvider api={drag.api}>
       <FlatList
+        {...drag.listProps}
         data={list}
         keyExtractor={(n) => `${n.source}:${n.id}`}
         keyboardShouldPersistTaps="handled"
@@ -254,16 +306,21 @@ export function NotesPanel({
           const active = item.id === notes.activeNoteId;
           const tags = item.source === "supabase" ? tagsOfNote(item.id, notes.noteTags, notes.tags) : [];
           return (
+            <DragRow id={item.id}>
             <Pressable
               onPress={() => onOpen(item)}
-              onLongPress={() => {
-                setMenuNote(item);
-                setMenuOpen(true);
-              }}
+              onLongPress={
+                manual
+                  ? undefined
+                  : () => {
+                      setMenuNote(item);
+                      setMenuOpen(true);
+                    }
+              }
               style={({ pressed }) => [s.row, active && s.rowActive, pressed && s.rowPressed]}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
-              accessibilityHint="Long press for actions"
+              accessibilityHint={manual ? "Hold and drag to reorder; hold for actions" : "Long press for actions"}
             >
               <View style={s.rowTop}>
                 <NoteStatusDot note={item} />
@@ -283,16 +340,18 @@ export function NotesPanel({
                 ))}
               </View>
             </Pressable>
+            </DragRow>
           );
         }}
       />
+      </DragReorderProvider>
+      </View>
       {menuNote ? <NoteMenu note={notes.getNote(menuNote.id) ?? menuNote} visible={menuOpen} onClose={() => setMenuOpen(false)} /> : null}
     </View>
   );
 }
 
-const TAG_FILTER_PREF = "tagFilter";
-const SORT_PREF = "listSort";
+
 
 
 /**

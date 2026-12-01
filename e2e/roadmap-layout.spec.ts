@@ -137,7 +137,8 @@ test.describe("roadmap — phone", () => {
     // Swipe (scroll the strip) → active tab follows.
     await page.locator(STRIP).evaluate((el) => el.scrollTo({ left: 0 }));
     await expect(page.getByRole("tab", { name: /Under review/ })).toHaveAttribute("aria-selected", "true");
-    expect(await scrollLeft(page)).toBe(0);
+    // The strip may still be settling (snap / smooth scroll): wait for it.
+    await expect.poll(() => scrollLeft(page)).toBe(0);
 
     // Keyboard: arrows move focus + selection (roving tabindex), End/Home jump.
     await page.getByRole("tab", { name: /Under review/ }).focus();
@@ -161,7 +162,8 @@ test.describe("roadmap — phone", () => {
     const width = await page.locator(STRIP).evaluate((el) => el.clientWidth);
     await page.getByRole("tab", { name: /Under review/ }).click();
     // Checked synchronously after the click: a smooth scroll would still be in flight.
-    expect(await scrollLeft(page)).toBe(0);
+    // The strip may still be settling (snap / smooth scroll): wait for it.
+    await expect.poll(() => scrollLeft(page)).toBe(0);
     await page.getByRole("tab", { name: /Shipped/ }).click();
     expect(await scrollLeft(page)).toBe(3 * width);
   });

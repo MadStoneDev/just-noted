@@ -23,9 +23,9 @@ import NotebookNavList from "@/components/notebook-nav-list";
 import SharedNavList from "@/components/shared-nav-list";
 import NoteCard from "@/components/notes/note-card";
 import TagPicker from "@/components/tag-picker";
-import { SORT_LABELS, SOURCE_LABELS } from "@/lib/filter-notes";
+import { DEFAULT_SORT, PINNED_OPTIONS, SORT_OPTIONS, SOURCE_OPTIONS } from "@justnoted/core/list-options";
 import NotebookModal from "@/components/notebook-modal";
-import TagFilter from "@/components/tag-filter";
+import TagFilter, { useNotesViewTagChoices } from "@/components/tag-filter";
 import { bulkGetNoteTags } from "@/app/actions/tagActions";
 import BulkActionBar from "@/components/bulk-action-bar";
 import { getCoverPreviewStyle } from "@/lib/notebook-covers";
@@ -75,6 +75,8 @@ interface SidebarProps {
   onOpenShared?: (shortcode: string) => void;
   onTogglePin?: (noteId: string, isPinned: boolean) => void;
   onTransferNote?: (noteId: string, targetSource: "redis" | "supabase") => void;
+  /** Manual sort: drag `draggedId` onto `targetId` (see NotesOperations.reorderByDrag). */
+  onReorderNote?: (draggedId: string, targetId: string) => void;
   /** Shortcode of the shared note currently open, for the active highlight. */
   activeShortcode?: string | null;
   /** True when the notifications main-area view is open (hides the list). */
@@ -86,7 +88,7 @@ interface SidebarProps {
 }
 
 
-export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMoveNote, onOpenTrash, onNewNote, onOpenShared, onTogglePin, onTransferNote, activeShortcode, notificationsActive, notifUnread = 0, onOpenNotifications }: SidebarProps) {
+export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMoveNote, onOpenTrash, onNewNote, onOpenShared, onTogglePin, onTransferNote, onReorderNote, activeShortcode, notificationsActive, notifUnread = 0, onOpenNotifications }: SidebarProps) {
   const { sc: shortcutLabel } = useShortcut();
   // Id-scoped / shallow selector (B8/D13): subscribe to exactly the slices this
   // component reads, compared shallowly, so a store write the sidebar doesn't
@@ -278,6 +280,9 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
   }, []);
 
   const filteredNotes = getFilteredNotes();
+  const tagChoiceCount = useNotesViewTagChoices().length;
+  // Drag to reorder only where the order shown IS the manual order.
+  const canReorder = sortBy === DEFAULT_SORT && !selectMode && !!onReorderNote;
   const hasActiveFilters = searchQuery || filterSource !== "all" || filterPinned !== "all" || activeNotebookId !== null || filterTagIds.length > 0;
   // Count of active filter dimensions (for the rail badge)
   const activeFilterCount =
@@ -368,9 +373,10 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
     setNotebooksLoading(true);
     setTagsLoading(true);
     try {
-      const { notebooks, tags, counts, looseCount } = await fetchSidebar();
+      const { notebooks, tags, counts, looseCount, sharedTagIds } = await fetchSidebar();
       setNotebooks(notebooks);
       setTags(tags);
+      useNotesStore.getState().setSharedTagIds(sharedTagIds);
       updateNotebookCounts(counts, looseCount);
     } catch (error) {
       console.error("Failed to load sidebar data:", error);
@@ -957,13 +963,13 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                 placement="bottom-start"
                 trigger={
                   <button className="shrink-0 flex items-center gap-1 px-3 h-11 md:px-2 md:h-7 rounded-[var(--radius-6)] text-[12px] border border-[var(--color-border-control)] text-[var(--color-ink-3)] hover:bg-[var(--color-raised-soft)] transition-colors">
-                    {SORT_LABELS[sortBy]}
+                    {SORT_OPTIONS.find((o) => o.value === sortBy)?.label}
                     <IconChevronDown size={12} className="opacity-60" />
                   </button>
                 }
               >
-                {(Object.keys(SORT_LABELS) as (keyof typeof SORT_LABELS)[]).map((v) => (
-                  <DropdownItem key={v} onClick={() => setSortBy(v)}>{SORT_LABELS[v]}</DropdownItem>
+                {SORT_OPTIONS.map((o) => (
+                  <DropdownItem key={o.value} onClick={() => setSortBy(o.value)}>{o.label}</DropdownItem>
                 ))}
               </Dropdown>
 
@@ -977,13 +983,14 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                         : "border-[var(--color-border-control)] text-[var(--color-ink-3)] hover:bg-[var(--color-raised-soft)]"
                     }`}
                   >
-                    {SOURCE_LABELS[filterSource]}
+                    {/* Closed, "All" alone would be unclear: say what it's all of. */}
+                    {filterSource === "all" ? "All sources" : SOURCE_OPTIONS.find((o) => o.value === filterSource)?.label}
                     <IconChevronDown size={12} className="opacity-60" />
                   </button>
                 }
               >
-                {(Object.keys(SOURCE_LABELS) as (keyof typeof SOURCE_LABELS)[]).map((v) => (
-                  <DropdownItem key={v} onClick={() => setFilterSource(v)}>{SOURCE_LABELS[v]}</DropdownItem>
+                {SOURCE_OPTIONS.map((o) => (
+                  <DropdownItem key={o.value} onClick={() => setFilterSource(o.value)}>{o.label}</DropdownItem>
                 ))}
               </Dropdown>
 
@@ -1070,6 +1077,8 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                   return (
                   <li
                     key={note.id}
+                    // Always draggable (a note can be dropped on a notebook in
+                    // the tree / grid); reordering only in the Manual sort.
                     draggable={!selectMode}
                     onDragStart={(e) => {
                       setDraggedNoteId(note.id);
@@ -1079,25 +1088,21 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                       e.dataTransfer.setData("application/x-jn-note", note.id);
                     }}
                     onDragOver={(e) => {
+                      if (!canReorder || !draggedNoteId) return;
                       e.preventDefault();
-                      if (draggedNoteId && note.id !== draggedNoteId) setDragOverNoteId(note.id);
+                      if (note.id !== draggedNoteId) setDragOverNoteId(note.id);
                     }}
                     onDragLeave={() => setDragOverNoteId(null)}
                     onDrop={(e) => {
-                      e.preventDefault();
                       setDragOverNoteId(null);
-                      if (!draggedNoteId || draggedNoteId === note.id) return;
-                      // Reorder: move dragged note to this position
-                      const { notes: allNotes, optimisticReorderNotes } = useNotesStore.getState();
-                      const from = allNotes.findIndex(n => n.id === draggedNoteId);
-                      const to = allNotes.findIndex(n => n.id === note.id);
-                      if (from !== -1 && to !== -1) {
-                        const reordered = [...allNotes];
-                        const [moved] = reordered.splice(from, 1);
-                        reordered.splice(to, 0, moved);
-                        optimisticReorderNotes(reordered.map((n, i) => ({ ...n, order: i })));
-                      }
+                      if (!canReorder || !draggedNoteId) return;
+                      e.preventDefault();
+                      const dragged = draggedNoteId;
                       setDraggedNoteId(null);
+                      if (dragged === note.id) return;
+                      // Moves it within the full manual list (so hidden notes'
+                      // orders never collide) and saves what changed.
+                      onReorderNote?.(dragged, note.id);
                     }}
                     onDragEnd={() => { setDraggedNoteId(null); setDragOverNoteId(null); }}
                     className={dragOverNoteId === note.id ? "border-t border-[var(--color-accent-text)]" : ""}
@@ -1132,7 +1137,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                         </span>
                       )}
                       {/* Drag handle — absolute so it doesn't consume left space */}
-                      {!selectMode && (
+                      {canReorder && (
                         <div className="absolute left-0.5 top-3 cursor-grab opacity-0 group-hover/note:opacity-30 transition-opacity">
                           <IconGripVertical size={10} />
                         </div>
@@ -1317,15 +1322,9 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                   <div>
                     <div className="text-label font-medium uppercase tracking-wider text-[var(--color-ink-5)] mb-2">Sort</div>
                     <div className="flex flex-wrap gap-2">
-                      {([
-                        ["manual", "Manual"],
-                        ["edited", "Last edited"],
-                        ["created", "Created"],
-                        ["title", "Title A–Z"],
-                        ["notebook", "Notebook"],
-                      ] as const).map(([val, label]) => (
-                        <FilterButton key={val} active={sortBy === val} onClick={() => setSortBy(val as any)}>
-                          {label}
+                      {SORT_OPTIONS.map((o) => (
+                        <FilterButton key={o.value} active={sortBy === o.value} onClick={() => setSortBy(o.value)}>
+                          {o.label}
                         </FilterButton>
                       ))}
                     </div>
@@ -1334,32 +1333,30 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                   <div>
                     <div className="text-label font-medium uppercase tracking-wider text-[var(--color-ink-5)] mb-2">Source</div>
                     <div className="flex flex-wrap gap-2">
-                      <FilterButton active={filterSource === "all"} onClick={() => setFilterSource("all")}>All</FilterButton>
-                      <FilterButton active={filterSource === "local"} onClick={() => setFilterSource("local")}>
-                        <IconDeviceDesktop size={14} />Local
-                      </FilterButton>
-                      {isAuthenticated && (
-                        <FilterButton active={filterSource === "cloud"} onClick={() => setFilterSource("cloud")}>
-                          <IconCloud size={14} />Cloud
+                      {SOURCE_OPTIONS.filter((o) => o.value !== "cloud" || isAuthenticated).map((o) => (
+                        <FilterButton key={o.value} active={filterSource === o.value} onClick={() => setFilterSource(o.value)}>
+                          {o.value === "local" && <IconDeviceDesktop size={14} />}
+                          {o.value === "cloud" && <IconCloud size={14} />}
+                          {o.label}
                         </FilterButton>
-                      )}
+                      ))}
                     </div>
                   </div>
                   {/* Pinned */}
                   <div>
                     <div className="text-label font-medium uppercase tracking-wider text-[var(--color-ink-5)] mb-2">Pinned</div>
                     <div className="flex flex-wrap gap-2">
-                      <FilterButton active={filterPinned === "all"} onClick={() => setFilterPinned("all")}>All</FilterButton>
-                      <FilterButton active={filterPinned === "pinned"} onClick={() => setFilterPinned("pinned")}>
-                        <IconPinFilled size={14} />Pinned
-                      </FilterButton>
-                      <FilterButton active={filterPinned === "unpinned"} onClick={() => setFilterPinned("unpinned")}>
-                        <IconPin size={14} />Unpinned
-                      </FilterButton>
+                      {PINNED_OPTIONS.map((o) => (
+                        <FilterButton key={o.value} active={filterPinned === o.value} onClick={() => setFilterPinned(o.value)}>
+                          {o.value === "pinned" && <IconPinFilled size={14} />}
+                          {o.value === "unpinned" && <IconPin size={14} />}
+                          {o.label}
+                        </FilterButton>
+                      ))}
                     </div>
                   </div>
                   {/* Tags */}
-                  {isAuthenticated && tags.length > 0 && (
+                  {isAuthenticated && tagChoiceCount > 0 && (
                     <div>
                       <div className="text-label font-medium uppercase tracking-wider text-[var(--color-ink-5)] mb-2">Tags</div>
                       <TagFilter />
