@@ -3,6 +3,7 @@ import {
   buildNotebookTree,
   countNotesByNotebook,
   filterAndSortNotes,
+  listNotes,
   formatWhen,
   isPrivateNotebook,
   notebookDotColour,
@@ -23,6 +24,7 @@ import {
   IconPin,
   IconPlus,
   IconSearch,
+  IconAdjustmentsHorizontal,
   IconTag,
   IconTrash,
   IconX,
@@ -43,6 +45,8 @@ import { useTheme, type Theme } from "@/theme";
 import { showAlert } from "@/components/dialog";
 import { NoteStatusDot } from "@/components/note-status-dot";
 import { NoteMenu } from "@/components/note-menu";
+import { ListFilterSheet } from "@/components/list-filter-sheet";
+import { activeFilterCount, DEFAULT_SORT, parseSort, SORT_LABEL, tagChoices, type ListSort } from "@/lib/list-filter";
 
 
 export function NotesPanel({
@@ -63,34 +67,58 @@ export function NotesPanel({
   const [refreshing, setRefreshing] = useState(false);
   const [menuNote, setMenuNote] = useState<CombinedNote | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [tagFilter, setTagFilterState] = useState<string[]>(() => {
+  // Sort and the tag filter: remembered per account (or for local notes).
+  const drawer = useDrawer();
+  const scope = notes.accountId ?? "local";
+  const readTags = () => {
     try {
-      return JSON.parse(notes.getPref(TAG_FILTER_PREF) ?? "[]") as string[];
+      return JSON.parse(notes.getPref(`${TAG_FILTER_PREF}:${scope}`) ?? "[]") as string[];
     } catch {
       return [];
     }
-  });
+  };
+  const [sort, setSortState] = useState<ListSort>(() => parseSort(notes.getPref(`${SORT_PREF}:${scope}`)));
+  const [tagFilter, setTagFilterState] = useState<string[]>(readTags);
+  const [filterOpen, setFilterOpen] = useState(false);
+  useEffect(() => {
+    setSortState(parseSort(notes.getPref(`${SORT_PREF}:${scope}`)));
+    setTagFilterState(readTags());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope]);
+  const setSort = (v: ListSort) => {
+    setSortState(v);
+    notes.setPref(`${SORT_PREF}:${scope}`, v === DEFAULT_SORT ? null : v);
+  };
   const setTagFilter = (ids: string[]) => {
     setTagFilterState(ids);
-    notes.setPref(TAG_FILTER_PREF, ids.length ? JSON.stringify(ids) : null);
+    notes.setPref(`${TAG_FILTER_PREF}:${scope}`, ids.length ? JSON.stringify(ids) : null);
   };
   // Only tags the account still has (another account's, or deleted ones, drop out).
   const activeTags = useMemo(() => pruneTagFilter(tagFilter, notes.tags), [tagFilter, notes.tags]);
+  const filterCount = activeFilterCount(sort, activeTags);
 
-  // Search, the notebook filter and the tag filter (any of the chosen tags):
-  // the web's own rules (client-side, over the loaded notes).
+  // Search, the notebook filter, the tag filter (any of the chosen tags) and
+  // the sort: the web's own rules (core listNotes, over the loaded notes).
   const list = useMemo(
     () =>
-      query.trim() || notebookId || activeTags.length
-        ? filterAndSortNotes(notes.notes, notes.notebooks, notes.noteTags, {
-            ...DEFAULT_LIST,
-            searchQuery: query,
-            activeNotebookId: notebookId,
-            filterTagIds: activeTags,
-          })
-        : notes.notes,
-    [notes.notes, notes.notebooks, notes.noteTags, query, notebookId, activeTags],
+      listNotes(notes.notes, notes.notebooks, notes.noteTags, {
+        ...DEFAULT_LIST,
+        searchQuery: query,
+        activeNotebookId: notebookId,
+        filterTagIds: activeTags,
+        sortBy: sort,
+      }),
+    [notes.notes, notes.notebooks, notes.noteTags, query, notebookId, activeTags, sort],
   );
+  // The sheet's tags: most used first; inside a notebook only the ones used there.
+  const tagList = useMemo(() => {
+    const scopeIds = (
+      notebookId
+        ? filterAndSortNotes(notes.notes, notes.notebooks, {}, { ...DEFAULT_LIST, activeNotebookId: notebookId })
+        : notes.notes.filter((n) => n.source === "supabase")
+    ).map((n) => n.id);
+    return tagChoices(notes.tags, notes.noteTags, scopeIds, { inNotebook: !!notebookId, selected: activeTags });
+  }, [notes.notes, notes.notebooks, notes.tags, notes.noteTags, notebookId, activeTags]);
   // The filtered notebook was deleted (here or elsewhere): back to all notes.
   const missing = !!notebookId && notebookId !== "loose" && !notes.loading && !notes.notebooks.some((nb) => nb.id === notebookId);
   useEffect(() => {
@@ -123,29 +151,80 @@ export function NotesPanel({
         </View>
       ) : null}
       <LocalNotice />
-      <View style={s.search}>
-        <IconSearch size={16} color={theme.colors.ink4} />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search notes"
-          placeholderTextColor={theme.colors.ink5}
-          style={s.searchInput}
-          returnKeyType="search"
-          autoCorrect={false}
-          accessibilityLabel="Search notes"
-        />
+      <View style={s.searchRow}>
+        <View style={[s.search, s.searchFlex]}>
+          <IconSearch size={16} color={theme.colors.ink4} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search notes"
+            placeholderTextColor={theme.colors.ink5}
+            style={s.searchInput}
+            returnKeyType="search"
+            autoCorrect={false}
+            accessibilityLabel="Search notes"
+          />
+        </View>
+        <Pressable
+          onPress={() => setFilterOpen(true)}
+          style={({ pressed }) => [s.filterBtn, filterCount > 0 && s.filterBtnOn, pressed && s.rowPressed]}
+          accessibilityRole="button"
+          accessibilityLabel={filterCount ? `Sort and filter, ${filterCount} active` : "Sort and filter"}
+          hitSlop={4}
+        >
+          <IconAdjustmentsHorizontal size={20} color={filterCount ? theme.colors.accentText : theme.colors.ink3} strokeWidth={1.8} />
+          {filterCount ? (
+            <View style={s.badge2}>
+              <Text style={s.badge2Text}>{filterCount}</Text>
+            </View>
+          ) : null}
+        </Pressable>
       </View>
-      {notes.signedIn && notes.tags.length > 0 ? (
-        <TagFilterRow
-          active={activeTags}
-          onToggle={(id) => {
-            haptics.select();
-            setTagFilter(activeTags.includes(id) ? activeTags.filter((t) => t !== id) : [...activeTags, id]);
-          }}
-          onClear={() => setTagFilter([])}
-        />
+      {filterCount > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tagRow} contentContainerStyle={s.tagRowContent} keyboardShouldPersistTaps="handled">
+          {sort !== DEFAULT_SORT ? (
+            <Pressable onPress={() => setSort(DEFAULT_SORT)} style={s.activeChip} accessibilityRole="button" accessibilityLabel={`Sorted by ${SORT_LABEL[sort]}. Remove`} hitSlop={4}>
+              <Text style={s.activeChipText}>{SORT_LABEL[sort]}</Text>
+              <IconX size={12} color={theme.colors.ink3} />
+            </Pressable>
+          ) : null}
+          {activeTags.map((id) => {
+            const t = notes.tags.find((x) => x.id === id);
+            if (!t) return null;
+            return (
+              <Pressable key={id} onPress={() => setTagFilter(activeTags.filter((x) => x !== id))} style={s.activeChip} accessibilityRole="button" accessibilityLabel={`Tag ${t.name}. Remove`} hitSlop={4}>
+                <View style={[s.chipDot, { backgroundColor: t.color }]} />
+                <Text style={s.activeChipText}>{t.name}</Text>
+                <IconX size={12} color={theme.colors.ink3} />
+              </Pressable>
+            );
+          })}
+          <Pressable
+            onPress={() => {
+              setTagFilter([]);
+              setSort(DEFAULT_SORT);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Clear filters"
+            hitSlop={6}
+            style={s.tagAction}
+          >
+            <Text style={[s.tagActionText, { color: theme.colors.accentText }]}>Clear</Text>
+          </Pressable>
+        </ScrollView>
       ) : null}
+      <ListFilterSheet
+        visible={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        sort={sort}
+        onSort={setSort}
+        choices={tagList}
+        selected={activeTags}
+        onToggleTag={(t) => setTagFilter(activeTags.includes(t.id) ? activeTags.filter((x) => x !== t.id) : [...activeTags, t.id])}
+        onClear={() => setTagFilter([])}
+        inNotebook={!!notebookId}
+        onNavigate={drawer.close}
+      />
       <FlatList
         data={list}
         keyExtractor={(n) => `${n.source}:${n.id}`}
@@ -213,56 +292,8 @@ export function NotesPanel({
 }
 
 const TAG_FILTER_PREF = "tagFilter";
+const SORT_PREF = "listSort";
 
-/**
- * The tag filter, under the search: one chip per tag (any of the chosen tags
- * shows a note, the web's TagFilter), Clear while some are on, and Manage
- * tags at the end.
- */
-function TagFilterRow({ active, onToggle, onClear }: { active: string[]; onToggle: (id: string) => void; onClear: () => void }) {
-  const notes = useNotes();
-  const drawer = useDrawer();
-  const theme = useTheme();
-  const s = styles(theme);
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tagRow} contentContainerStyle={s.tagRowContent} keyboardShouldPersistTaps="handled">
-      {notes.tags.map((t) => {
-        const on = active.includes(t.id);
-        return (
-          <Pressable
-            key={t.id}
-            onPress={() => onToggle(t.id)}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked: on }}
-            accessibilityLabel={`Filter by tag ${t.name}`}
-            hitSlop={4}
-            style={!on && active.length > 0 ? s.tagOff : undefined}
-          >
-            <TagChip tag={t} active={on} size="md" />
-          </Pressable>
-        );
-      })}
-      {active.length ? (
-        <Pressable onPress={onClear} accessibilityRole="button" accessibilityLabel="Clear tag filter" hitSlop={6} style={s.tagAction}>
-          <Text style={s.tagActionText}>Clear</Text>
-        </Pressable>
-      ) : null}
-      <Pressable
-        onPress={() => {
-          drawer.close();
-          router.push("/tags");
-        }}
-        accessibilityRole="button"
-        accessibilityLabel="Manage tags"
-        hitSlop={6}
-        style={s.tagAction}
-      >
-        <IconTag size={14} color={theme.colors.accentText} />
-        <Text style={[s.tagActionText, { color: theme.colors.accentText }]}>Manage tags</Text>
-      </Pressable>
-    </ScrollView>
-  );
-}
 
 /**
  * Where local notes live, at the top of the list: not signed in, the notice
@@ -598,6 +629,45 @@ const styles = ({ colors, space, type, radius }: Theme) =>
       borderColor: colors.hairline,
     },
     searchInput: { flex: 1, paddingVertical: 8, color: colors.ink, fontSize: type.body },
+    searchRow: { flexDirection: "row", alignItems: "center", gap: space.sm, marginHorizontal: space.lg, marginBottom: space.sm },
+    searchFlex: { flex: 1, marginHorizontal: 0, marginBottom: 0 },
+    filterBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: radius.md,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.raised,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+    },
+    filterBtnOn: { backgroundColor: colors.accentTint, borderColor: colors.accentTintBorder },
+    badge2: {
+      position: "absolute",
+      top: -4,
+      right: -4,
+      minWidth: 18,
+      height: 18,
+      borderRadius: 9,
+      paddingHorizontal: 4,
+      backgroundColor: colors.accentFill,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    badge2Text: { color: colors.accentOnFill, fontSize: 11, fontWeight: "700" },
+    activeChip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      paddingHorizontal: space.sm,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: colors.raised,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.hairline,
+    },
+    activeChipText: { color: colors.ink2, fontSize: type.label, fontWeight: "600" },
+    chipDot: { width: 8, height: 8, borderRadius: 4 },
     row: { paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
     rowActive: { backgroundColor: colors.accentTint },
     rowPressed: { backgroundColor: colors.raisedSoft },

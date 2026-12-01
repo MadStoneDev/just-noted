@@ -51,6 +51,8 @@ export interface ServerList {
   /** The account's tags, and which notes carry them. */
   tags?: Tag[];
   noteTags?: Record<string, string[]>;
+  /** Tags I use on notes shared with me (the Shared view's; not listed in Notes). */
+  sharedTagIds?: string[];
 }
 
 /** A history snapshot at most this often per note, after a confirmed save (the web's 5 minutes). */
@@ -633,7 +635,7 @@ export class SyncEngine {
 
     this.store.replaceNotes(list.notes.map((n) => ({ ...n, source: this.store.source })));
     if (list.notebooks) this.store.replaceNotebooks(list.notebooks);
-    if (list.tags) this.store.replaceTags(list.tags, list.noteTags ?? {});
+    if (list.tags) this.store.replaceTags(list.tags, list.noteTags ?? {}, list.sharedTagIds ?? []);
 
     // Tell the editor about server changes to a note it may be showing.
     for (const n of list.notes) {

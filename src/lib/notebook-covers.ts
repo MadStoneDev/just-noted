@@ -1,35 +1,9 @@
 import { CoverType } from "@/types/notebook";
+import { NOTEBOOK_COVER_COLOURS } from "@justnoted/core/notebook-tree";
 
-// Predefined solid colors for notebook covers
-export const COVER_COLORS = [
-  // Row 1 - Vibrant
-  "#ef4444", // Red
-  "#f97316", // Orange
-  "#eab308", // Yellow
-  "#22c55e", // Green
-  "#14b8a6", // Teal
-  "#3b82f6", // Blue
-  "#8b5cf6", // Violet
-  "#ec4899", // Pink
-  // Row 2 - Muted/Dark
-  "#dc2626", // Dark Red
-  "#ea580c", // Dark Orange
-  "#ca8a04", // Dark Yellow
-  "#16a34a", // Dark Green
-  "#0d9488", // Dark Teal
-  "#2563eb", // Dark Blue
-  "#7c3aed", // Dark Violet
-  "#db2777", // Dark Pink
-  // Row 3 - Neutrals
-  "#6b7280", // Gray
-  "#4b5563", // Dark Gray
-  "#374151", // Darker Gray
-  "#1f2937", // Almost Black
-  "#78716c", // Stone
-  "#57534e", // Warm Gray
-  "#44403c", // Brown Gray
-  "#292524", // Near Black
-];
+// Predefined solid colors for notebook covers: one list, shared with the app
+// (packages/core NOTEBOOK_COVER_COLOURS), in the picker's order.
+export const COVER_COLORS: string[] = NOTEBOOK_COVER_COLOURS.map((c) => c.hex);
 
 // Predefined gradients for notebook covers
 export const COVER_GRADIENTS = [

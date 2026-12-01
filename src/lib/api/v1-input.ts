@@ -2,6 +2,7 @@
 // shapes are checked here; the rules (name length, description, goal, nesting,
 // the plan's caps) are the services' (lib/notebooks-service.ts,
 // lib/versions-service.ts), the same code the web runs.
+import { isCoverHex } from "@justnoted/core/notebook-tree";
 import {
   NOTEBOOK_COLOURS,
   type CreateNotebookInput,
@@ -39,6 +40,13 @@ function common(b: Body, out: CreateNotebookInput | UpdateNotebookInput): string
   if (b.isPrivate !== undefined) {
     if (typeof b.isPrivate !== "boolean") return "Invalid isPrivate";
     out.isPrivate = b.isPrivate;
+  }
+  // A flat colour cover (the web editor's colour swatches). Gradient, photo
+  // and uploaded covers stay on the web for now.
+  if (b.coverType !== undefined || b.coverValue !== undefined) {
+    if (b.coverType !== "color" || !isCoverHex(b.coverValue)) return "Invalid cover colour";
+    out.coverType = "color";
+    out.coverValue = b.coverValue;
   }
   if (b.description !== undefined) {
     if (b.description !== null && typeof b.description !== "string") return "Invalid description";

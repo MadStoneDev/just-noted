@@ -21,3 +21,22 @@ export function switchSettled(target: string | null, activeAccount: string | nul
   if (!target) return true;
   return activeAccount === target && (hasNotes || firstLoadDone);
 }
+
+/** Where each space keeps its open note (SQLite meta). */
+export const ACTIVE_NOTE_KEY = "activeNoteId";
+
+export interface NotePlace {
+  /** The space the id belongs to ("local" or the account id). */
+  key: string;
+  id: string | null;
+}
+
+/**
+ * The open note for the space on screen, available on the very first render
+ * (so nothing can mistake "not read yet" for "nothing open" and replace it).
+ * After a switch, until the new space's own choice is set, its remembered
+ * note is read straight from its store.
+ */
+export function resolvePlace(place: NotePlace, spaceKey: string, readStored: () => string | null): string | null {
+  return place.key === spaceKey ? place.id : readStored();
+}

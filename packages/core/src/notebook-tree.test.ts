@@ -55,10 +55,15 @@ describe("notebook tree", () => {
 });
 
 describe("notebook colour dot", () => {
-  it("uses the colour, then a legacy flat cover, else nothing", async () => {
-    const { notebookDotColour } = await import("./notebook-tree");
+  it("uses the flat colour cover (what the editor sets), then the named colour, else nothing", async () => {
+    const { notebookDotColour, NOTEBOOK_COVER_COLOURS } = await import("./notebook-tree");
     expect(notebookDotColour({ colour: "pink" })).toBe("#EC4899");
     expect(notebookDotColour({ colour: undefined, coverType: "color", coverValue: "#123456" })).toBe("#123456");
+    // A colour changed in the editor wins over the stale backfilled name.
+    expect(notebookDotColour({ colour: "violet", coverType: "color", coverValue: "#14b8a6" })).toBe("#14b8a6");
+    expect(notebookDotColour({ colour: "blue", coverType: "gradient", coverValue: "linear-gradient(x)" })).toBe("#3B82F6");
+    expect(NOTEBOOK_COVER_COLOURS).toHaveLength(24);
+    expect(NOTEBOOK_COVER_COLOURS[0].hex).toBe("#ef4444");
     expect(notebookDotColour({ coverType: "gradient", coverValue: "linear-gradient(x)" })).toBeNull();
   });
 });

@@ -72,3 +72,4 @@ export { default as IconDeviceMobile } from "@tabler/icons-react-native/IconDevi
 export { default as IconServer } from "@tabler/icons-react-native/IconServer";
 export { default as IconSparkles } from "@tabler/icons-react-native/IconSparkles";
 export { default as IconSunMoon } from "@tabler/icons-react-native/IconSunMoon";
+export { default as IconAdjustmentsHorizontal } from "@tabler/icons-react-native/IconAdjustmentsHorizontal";

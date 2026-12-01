@@ -22,6 +22,9 @@ describe("v1 input parsing", () => {
     expect(parseUpdateNotebook({ parentId: null, sortIndex: 2, displayOrder: 0 })).toEqual({ ok: true, value: { parentId: null, sortIndex: 2, displayOrder: 0 } });
     expect(parseUpdateNotebook({ isPrivate: false, isHidden: false })).toEqual({ ok: true, value: { isPrivate: false, isHidden: false } });
     expect(parseUpdateNotebook({ isHidden: "no" })).toEqual({ ok: false, error: "Invalid isHidden" });
+    expect(parseUpdateNotebook({ coverType: "color", coverValue: "#14b8a6" })).toEqual({ ok: true, value: { coverType: "color", coverValue: "#14b8a6" } });
+    expect(parseUpdateNotebook({ coverType: "photo", coverValue: "/covers/x.jpg" })).toEqual({ ok: false, error: "Invalid cover colour" });
+    expect(parseUpdateNotebook({ coverType: "color", coverValue: "red; drop" })).toEqual({ ok: false, error: "Invalid cover colour" });
     expect(parseUpdateNotebook({ sortIndex: -1 })).toEqual({ ok: false, error: "Invalid sortIndex" });
     expect(parseUpdateNotebook({ goal: 5 })).toEqual({ ok: false, error: "Invalid goal" });
     expect(parseUpdateNotebook({})).toEqual({ ok: false, error: "Invalid data: no fields" });

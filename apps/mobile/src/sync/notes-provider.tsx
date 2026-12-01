@@ -41,7 +41,8 @@ import { accountApi } from "./api";
 import { SyncEngine, type SyncState } from "./engine";
 import { editTarget, writeParkedEdit } from "./route-edit";
 import { prepareSignOut, prepareSwitch, type SignOutCheck } from "./session-flow";
-import { switchSettled } from "./account-place";
+import { myTags } from "@/lib/list-filter";
+import { ACTIVE_NOTE_KEY, resolvePlace, switchSettled, type NotePlace } from "./account-place";
 import type { FieldsPatch } from "./space-store";
 import { moveLocalNotesToAccount } from "./move-local";
 import { accountStore, localStore } from "./sqlite";
@@ -133,8 +134,10 @@ export interface NotesApi {
   deleteNotebook: (id: string) => Promise<NotebookResult>;
   /** Move a note into a notebook (null: loose). Queued: works offline. */
   moveNote: (note: CombinedNote, notebookId: string | null) => void;
-  /** Tags (account). */
+  /** My tags (account): not the ones only used on notes shared with me. */
   tags: Tag[];
+  /** Every tag the account owns (the vocabulary: duplicate checks, the Shared view later). */
+  allTags: Tag[];
   noteTags: Record<string, string[]>;
   createTag: (name: string, color?: string) => Promise<{ ok: true; id?: string } | { ok: false; error: string }>;
   updateTag: (id: string, patch: { name?: string; color?: string }) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -201,7 +204,14 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   const [firstFetchDone, setFirstFetchDone] = useState<{ guest: boolean; account: boolean }>({ guest: true, account: false });
   const remoteCbs = useRef(new Set<(n: CombinedNote) => void>());
   const movedCbs = useRef(new Set<(a: string, b: string) => void>());
-  const [activeNoteId, setActiveNoteIdState] = useState<string | null>(null);
+  // The open note, per space. Read from SQLite DURING render, not in an
+  // effect: React runs the screens' effects before this provider's, and the
+  // main screen's "nothing open: open the top note" ran first on every cold
+  // start and overwrote the remembered note (round 5, Q7).
+  const spaceKey = accountId ?? "local";
+  const readPlace = () => (account ?? guest).store.getMeta(ACTIVE_NOTE_KEY);
+  const [place, setPlace] = useState<NotePlace>(() => ({ key: spaceKey, id: readPlace() }));
+  const activeNoteId = resolvePlace(place, spaceKey, readPlace);
   const appActive = useRef(AppState.currentState === "active");
   const [online, setOnline] = useState(true);
   const onlineRef = useRef(true);
@@ -241,7 +251,11 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         changed: bump,
         remoteNote: (n) => remoteCbs.current.forEach((cb) => cb(n)),
         moved: (a, b) => {
-          setActiveNoteIdState((cur) => (cur === a ? b : cur));
+          setPlace((p) => {
+            if (p.id !== a) return p;
+            (account ?? guest).store.setMeta(ACTIVE_NOTE_KEY, b);
+            return { ...p, id: b };
+          });
           movedCbs.current.forEach((cb) => cb(a, b));
         },
         conflict: () => {
@@ -278,21 +292,16 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [switchTarget]);
 
-  // The last open note, per space (restored on launch).
-  useEffect(() => {
-    const key = "activeNoteId";
-    // Each space reopens its own place: an account never falls back to the
-    // local space's last note (a new account opens its own first note).
-    const stored = (account ?? guest).store.getMeta(key);
-    setActiveNoteIdState(stored);
-  }, [account, guest]);
-
+  // Each space reopens its own place: an account never falls back to the
+  // local space's last note (a new account opens its own first note). The id
+  // is written to SQLite synchronously when a note is opened, so it's there
+  // even if the app is killed straight after.
   const setActiveNoteId = useCallback(
     (id: string | null) => {
-      setActiveNoteIdState(id);
-      (account ?? guest).store.setMeta("activeNoteId", id);
+      setPlace({ key: spaceKey, id });
+      (account ?? guest).store.setMeta(ACTIVE_NOTE_KEY, id);
     },
-    [account, guest],
+    [account, guest, spaceKey],
   );
 
   // Realtime (account).
@@ -542,7 +551,12 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         if (n.source !== "supabase") return;
         account?.setFields(n.id, { notebookId });
       },
-      tags: account?.store.tags().tags ?? [],
+      tags: (() => {
+        if (!account) return [];
+        const t = account.store.tags();
+        return myTags(t.tags, t.noteTags, account.notes().filter((n) => !n.deletedAt).map((n) => n.id), t.sharedTagIds);
+      })(),
+      allTags: account?.store.tags().tags ?? [],
       noteTags: account?.store.tags().noteTags ?? {},
       createTag: async (name, color) => {
         if (!account || !accountId) return { ok: false, error: "Sign in to use tags." };

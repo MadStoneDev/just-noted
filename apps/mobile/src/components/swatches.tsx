@@ -44,7 +44,8 @@ export function Swatches<T extends string>({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  // Eight to a row on a phone (the web's picker rows: vibrant, darker, neutrals).
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
   ring: { borderWidth: 2, borderRadius: 20, padding: 2 },
-  swatch: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
+  swatch: { width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center" },
 });

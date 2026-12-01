@@ -682,19 +682,20 @@ export class SpaceStore {
   }
 
   /** The account's tags and which notes carry them (cached server lists). */
-  tags(): { tags: Tag[]; noteTags: Record<string, string[]> } {
+  tags(): { tags: Tag[]; noteTags: Record<string, string[]>; sharedTagIds: string[] } {
     try {
       const raw = this.getMeta("tags");
       if (raw) {
-        const v = JSON.parse(raw) as { tags?: Tag[]; noteTags?: Record<string, string[]> };
-        return { tags: v.tags ?? [], noteTags: v.noteTags ?? {} };
+        const v = JSON.parse(raw) as { tags?: Tag[]; noteTags?: Record<string, string[]>; sharedTagIds?: string[] };
+        return { tags: v.tags ?? [], noteTags: v.noteTags ?? {}, sharedTagIds: v.sharedTagIds ?? [] };
       }
     } catch {}
-    return { tags: [], noteTags: {} };
+    return { tags: [], noteTags: {}, sharedTagIds: [] };
   }
 
-  replaceTags(tags: Tag[], noteTags: Record<string, string[]>): void {
-    this.setMeta("tags", JSON.stringify({ tags, noteTags }));
+  replaceTags(tags: Tag[], noteTags: Record<string, string[]>, sharedTagIds?: string[]): void {
+    const keep = sharedTagIds ?? this.tags().sharedTagIds;
+    this.setMeta("tags", JSON.stringify({ tags, noteTags, sharedTagIds: keep }));
   }
 
   getMeta(key: string): string | null {

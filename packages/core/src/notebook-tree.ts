@@ -82,8 +82,48 @@ export function notesCountLabel(n: number): string {
 /** Device-storage key for the show-private toggle (web localStorage, app SQLite meta). */
 export const SHOW_PRIVATE_NOTEBOOKS_KEY = "jn_show_private_notebooks";
 
-// The notebook's colour dot (03-notebooks.md §9, dark values), with the
-// legacy flat-colour cover as a fallback. Null: use the accent colour.
+// The web's notebook colours: the cover picker's solid colours, in its order
+// (src/lib/notebook-covers.ts re-exports this list). Three rows of eight:
+// vibrant, darker, neutrals. Choosing one sets cover_type "color" and
+// cover_value to the hex, on the web and in the app.
+export const NOTEBOOK_COVER_COLOURS: readonly { hex: string; name: string }[] = [
+  { hex: "#ef4444", name: "Red" },
+  { hex: "#f97316", name: "Orange" },
+  { hex: "#eab308", name: "Yellow" },
+  { hex: "#22c55e", name: "Green" },
+  { hex: "#14b8a6", name: "Teal" },
+  { hex: "#3b82f6", name: "Blue" },
+  { hex: "#8b5cf6", name: "Violet" },
+  { hex: "#ec4899", name: "Pink" },
+  { hex: "#dc2626", name: "Dark red" },
+  { hex: "#ea580c", name: "Dark orange" },
+  { hex: "#ca8a04", name: "Dark yellow" },
+  { hex: "#16a34a", name: "Dark green" },
+  { hex: "#0d9488", name: "Dark teal" },
+  { hex: "#2563eb", name: "Dark blue" },
+  { hex: "#7c3aed", name: "Dark violet" },
+  { hex: "#db2777", name: "Dark pink" },
+  { hex: "#6b7280", name: "Grey" },
+  { hex: "#4b5563", name: "Dark grey" },
+  { hex: "#374151", name: "Darker grey" },
+  { hex: "#1f2937", name: "Almost black" },
+  { hex: "#78716c", name: "Stone" },
+  { hex: "#57534e", name: "Warm grey" },
+  { hex: "#44403c", name: "Brown grey" },
+  { hex: "#292524", name: "Near black" },
+];
+
+const HEX = /^#[0-9a-f]{3}([0-9a-f]{3})?([0-9a-f]{2})?$/i;
+
+/** A colour the notebook editor can store as a flat cover (#rgb / #rrggbb / #rrggbbaa). */
+export function isCoverHex(v: unknown): v is string {
+  return typeof v === "string" && HEX.test(v);
+}
+
+// The notebook's colour dot (03-notebooks.md §9, dark values). A flat colour
+// cover wins: it's what the web's notebook editor sets (and what its grid and
+// notebook view show); the named colour (set once by the redesign backfill,
+// never by the editor) is the fallback. Null: use the accent colour.
 const COLOUR_HEX: Record<string, string> = {
   violet: "#8B7BF0",
   "violet-light": "#A897F7",
@@ -94,7 +134,7 @@ const COLOUR_HEX: Record<string, string> = {
 };
 
 export function notebookDotColour(nb: { colour?: string | null; coverType?: string; coverValue?: string }): string | null {
+  if (nb.coverType === "color" && isCoverHex(nb.coverValue)) return nb.coverValue;
   if (nb.colour && COLOUR_HEX[nb.colour]) return COLOUR_HEX[nb.colour];
-  if (nb.coverType === "color" && nb.coverValue && /^#[0-9a-f]{3,8}$/i.test(nb.coverValue)) return nb.coverValue;
   return null;
 }

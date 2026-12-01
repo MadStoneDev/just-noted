@@ -74,7 +74,8 @@ export function TagPickerSheet({ note, visible, onClose }: { note: CombinedNote 
       showAlert("Tag name", bad);
       return;
     }
-    const existing = notes.tags.find((t) => t.name.toLowerCase() === n.toLowerCase());
+    // The whole vocabulary: a name already used for shared notes is reused, not duplicated.
+    const existing = notes.allTags.find((t) => t.name.toLowerCase() === n.toLowerCase());
     if (existing) {
       setAdding(false);
       setName("");
@@ -82,7 +83,7 @@ export function TagPickerSheet({ note, visible, onClose }: { note: CombinedNote 
       return;
     }
     setBusy("new");
-    const r = await notes.createTag(n, nextTagColour(notes.tags));
+    const r = await notes.createTag(n, nextTagColour(notes.allTags));
     if (!r.ok) {
       setBusy(null);
       showAlert("Couldn't make the tag", tagErrorText(r.error));

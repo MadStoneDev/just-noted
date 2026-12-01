@@ -67,6 +67,9 @@ export interface NoteFields {
 }
 
 export interface CreateNotebookInput {
+  /** A flat colour cover (one of core's NOTEBOOK_COVER_COLOURS, or any hex set on the web). */
+  coverType?: "color";
+  coverValue?: string;
   name: string;
   colour?: NotebookColour;
   isPrivate?: boolean;
@@ -77,6 +80,9 @@ export interface CreateNotebookInput {
 }
 
 export interface UpdateNotebookInput {
+  /** A flat colour cover (one of core's NOTEBOOK_COVER_COLOURS, or any hex set on the web). */
+  coverType?: "color";
+  coverValue?: string;
   name?: string;
   colour?: NotebookColour;
   isPrivate?: boolean;

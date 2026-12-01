@@ -5,7 +5,7 @@
 // a connection, and a Draft account at its cap is refused by the server.
 import {
   isPrivateNotebook,
-  NOTEBOOK_COLOURS,
+  NOTEBOOK_COVER_COLOURS,
   notebookDotColour,
   type Notebook,
   type NotebookColour,
@@ -30,15 +30,16 @@ import { useNotes, type NotebookResult } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 import { showAlert } from "@/components/dialog";
 
-const COLOUR_NAMES: Record<NotebookColour, string> = {
-  violet: "Violet",
-  "violet-light": "Light violet",
-  blue: "Blue",
-  indigo: "Indigo",
-  pink: "Pink",
-  green: "Green",
-};
-const colourHex = (c: NotebookColour) => notebookDotColour({ colour: c }) ?? "#8B7BF0";
+// The web's notebook colours (core NOTEBOOK_COVER_COLOURS, the cover picker's
+// swatches, same order). Stored as a flat colour cover, as the web does.
+const PRESET_HEX = NOTEBOOK_COVER_COLOURS.map((c) => c.hex);
+const colourName = (hex: string) => NOTEBOOK_COVER_COLOURS.find((c) => c.hex.toLowerCase() === hex.toLowerCase())?.name ?? `Colour ${hex}`;
+/** The presets, plus a notebook's own colour from the web if it isn't one of them (so it shows, selected). */
+export function colourChoices(current: string | null): string[] {
+  if (!current || PRESET_HEX.some((h) => h.toLowerCase() === current.toLowerCase())) return PRESET_HEX;
+  return [...PRESET_HEX, current];
+}
+const sameHex = (a: string | null, b: string) => !!a && a.toLowerCase() === b.toLowerCase();
 
 /** A refused change: the plan's cap gets its own title; the server's message either way. */
 export function alertNotebookError(title: string, res: Extract<NotebookResult, { ok: false }>) {
@@ -51,7 +52,7 @@ export function NewNotebookSheet({ visible, onClose, showPrivate }: { visible: b
   const theme = useTheme();
   const s = styles(theme);
   const [name, setName] = useState("");
-  const [colour, setColour] = useState<NotebookColour>("violet");
+  const [colour, setColour] = useState<string>(PRESET_HEX[6]);
   const [isPrivate, setIsPrivate] = useState(false);
   const [parentId, setParentId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -72,7 +73,7 @@ export function NewNotebookSheet({ visible, onClose, showPrivate }: { visible: b
     const n = name.trim();
     if (!n || busy) return;
     setBusy(true);
-    const res = await notes.createNotebook({ name: n, colour, isPrivate, parentId });
+    const res = await notes.createNotebook({ name: n, coverType: "color", coverValue: colour, isPrivate, parentId });
     setBusy(false);
     if (!res.ok) {
       alertNotebookError("Couldn't create the notebook", res);
@@ -102,7 +103,7 @@ export function NewNotebookSheet({ visible, onClose, showPrivate }: { visible: b
             accessibilityLabel="Notebook name"
           />
           <Text style={s.label}>Colour</Text>
-          <Swatches values={NOTEBOOK_COLOURS} value={colour} onChange={setColour} colourOf={colourHex} labelOf={(c) => COLOUR_NAMES[c]} />
+          <Swatches values={PRESET_HEX} value={colour} onChange={setColour} colourOf={(h) => h} labelOf={colourName} />
           <View style={s.switchRow}>
             <IconLock size={18} color={theme.colors.ink3} />
             <View style={{ flex: 1 }}>
@@ -245,13 +246,19 @@ export function NotebookActionsSheet({
   } else if (mode === "colour") {
     body = (
       <>
-        <Swatches
-          values={NOTEBOOK_COLOURS}
-          value={nb.colour}
-          onChange={(c) => void update({ colour: c })}
-          colourOf={colourHex}
-          labelOf={(c) => COLOUR_NAMES[c]}
-        />
+        {(() => {
+          const current = nb.coverType === "color" && nb.coverValue ? nb.coverValue : null;
+          const choices = colourChoices(current);
+          return (
+            <Swatches
+              values={choices}
+              value={choices.find((h) => sameHex(current, h)) ?? null}
+              onChange={(hex) => void update({ coverType: "color", coverValue: hex })}
+              colourOf={(h) => h}
+              labelOf={colourName}
+            />
+          );
+        })()}
         <View style={s.actions}>
           <Pressable onPress={() => setMode("menu")} accessibilityRole="button" hitSlop={8}>
             <Text style={s.cancel}>Back</Text>

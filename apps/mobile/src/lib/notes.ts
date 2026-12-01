@@ -30,7 +30,7 @@ export const DEFAULT_LIST: NoteFilterOpts = {
  */
 export async function fetchAccountList(supabase: SupabaseClient, userId: string): Promise<ServerList | null> {
   try {
-    const [notesRes, notebooksRes, tagsRes, noteTagsRes] = await Promise.all([
+    const [notesRes, notebooksRes, tagsRes, noteTagsRes, sharedTagsRes] = await Promise.all([
       supabase
         .from("notes")
         .select("*")
@@ -42,6 +42,9 @@ export async function fetchAccountList(supabase: SupabaseClient, userId: string)
       supabase.from("notebooks").select("*").eq("owner", userId),
       supabase.from("tags").select("*").eq("owner", userId).order("name", { ascending: true }),
       supabase.from("note_tags").select("note_id, tag_id"),
+      // My own tags on notes shared with me (they reuse the tags table): kept
+      // out of the Notes view's tag list.
+      supabase.from("shared_note_tags").select("tag_id").eq("user_id", userId),
     ]);
     if (notesRes.error || notebooksRes.error) return null;
     const out: ServerList = {
@@ -52,6 +55,7 @@ export async function fetchAccountList(supabase: SupabaseClient, userId: string)
     if (!tagsRes.error && !noteTagsRes.error) {
       out.tags = (tagsRes.data as unknown as TagRow[]).map(tagRowToTag);
       out.noteTags = groupNoteTags(noteTagsRes.data as { note_id: string; tag_id: string }[]);
+      out.sharedTagIds = sharedTagsRes.error ? [] : [...new Set((sharedTagsRes.data as { tag_id: string }[]).map((r) => r.tag_id))];
     }
     return out;
   } catch {
