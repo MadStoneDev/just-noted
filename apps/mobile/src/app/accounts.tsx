@@ -117,7 +117,7 @@ export default function Accounts() {
                       : "Its notes are kept on this phone until you sign in again."}
                   </Text>
                   <View style={[s.inline, { marginTop: 8 }]}>
-                    <Pressable onPress={() => router.push("/sign-in")} accessibilityRole="button" hitSlop={8}>
+                    <Pressable onPress={() => router.push({ pathname: "/sign-in", params: { email: p.email } })} accessibilityRole="button" hitSlop={8}>
                       <Text style={s.accent}>Sign in</Text>
                     </Pressable>
                     <Pressable

@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BackendBadge } from "@/components/backend-badge";
 import { Turnstile } from "@/components/turnstile";
@@ -20,6 +20,7 @@ import { ACCOUNTS_FULL_MESSAGE } from "@/lib/accounts";
 import { useAuth } from "@/lib/auth";
 import { accounts as registry, createSignInClient } from "@/lib/supabase";
 import { useTheme, type Theme } from "@/theme";
+import { useNotes } from "@/sync/notes-provider";
 
 // Email OTP, 6-digit code only (PLAN.md §4): same signInWithOtp / verifyOtp
 // calls as src/app/get-access/actions.ts, without emailRedirectTo, so no
@@ -38,7 +39,8 @@ export default function SignIn() {
   const needsCaptcha = env.turnstileSiteKey.length > 0;
 
   const [step, setStep] = useState<"email" | "code">("email");
-  const [email, setEmail] = useState("");
+  const params = useLocalSearchParams<{ email?: string }>();
+  const [email, setEmail] = useState(typeof params.email === "string" ? params.email : "");
   const [code, setCode] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaKey, setCaptchaKey] = useState(0);
@@ -46,6 +48,7 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
   const auth = useAuth();
+  const notes = useNotes();
   const [supabase] = useState(createSignInClient);
   const full = !registry.canAdd();
 
@@ -92,6 +95,14 @@ export default function SignIn() {
       setError(otpErrorMessage(err?.message ?? "No session", "verify"));
       return;
     }
+    // Another account is active: hand over its last keystrokes and send what
+    // can be sent first (as a switch does), and show "Switching to …" until
+    // the new account's notes are there.
+    const known = auth.accounts.accounts.some((a) => a.id === data.session!.user.id);
+    if (auth.activeId && auth.activeId !== data.session.user.id && (known || registry.canAdd())) {
+      notes.beginSwitch(data.session.user.id);
+      await notes.prepareAccountChange();
+    }
     const added = await auth.addSession(data.session);
     setBusy(false);
     if (!added.ok) {
@@ -124,7 +135,7 @@ export default function SignIn() {
 
           {step === "email" ? (
             <>
-              <Text style={s.heading}>Sign in</Text>
+              <Text style={s.heading}>{auth.activeId ? "Add an account" : "Sign in"}</Text>
               <Text style={s.sub}>We'll email you a 6-digit code. No password needed.</Text>
               <TextInput
                 style={s.input}

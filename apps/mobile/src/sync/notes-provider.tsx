@@ -41,6 +41,7 @@ import { accountApi } from "./api";
 import { SyncEngine, type SyncState } from "./engine";
 import { editTarget, writeParkedEdit } from "./route-edit";
 import { prepareSignOut, prepareSwitch, type SignOutCheck } from "./session-flow";
+import { switchSettled } from "./account-place";
 import type { FieldsPatch } from "./space-store";
 import { moveLocalNotesToAccount } from "./move-local";
 import { accountStore, localStore } from "./sqlite";
@@ -95,6 +96,12 @@ export interface NotesApi {
   checkSignOut: () => Promise<SignOutCheck>;
   /** Switch to another account on this phone (flush and send first). */
   switchAccount: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Before another account becomes active by signing in: flush the editor and send what can be sent. */
+  prepareAccountChange: () => Promise<void>;
+  /** While switching: the account being switched to (its email), until its notes can show. */
+  switchingTo: string | null;
+  /** Show "Switching to …" for this account (sign-in adding an account). */
+  beginSwitch: (accountId: string) => void;
   /** Unsynced notes waiting in another account's file (signed in but not active, or signed out). */
   waitingIn: (accountId: string) => number;
   /** Discard a signed-out account's parked notes (explicit choice only). */
@@ -200,6 +207,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   const onlineRef = useRef(true);
   const editorFlush = useRef<(() => Promise<void>) | null>(null);
   const [plan, setPlan] = useState<PlanInfo | null>(null);
+  const [switchTarget, setSwitchTarget] = useState<string | null>(null);
 
   // The plan (limits shown up front, as on the web). Cached per account for offline.
   const refreshPlan = useCallback(async (): Promise<PlanInfo | null> => {
@@ -258,10 +266,24 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     return () => account?.stop();
   }, [account]);
 
+  // "Switching to …" ends once the target account can show its notes.
+  useEffect(() => {
+    if (switchTarget && switchSettled(switchTarget, accountId, (account?.notes().length ?? 0) > 0, firstFetchDone.account)) setSwitchTarget(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [switchTarget, accountId, firstFetchDone.account, tick]);
+  // Never stuck: give up the screen after a while (offline with nothing cached).
+  useEffect(() => {
+    if (!switchTarget) return;
+    const t = setTimeout(() => setSwitchTarget(null), 12_000);
+    return () => clearTimeout(t);
+  }, [switchTarget]);
+
   // The last open note, per space (restored on launch).
   useEffect(() => {
     const key = "activeNoteId";
-    const stored = (account ?? guest).store.getMeta(key) ?? guest.store.getMeta(key);
+    // Each space reopens its own place: an account never falls back to the
+    // local space's last note (a new account opens its own first note).
+    const stored = (account ?? guest).store.getMeta(key);
     setActiveNoteIdState(stored);
   }, [account, guest]);
 
@@ -431,9 +453,18 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         prepareSignOut({ flushEditor: () => editorFlush.current?.() ?? Promise.resolve(), engine: account, online: () => onlineRef.current }).finally(bump),
       switchAccount: async (id) => {
         if (id === accountId) return { ok: true };
+        setSwitchTarget(id);
         await prepareSwitch({ flushEditor: () => editorFlush.current?.() ?? Promise.resolve(), engine: account, online: () => onlineRef.current });
-        return auth.switchTo(id, onlineRef.current);
+        const r = await auth.switchTo(id, onlineRef.current);
+        if (!r.ok) setSwitchTarget(null);
+        return r;
       },
+      prepareAccountChange: () =>
+        prepareSwitch({ flushEditor: () => editorFlush.current?.() ?? Promise.resolve(), engine: account, online: () => onlineRef.current }),
+      switchingTo: switchSettled(switchTarget, accountId, (account?.notes().length ?? 0) > 0, firstFetchDone.account)
+        ? null
+        : (auth.accounts.accounts.find((a) => a.id === switchTarget)?.email ?? "your account"),
+      beginSwitch: (id) => setSwitchTarget(id),
       waitingIn: (id) => (id === accountId ? (account?.unsyncedCount() ?? 0) : accountStore(id).unsyncedIds().size),
       discardParked: (id) => {
         if (id === accountId || auth.accounts.accounts.some((a) => a.id === id)) return;
@@ -555,7 +586,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     };
     // tick: re-read the stores whenever an engine reports a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, account, guest, accountId, activeNoteId, setActiveNoteId, firstFetchDone, engineFor, online, auth, plan, refreshPlan]);
+  }, [tick, account, guest, accountId, activeNoteId, setActiveNoteId, firstFetchDone, engineFor, online, auth, plan, refreshPlan, switchTarget]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

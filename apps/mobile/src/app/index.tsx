@@ -16,6 +16,7 @@ import { NotebooksPanel, NotesPanel, SharedPanel, TrashButton, type NotebookFilt
 import { Rail, type PanelId } from "@/navigation/rail";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { router } from "expo-router";
+import { firstNoteToOpen } from "@/sync/account-place";
 import { useTheme, type Theme } from "@/theme";
 import { showAlert } from "@/components/dialog";
 
@@ -32,9 +33,16 @@ export default function Main() {
   // A last note that has since been deleted is NOT replaced by another one:
   // the empty state says how to pick or make one (reopen where I left off).
   useEffect(() => {
-    if (!notes.activeNoteId && !notes.loading && notes.notes.length > 0) notes.setActiveNoteId(notes.notes[0].id);
+    if (notes.activeNoteId || notes.loading || notes.switchingTo) return;
+    const first = firstNoteToOpen(notes.notes, notes.signedIn, notes.accountLoading);
+    if (first) notes.setActiveNoteId(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notes.activeNoteId, notes.loading, notes.notes.length]);
+  }, [notes.activeNoteId, notes.loading, notes.notes.length, notes.accountLoading, notes.switchingTo]);
+
+  // Another account: its own place, so no notebook filter carried over.
+  useEffect(() => {
+    setNotebookId(null);
+  }, [notes.accountId]);
 
   // First launch without an account: say once, plainly, where notes live.
   useEffect(() => {
@@ -275,6 +283,12 @@ function EditorScreen({
         </View>
       </HeaderGesture>
       {note ? <NoteMenu note={note} visible={menuOpen} onClose={() => setMenuOpen(false)} /> : null}
+      {notes.switchingTo ? (
+        <View style={[StyleSheet.absoluteFill, s.loading, { zIndex: 10 }]} accessibilityLabel={`Switching to ${notes.switchingTo}`} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={theme.colors.accentText} />
+          <Text style={s.emptyText}>Switching to {notes.switchingTo}…</Text>
+        </View>
+      ) : null}
       {note || notes.loading ? (
         <View style={{ flex: 1 }}>
           <NoteEditor ref={editorRef} note={note} focusOnOpen={focusOnOpen} />

@@ -130,6 +130,32 @@ export function AccountSheet({ visible, onClose, onNavigate }: { visible: boolea
             </Pressable>
           );
         })}
+        {auth.accounts.parked.map((p) => {
+          const n = notes.waitingIn(p.id);
+          return (
+            <Pressable
+              key={p.id}
+              onPress={() => {
+                onClose();
+                onNavigate?.();
+                router.push({ pathname: "/sign-in", params: { email: p.email } });
+              }}
+              style={({ pressed }) => [s.acct, pressed && s.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`${p.email}, signed out${n ? `, ${n} waiting` : ""}. Sign in`}
+            >
+              <View style={[s.miniAvatar, s.miniAvatarIdle]}>
+                <Text style={[s.miniAvatarText, { color: theme.colors.ink4 }]}>{p.email.slice(0, 1).toUpperCase()}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.acctEmail, { color: theme.colors.ink3 }]} numberOfLines={1}>
+                  {p.email}
+                </Text>
+                <Text style={s.acctMeta}>{n ? `Signed out · ${n} waiting · tap to sign in` : "Signed out · tap to sign in"}</Text>
+              </View>
+            </Pressable>
+          );
+        })}
         {accounts.length < MAX_ACCOUNTS ? (
           <Row icon={IconPlus} label="Add account" onPress={() => go("/sign-in")} />
         ) : (
