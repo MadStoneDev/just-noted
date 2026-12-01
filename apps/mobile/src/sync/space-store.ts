@@ -20,6 +20,15 @@
 
 import type { CombinedNote, NoteSource, Notebook } from "@justnoted/core";
 import { conflictStamp, type ConflictCopySpec } from "@justnoted/core/background-conflict";
+import {
+  QUEUE_PROBLEM_RETRIES,
+  collapseQueued,
+  queueBackoffMs,
+  queueStatus,
+  type CollapseDecision,
+  type QueueOpView,
+  type SyncStatus,
+} from "@justnoted/core/outbox-rules";
 
 export interface SqlDb {
   execSync(sql: string): void;
@@ -79,13 +88,25 @@ interface NoteRow {
 
 const SCHEMA_VERSION = 1;
 
-/** Backoff after the Nth failed attempt: 2 s, 4 s, 8 s … capped at 5 minutes. */
-export function backoffMs(attempts: number): number {
-  return Math.min(2000 * 2 ** Math.max(0, attempts - 1), 5 * 60_000);
-}
+/** Backoff after the Nth failed attempt: the web's queue backoff (packages/core outbox-rules). */
+export const backoffMs = queueBackoffMs;
 
-/** After this many failed attempts a note shows "Sync problem" (it keeps retrying). */
-export const SYNC_PROBLEM_AFTER = 5;
+/** After this many failed attempts a note shows "Sync problem" (it keeps retrying). Same as the web. */
+export const SYNC_PROBLEM_AFTER = QUEUE_PROBLEM_RETRIES;
+
+/** How the shared queue rules see one of this outbox's ops. */
+function opView(op: OutboxOp): QueueOpView<number> {
+  switch (op.kind) {
+    case "save":
+      return { id: op.seq, kind: "content", baseVersion: op.baseVersion };
+    case "fields":
+      // One field per op (older builds queued several in one: those never
+      // match a single field, so a newer change is queued after them).
+      return { id: op.seq, kind: "field", field: Object.keys(op.payload).sort().join(",") };
+    default:
+      return { id: op.seq, kind: op.kind };
+  }
+}
 
 export class SpaceStore {
   constructor(
@@ -221,6 +242,20 @@ export class SpaceStore {
     return r ? this.toOp(r) : null;
   }
 
+  private opsFor(noteId: string): OutboxOp[] {
+    return this.db
+      .getAllSync<OutboxRow>("SELECT * FROM outbox WHERE note_id = ? ORDER BY seq", noteId)
+      .map((r) => this.toOp(r));
+  }
+
+  /** Apply the shared collapse rules for a new op on `noteId`; returns the decision (removals done). */
+  private collapse(noteId: string, incoming: Omit<QueueOpView<unknown>, "id">): CollapseDecision<number> & { ops: OutboxOp[] } {
+    const ops = this.opsFor(noteId);
+    const d = collapseQueued(ops.map(opView), incoming);
+    for (const seq of d.remove) this.completeOp(seq);
+    return { ...d, ops };
+  }
+
   private insertOp(noteId: string, kind: OutboxKind, payload: object, now: number, baseVersion: number | null = null, copy: ConflictCopySpec | null = null): void {
     this.db.runSync(
       "INSERT INTO outbox (note_id, kind, payload, base_version, copy_id, copy_stamp, queued_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -279,6 +314,11 @@ export class SpaceStore {
     );
   }
 
+  /** The whole outbox as one state: synced, waiting, or "Sync problem". */
+  status(): SyncStatus {
+    return queueStatus(this.db.getAllSync<{ attempts: number }>("SELECT attempts FROM outbox").map((r) => r.attempts));
+  }
+
   /** Notes with anything queued (shown as "Not synced yet"). */
   unsyncedIds(): Set<string> {
     return new Set(this.db.getAllSync<{ note_id: string }>("SELECT DISTINCT note_id FROM outbox").map((r) => r.note_id));
@@ -299,9 +339,13 @@ export class SpaceStore {
   }
 
   /**
-   * The editor's text, written synchronously (the write-ahead), then queued as
-   * one collapsed save per note: the latest text replaces the queued text, the
-   * base version and the conflicted-copy id stay those of the first queued edit.
+   * The editor's text, written synchronously (the write-ahead), then queued
+   * under the shared collapse rules (packages/core outbox-rules): one save per
+   * note, the latest text replacing the queued text in place. The queued save's
+   * base version and conflicted-copy id stay those of its first edit: the
+   * text was typed on top of that version, whatever server version the cache
+   * has learned of since. A note still waiting for its create gets the text in
+   * the create.
    */
   writeEdit(noteId: string, content: string, now: number): boolean {
     let ok = false;
@@ -314,24 +358,31 @@ export class SpaceStore {
         return;
       }
       this.putNote({ ...note, content, contentFormat: "markdown", updatedAt: now }, now);
-      const create = this.opFor(noteId, "create");
-      if (create) {
-        this.setPayload(create.seq, { ...create.payload, content, contentFormat: "markdown", updatedAt: now });
-        return;
-      }
-      const save = this.opFor(noteId, "save");
+      const queuedSave = this.opFor(noteId, "save");
+      const base = queuedSave?.baseVersion ?? note.version ?? 1;
+      const d = this.collapse(noteId, { kind: "content", baseVersion: base });
       const payload = { content, goal: note.goal ?? 0, goalType: note.goal_type ?? "" };
-      if (save) {
-        this.setPayload(save.seq, payload);
-        this.db.runSync("UPDATE outbox SET next_at = 0 WHERE seq = ?", save.seq);
+      if (d.absorbInto !== null) {
+        const create = d.ops.find((o) => o.seq === d.absorbInto)!;
+        this.setPayload(create.seq, { ...create.payload, content, contentFormat: "markdown", updatedAt: now });
+      } else if (d.replace !== null) {
+        // In place: a save of the older text may be on its way right now, and
+        // saveLanded must still find this op to rebase it.
+        this.setPayload(d.replace, payload);
+        this.db.runSync("UPDATE outbox SET next_at = 0 WHERE seq = ?", d.replace);
       } else {
-        this.insertOp(noteId, "save", payload, now, note.version ?? 1, { id: this.uuid(), stamp: conflictStamp(new Date(now)) });
+        this.insertOp(noteId, "save", payload, now, base, { id: this.uuid(), stamp: conflictStamp(new Date(now)) });
       }
     });
     return ok;
   }
 
-  /** Title, pin, privacy, collapsed, order: applied here, queued as one merged patch per note. */
+  /**
+   * Title, pin, privacy, collapsed, order: applied here at once, then queued
+   * one field per op under the shared rules (a newer value of a field replaces
+   * the queued one; a note still waiting for its create takes the title in
+   * the create).
+   */
   setFields(noteId: string, patch: FieldsPatch, now: number): void {
     this.db.withTransactionSync(() => {
       const note = this.getNote(noteId);
@@ -345,24 +396,28 @@ export class SpaceStore {
       next.updatedAt = now;
       this.putNote(next, note.localEdit ?? null);
       if (this.localOnly) return;
-      const create = this.opFor(noteId, "create");
-      if (create) {
-        const p = create.payload as Partial<CombinedNote>;
-        this.setPayload(create.seq, { ...p, ...patch });
-        return;
+      for (const [key, value] of Object.entries(patch) as [keyof FieldsPatch, unknown][]) {
+        if (value === undefined) continue;
+        const d = this.collapse(noteId, { kind: "field", field: key });
+        if (d.absorbInto !== null) {
+          const create = d.ops.find((o) => o.seq === d.absorbInto)!;
+          this.setPayload(create.seq, { ...create.payload, [key]: value });
+        } else if (d.replace !== null) {
+          this.setPayload(d.replace, { [key]: value });
+        } else {
+          this.insertOp(noteId, "fields", { [key]: value }, now);
+        }
       }
-      const fields = this.opFor(noteId, "fields");
-      // Merge into the queued patch only if nothing else for this note was queued after it.
-      const last = this.db.getFirstSync<{ seq: number }>("SELECT MAX(seq) AS seq FROM outbox WHERE note_id = ?", noteId);
-      if (fields && last?.seq === fields.seq) this.setPayload(fields.seq, { ...fields.payload, ...patch });
-      else this.insertOp(noteId, "fields", patch, now);
     });
   }
 
   /**
-   * Delete (accounts: to Trash; guests: for good). Hidden at once and marked
-   * pending; nothing more is sent for the note. A note that never reached the
-   * server is just dropped here.
+   * Delete (accounts: to Trash; local notes: for good). Hidden at once and
+   * marked pending; nothing queued before it is sent (the shared "delete wins"
+   * rule). The delete itself is always queued, even for a note whose create
+   * hasn't been confirmed: that create may have landed with its answer lost,
+   * and a delete of a note the server never had is answered "not found",
+   * which counts as done.
    */
   deleteNote(noteId: string, now: number): void {
     if (this.localOnly) {
@@ -370,12 +425,7 @@ export class SpaceStore {
       return;
     }
     this.db.withTransactionSync(() => {
-      const neverSent = !!this.opFor(noteId, "create");
-      this.db.runSync("DELETE FROM outbox WHERE note_id = ? AND kind IN ('create', 'save', 'fields')", noteId);
-      if (neverSent) {
-        this.removeNoteRow(noteId);
-        return;
-      }
+      this.collapse(noteId, { kind: "delete" });
       const note = this.getNote(noteId);
       if (note) this.putNote({ ...note, deletedAt: now }, note.localEdit ?? null);
       this.db.runSync("INSERT OR REPLACE INTO pending_deletes (id, at) VALUES (?, ?)", noteId, now);
@@ -387,18 +437,18 @@ export class SpaceStore {
   restoreNote(note: CombinedNote, now: number): void {
     this.db.withTransactionSync(() => {
       this.db.runSync("DELETE FROM pending_deletes WHERE id = ?", note.id);
-      this.db.runSync("DELETE FROM outbox WHERE note_id = ? AND kind = 'delete'", note.id);
+      const d = this.collapse(note.id, { kind: "restore" });
       this.putNote({ ...note, deletedAt: null }, null);
-      this.insertOp(note.id, "restore", {}, now);
+      if (d.replace === null) this.insertOp(note.id, "restore", {}, now);
     });
   }
 
   /** Accounts: delete a trashed note for good. */
   purgeNote(noteId: string, now: number): void {
     this.db.withTransactionSync(() => {
-      this.db.runSync("DELETE FROM outbox WHERE note_id = ? AND kind IN ('save', 'fields', 'restore')", noteId);
+      const d = this.collapse(noteId, { kind: "purge" });
       this.removeNoteRow(noteId);
-      this.insertOp(noteId, "purge", {}, now);
+      if (d.replace === null) this.insertOp(noteId, "purge", {}, now);
     });
   }
 
@@ -437,6 +487,29 @@ export class SpaceStore {
       this.completeOp(seq);
       const note = this.getNote(noteId);
       if (note && note.content === sentContent && !this.opFor(noteId, "save")) this.putNote(note, null);
+    });
+  }
+
+  /**
+   * A background save met a newer server version (the engine's "keep both"):
+   * in one transaction, the note takes the server's copy, the queued text
+   * becomes `copy` (queued as a create), and the save is done. The copy holds
+   * the LATEST queued text, so typing that went in after the send started is
+   * in it too. If the copy already exists (a retry), it isn't made twice.
+   */
+  resolveBackgroundConflict(seq: number, server: CombinedNote, copy: CombinedNote, now: number): void {
+    this.db.withTransactionSync(() => {
+      const r = this.db.getFirstSync<OutboxRow>("SELECT * FROM outbox WHERE seq = ?", seq);
+      const latest = r ? this.toOp(r).payload.content : undefined;
+      this.completeOp(seq);
+      const stillQueued = this.opsFor(server.id).length > 0;
+      const local = this.getNote(server.id);
+      this.putNote({ ...server, source: this.source }, stillQueued ? local?.localEdit ?? null : null);
+      if (!this.getNote(copy.id)) {
+        const made: CombinedNote = { ...copy, content: typeof latest === "string" ? latest : copy.content, source: this.source };
+        this.putNote({ ...made, version: 1 }, now);
+        this.insertOp(made.id, "create", made, now);
+      }
     });
   }
 
@@ -557,6 +630,16 @@ export class SpaceStore {
   removeServerNote(id: string): void {
     if (this.unsyncedIds().has(id)) return;
     this.removeNoteRow(id);
+  }
+
+  /**
+   * Empty this space: a signed-out account's parked notes, discarded by the
+   * user's explicit choice (Settings). Never called by any automatic path.
+   */
+  discardAll(): void {
+    this.db.withTransactionSync(() => {
+      for (const t of ["outbox", "pending_deletes", "notes", "notebooks", "meta"]) this.db.runSync(`DELETE FROM ${t}`);
+    });
   }
 
   // ── notebooks, meta ──────────────────────────────────────────────────────

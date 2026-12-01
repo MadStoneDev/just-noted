@@ -2,9 +2,10 @@
 // the web's use-notes-sync). Foreground only: the socket closes when the app
 // is suspended, and the provider reconciles on every return to the foreground.
 import { supabaseToCombi, type CombinedNote } from "@justnoted/core";
-import { supabase } from "@/lib/supabase";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export function subscribeAccountNotes(
+  supabase: SupabaseClient,
   userId: string,
   onNote: (note: CombinedNote | null, removedId?: string) => void,
 ): () => void {

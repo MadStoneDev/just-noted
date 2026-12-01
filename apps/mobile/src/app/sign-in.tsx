@@ -16,13 +16,18 @@ import { BackendBadge } from "@/components/backend-badge";
 import { Turnstile } from "@/components/turnstile";
 import { env } from "@/lib/env";
 import { otpErrorMessage } from "@/lib/otp-errors";
-import { supabase } from "@/lib/supabase";
+import { ACCOUNTS_FULL_MESSAGE } from "@/lib/accounts";
+import { useAuth } from "@/lib/auth";
+import { accounts as registry, createSignInClient } from "@/lib/supabase";
 import { useTheme, type Theme } from "@/theme";
 
 // Email OTP, 6-digit code only (PLAN.md §4): same signInWithOtp / verifyOtp
 // calls as src/app/get-access/actions.ts, without emailRedirectTo, so no
-// universal-link setup is needed. A successful verify fires onAuthStateChange
-// and the root layout swaps to the notes list.
+// universal-link setup is needed. The code is verified on a sign-in-only
+// client; the new session then becomes that account's own (lib/supabase.ts)
+// and the account is added to the phone (up to five) and made active. Signing
+// in to an account that is already on the phone, or that signed out with
+// notes parked here, brings it back with its notes and its queued edits.
 
 const RESEND_SECONDS = 60;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -40,6 +45,9 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
+  const auth = useAuth();
+  const [supabase] = useState(createSignInClient);
+  const full = !registry.canAdd();
 
   useEffect(() => {
     if (countdown <= 0) return;
@@ -56,6 +64,8 @@ export default function SignIn() {
     const address = email.trim().toLowerCase();
     if (!EMAIL_RE.test(address)) return setError("Please enter a valid email address.");
     if (needsCaptcha && !captchaToken) return setError("Please complete the verification below.");
+    const known = registry.state().accounts.some((a) => a.email.toLowerCase() === address);
+    if (full && !known) return setError(ACCOUNTS_FULL_MESSAGE);
     setError(null);
     setBusy(true);
     const { error: err } = await supabase.auth.signInWithOtp({
@@ -75,11 +85,18 @@ export default function SignIn() {
     if (busy) return;
     setError(null);
     setBusy(true);
-    const { error: err } = await supabase.auth.verifyOtp({ email, token, type: "email" });
-    setBusy(false);
-    if (err) {
+    const { data, error: err } = await supabase.auth.verifyOtp({ email, token, type: "email" });
+    if (err || !data.session) {
+      setBusy(false);
       setCode("");
-      setError(otpErrorMessage(err.message, "verify"));
+      setError(otpErrorMessage(err?.message ?? "No session", "verify"));
+      return;
+    }
+    const added = await auth.addSession(data.session);
+    setBusy(false);
+    if (!added.ok) {
+      setCode("");
+      setError(added.error);
       return;
     }
     // Signed in: back to the notes (this screen is a modal over them).

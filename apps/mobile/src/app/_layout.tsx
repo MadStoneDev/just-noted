@@ -11,11 +11,13 @@ import { useTheme } from "@/theme";
 // Guests use the app without an account (PLAN.md §4), so the notes screen is
 // always there; signing in is a screen on top of it.
 function RootStack() {
-  const { session } = useAuth();
+  const { ready } = useAuth();
   const { colors, scheme } = useTheme();
 
-  if (session === undefined) {
-    // Reading the stored session (Keychain + SQLite) takes a moment on launch.
+  if (!ready) {
+    // Reading the account list (and moving an older build's session) takes a
+    // moment on launch. Only then: switching accounts later never unmounts
+    // the notes (or the editor) underneath.
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.canvas }}>
         <ActivityIndicator color={colors.accentText} />
@@ -38,6 +40,7 @@ function RootStack() {
         <Stack.Screen name="sign-in" options={{ headerShown: false, presentation: "modal" }} />
         <Stack.Screen name="settings" options={{ title: "Settings" }} />
         <Stack.Screen name="trash" options={{ title: "Trash" }} />
+        <Stack.Screen name="accounts" options={{ title: "Accounts" }} />
         <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
       </Stack>
     </NotesProvider>

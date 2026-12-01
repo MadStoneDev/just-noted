@@ -97,23 +97,59 @@ describe("SpaceStore", () => {
     expect(s.getNote("a")!.localEdit).toBeUndefined();
   });
 
-  it("edits to a note still waiting for its create go into the create", () => {
+  it("edits and the title of a note still waiting for its create go into the create (shared rules)", () => {
     const s = store();
     s.createNote(note("new", { content: "" }), 5);
     s.writeEdit("new", "hello", 6);
     s.setFields("new", { title: "Hi", isPinned: true }, 7);
     const ops = s.outbox();
-    expect(ops).toHaveLength(1);
-    expect(ops[0]).toMatchObject({ kind: "create", payload: { content: "hello", title: "Hi", isPinned: true } });
+    // As on the web: a create takes the text and the title; a pin follows it.
+    expect(ops.map((o) => o.kind)).toEqual(["create", "fields"]);
+    expect(ops[0]).toMatchObject({ kind: "create", payload: { content: "hello", title: "Hi" } });
+    expect(ops[1].payload).toEqual({ isPinned: true });
+    expect(s.getNote("new")).toMatchObject({ title: "Hi", isPinned: true, content: "hello" });
   });
 
-  it("deleting a note that never reached the server just drops it", () => {
+  it("deleting a note whose create isn't confirmed: nothing else goes, the delete does (its create may have landed)", () => {
     const s = store();
     s.createNote(note("new"), 5);
-    s.deleteNote("new", 6);
-    expect(s.outbox()).toEqual([]);
-    expect(s.getNote("new")).toBeNull();
-    expect(s.isPendingDelete("new")).toBe(false);
+    s.writeEdit("new", "x", 6);
+    s.deleteNote("new", 7);
+    expect(s.outbox().map((o) => o.kind)).toEqual(["delete"]);
+    expect(s.isPendingDelete("new")).toBe(true);
+    expect(s.getNote("new")!.deletedAt).toBe(7);
+  });
+
+  it("fields: one op per field, a newer value replaces the queued one in place", () => {
+    const s = store();
+    s.replaceNotes([note("a")]);
+    s.setFields("a", { title: "One" }, 1);
+    s.setFields("a", { isPinned: true }, 2);
+    s.setFields("a", { title: "Two" }, 3);
+    const ops = s.outbox();
+    expect(ops.map((o) => o.payload)).toEqual([{ title: "Two" }, { isPinned: true }]);
+  });
+
+  it("a second delete of the same note isn't queued twice; restore drops the queued delete", () => {
+    const s = store();
+    s.replaceNotes([note("a")]);
+    s.deleteNote("a", 1);
+    s.deleteNote("a", 2);
+    expect(s.outbox().map((o) => o.kind)).toEqual(["delete"]);
+    s.restoreNote(note("a"), 3);
+    expect(s.outbox().map((o) => o.kind)).toEqual(["restore"]);
+    expect(s.isPendingDelete("a")).toBe(false);
+  });
+
+  it("uses the web's backoff and Sync problem threshold", () => {
+    const s = store();
+    s.replaceNotes([note("a")]);
+    s.writeEdit("a", "1", 1);
+    const [op] = s.outbox();
+    expect(s.status()).toBe("waiting");
+    for (let i = 0; i < 3; i++) s.retryOpLater(op.seq, "boom", 10);
+    expect(s.syncProblems().has("a")).toBe(true);
+    expect(s.status()).toBe("problem");
   });
 
   it("deleting a synced note hides it, drops its queued writes and blocks new ones", () => {

@@ -22,3 +22,4 @@ export * from "./editor-save-decision";
 export * from "./version-resolve";
 export * from "./notes-merge";
 export * from "./pending-deletes";
+export * from "./outbox-rules";

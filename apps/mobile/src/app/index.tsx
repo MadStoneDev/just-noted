@@ -241,16 +241,22 @@ function EditorScreen({
                 <Pressable
                   onPress={() =>
                     Alert.alert(
-                      state === "problem" ? "Sync problem" : "Not synced yet",
+                      state === "problem" ? "Sync problem" : "Waiting to sync",
                       state === "problem"
                         ? "This note hasn't reached the server after several tries. It's safe on this phone and keeps retrying."
+                        : !notes.online
+                        ? "Saved on this phone. You're offline; it syncs as soon as there's a connection."
                         : notes.serverNotReady
                         ? "Saved on this phone. The server doesn't accept app sync yet; this goes up automatically once it does."
-                        : "Saved on this phone. It syncs as soon as there's a connection.",
+                        : "Saved on this phone. It syncs in a moment.",
+                      [
+                        { text: "OK", style: "cancel" },
+                        ...(notes.online ? [{ text: "Retry now", onPress: () => void notes.retrySync() }] : []),
+                      ],
                     )
                   }
                   accessibilityRole="button"
-                  accessibilityLabel={state === "problem" ? "Sync problem" : "Not synced yet"}
+                  accessibilityLabel={state === "problem" ? "Sync problem" : "Waiting to sync"}
                   hitSlop={8}
                   style={s.iconBtn}
                 >

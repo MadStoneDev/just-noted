@@ -1,5 +1,8 @@
 // src/utils/offline-queue.ts
 // Standalone IDB-backed offline operation queue with dedup, collapse, and retry.
+// The queue's rules (collapse, per-note order, backoff, "sync problem") are
+// packages/core's outbox-rules, shared with the mobile app's SQLite outbox;
+// this file owns the IndexedDB storage and the server calls.
 
 import { noteOperation } from "@/app/actions/notes";
 import {
@@ -30,14 +33,15 @@ import { notesNotToWrite } from "./note-ownership";
 import { isPendingDelete } from "./pending-deletes";
 import { LEGACY_COPY_BASE_VERSION } from "./legacy-cache";
 import { v4 as uuidv4 } from "uuid";
+import { OFFLINE_QUEUE_DB_NAME, OFFLINE_QUEUE_DB_VERSION, OFFLINE_QUEUE_STORE_NAME } from "@/constants/app";
 import {
-  OFFLINE_QUEUE_DB_NAME,
-  OFFLINE_QUEUE_DB_VERSION,
-  OFFLINE_QUEUE_STORE_NAME,
-  QUEUE_BACKOFF_BASE_MS,
-  QUEUE_BACKOFF_MAX_MS,
-  QUEUE_PROBLEM_RETRIES,
-} from "@/constants/app";
+  collapseQueued,
+  contentReplaces,
+  deleteAlreadyDone,
+  isSyncProblem,
+  QueuePassGate,
+  type QueueOpView,
+} from "@justnoted/core/outbox-rules";
 
 // ===========================
 // TYPES
@@ -221,12 +225,6 @@ export function subscribeProblem(cb: ProblemListener): () => void {
   return () => {
     problemListeners.delete(cb);
   };
-}
-
-// Exponential backoff for a queued op based on how many times it has failed.
-function backoffMs(retryCount: number): number {
-  if (retryCount <= 0) return 0;
-  return Math.min(QUEUE_BACKOFF_BASE_MS * 2 ** (retryCount - 1), QUEUE_BACKOFF_MAX_MS);
 }
 
 // ===========================
@@ -442,7 +440,7 @@ async function readOpsByNoteId(noteId: string): Promise<QueuedOperation[]> {
  * if the server has moved on, becomes a conflicted copy instead of vanishing.
  */
 function replacesUpdate(older: QueuedUpdateOp, newer: QueuedUpdateOp): boolean {
-  return older.baseVersion === undefined || older.baseVersion === newer.baseVersion;
+  return contentReplaces(older.baseVersion, newer.baseVersion);
 }
 
 // Strictly increasing within this tab: ops replay (and collapse) in timestamp
@@ -492,33 +490,45 @@ function collapseInto(
   existing: QueuedOperation[],
   payload: QueuedOperationPayload,
 ): { remove: string[]; rewrite: QueuedOperation[]; add: boolean } {
-  // Rule 2: Delete wins — remove all other ops for this noteId
-  if (payload.type === "delete") return { remove: existing.map((o) => o.id), rewrite: [], add: true };
+  const d = collapseQueued(existing.map(queueView), queueView({ id: "", payload } as QueuedOperation));
 
-  // Rule 3: a queued create absorbs a later content/title update.
-  const createOp = existing.find((op) => op.payload.type === "create");
-  if (createOp && (payload.type === "update" || payload.type === "updateTitle")) {
+  // A queued create absorbs a later content/title update.
+  if (d.absorbInto !== null) {
+    const createOp = existing.find((op) => op.id === d.absorbInto)!;
     const note = (createOp.payload as QueuedCreateOp).note as unknown as Record<string, unknown>;
     if (payload.type === "update") {
       note.content = payload.content;
       note.goal = payload.goal;
       note.goal_type = payload.goalType;
-    } else {
+    } else if (payload.type === "updateTitle") {
       note.title = payload.title;
     }
-    return { remove: [], rewrite: [createOp], add: false };
+    return { remove: d.remove, rewrite: [createOp], add: false };
   }
 
-  // Rule 1: Same noteId + same type → replace older (content updates: only
-  // one made from the same base — see replacesUpdate)
-  const remove: string[] = [];
-  for (const op of existing) {
-    if (op.payload.type !== payload.type) continue;
-    if (payload.type === "update" && !replacesUpdate(op.payload as QueuedUpdateOp, payload)) continue;
-    remove.push(op.id);
-    if (payload.type !== "update") break;
+  // The op it replaces goes, and the new one is added (at the end of the queue).
+  return { remove: d.replace === null ? d.remove : [...d.remove, d.replace], rewrite: [], add: true };
+}
+
+/** How the shared queue rules (packages/core outbox-rules) see one of this queue's ops. */
+const FIELD_OF: Partial<Record<QueuedOperationType, string>> = {
+  updateTitle: "title",
+  updatePin: "isPinned",
+  updatePrivacy: "isPrivate",
+  updateCollapsed: "isCollapsed",
+};
+function queueView(op: QueuedOperation): QueueOpView<string> {
+  const p = op.payload;
+  switch (p.type) {
+    case "create":
+      return { id: op.id, kind: "create" };
+    case "update":
+      return { id: op.id, kind: "content", baseVersion: p.baseVersion };
+    case "delete":
+      return { id: op.id, kind: "delete" };
+    default:
+      return { id: op.id, kind: "field", field: FIELD_OF[p.type] };
   }
-  return { remove, rewrite: [], add: true };
 }
 
 // Queue writes still in flight. Callers often enqueue without awaiting (a
@@ -701,11 +711,8 @@ async function executeOp(payload: QueuedOperationPayload, queuedAt: number): Pro
   }
 }
 
-/** A delete answered "not found": the note is already gone on the server. */
-export function deleteAlreadyDone(r: { success?: boolean; error?: string } | null | undefined): boolean {
-  if (!r || r.success) return false;
-  return r.error === "Note not found" || r.error === "not_found";
-}
+/** A delete answered "not found": the note is already gone on the server (shared rule). */
+export { deleteAlreadyDone } from "@justnoted/core/outbox-rules";
 
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -810,12 +817,10 @@ export async function processQueue(opts: ProcessQueueOptions = {}): Promise<void
 async function runPass(opts: ProcessQueueOptions): Promise<void> {
   try {
     const ops = (await getAllOps()).sort((a, b) => a.timestamp - b.timestamp);
-    const now = Date.now();
-    // Per-note ordering: if a note's op fails or is waiting out its backoff,
-    // skip its later ops this pass, but keep syncing OTHER notes (one stuck note
-    // must not block the whole queue).
-    const blocked = new Set<string>();
-    let nextWakeup = Infinity;
+    // Per-note ordering (shared rules): if a note's op fails or is waiting out
+    // its backoff, skip its later ops this pass, but keep syncing OTHER notes
+    // (one stuck note must not block the whole queue).
+    const gate = new QueuePassGate(Date.now(), !!opts.now);
 
     // One upload path per note: an open editor (any tab) owns its note's
     // uploads, and took over its queued text when it opened it. Its entries
@@ -824,7 +829,7 @@ async function runPass(opts: ProcessQueueOptions): Promise<void> {
 
     for (const op of ops) {
       const noteId = op.payload.noteId;
-      if (blocked.has(noteId)) continue;
+      if (!gate.mayRun(noteId, 0, null)) continue;
       // Deleted on this device: only its delete may still go out (an older
       // entry would replay onto the deleted note).
       if (op.payload.type !== "delete" && isPendingDelete(noteId)) {
@@ -839,14 +844,7 @@ async function runPass(opts: ProcessQueueOptions): Promise<void> {
       if (!shouldSyncOp(op.payload, getActiveSupabaseUser())) continue;
 
       // Respect exponential backoff for previously-failed ops.
-      if (!opts.now && op.retryCount > 0 && op.lastAttempt) {
-        const waitLeft = backoffMs(op.retryCount) - (now - op.lastAttempt);
-        if (waitLeft > 0) {
-          blocked.add(noteId);
-          nextWakeup = Math.min(nextWakeup, waitLeft);
-          continue;
-        }
-      }
+      if (!gate.mayRun(noteId, op.retryCount, op.lastAttempt)) continue;
 
       // An entry from an older build has no fixed copy id: give it one and
       // persist it first, so a retry (e.g. a lost response) can't make a
@@ -866,19 +864,18 @@ async function runPass(opts: ProcessQueueOptions): Promise<void> {
         op.retryCount += 1;
         op.lastAttempt = Date.now();
         await putOp(op);
-        blocked.add(noteId);
-        nextWakeup = Math.min(nextWakeup, backoffMs(op.retryCount));
+        gate.failed(noteId, op.retryCount);
       }
     }
 
     // Raise/clear the sync-problem flag based on the worst offender.
     const remaining = await getAllOps();
-    const hasProblem = remaining.some((o) => o.retryCount >= QUEUE_PROBLEM_RETRIES);
+    const hasProblem = remaining.some((o) => isSyncProblem(o.retryCount));
     setSyncProblem(hasProblem);
 
     // If anything is still pending, keep retrying (while online) with backoff.
-    if (remaining.length > 0 && Number.isFinite(nextWakeup)) {
-      scheduleRetry(nextWakeup);
+    if (remaining.length > 0 && Number.isFinite(gate.nextWakeupMs)) {
+      scheduleRetry(gate.nextWakeupMs);
     }
   } finally {
     processing = false;

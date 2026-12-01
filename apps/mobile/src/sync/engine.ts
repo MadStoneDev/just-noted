@@ -10,10 +10,15 @@
 //     the user's typing stays in the note they're editing. Same text: adopt.
 //     Deleted elsewhere: the typing is saved as a "(recovered)" note.
 //     Guests: Valkey does the same atomically (the stale text becomes a copy).
-//   - Background (anything else: a launch replay, a note closed before its
-//     save went out): the server never overwrites past the base; the queued
-//     text becomes the conflicted copy whose id was fixed at enqueue, so a
-//     retry makes at most one.
+//   - Background (anything else: a launch replay, edits made offline, a note
+//     closed before its save went out): never overwrite. The save is a CAS on
+//     its base; if the server moved on, the server's note is kept as it is and
+//     the queued text becomes a "(conflicted copy, <time>)" note, the web's
+//     title, whose id was fixed at enqueue, so a retry makes at most one. If
+//     the note was deleted on the server (Trash or gone), the text becomes a
+//     "(recovered)" note instead. Both are decided here, on the phone, in one
+//     SQLite transaction: the copy is queued as a create, so it is never lost
+//     even if the app dies right after.
 // Reconcile (launch, foreground, reconnect, poll, realtime): the server list
 // replaces the cache except where this device has unsynced text, notes still
 // waiting for their create, and pending deletes (hidden until a server list
@@ -25,6 +30,7 @@ import { sameNoteContent, type CombinedNote, type Notebook } from "@justnoted/co
 import { conflictCopyTitle, conflictStamp } from "@justnoted/core/background-conflict";
 import { settlePendingDeletes, hidePendingDeletes, RESEND_GRACE_MS } from "@justnoted/core/pending-deletes";
 import { API_UNAVAILABLE, isRetryable, type ApiClient, type ApiResult } from "@justnoted/api-client";
+import type { SyncStatus } from "@justnoted/core/outbox-rules";
 import { SpaceStore, type OutboxOp, type FieldsPatch } from "./space-store";
 
 /**
@@ -63,9 +69,12 @@ export interface EngineEvents {
   remoteNote: (note: CombinedNote) => void;
   /** The open note was replaced: deleted elsewhere and salvaged as `toId`. */
   moved: (fromId: string, toId: string) => void;
+  /** Two versions of a note met: a "(conflicted copy)" was made (nothing lost). */
+  conflict: (noteId: string) => void;
 }
 
-export type SyncState = "synced" | "pending" | "problem";
+/** Per note and overall: synced, waiting to sync, or "Sync problem" (failed QUEUE_PROBLEM_RETRIES times; still retrying). */
+export type SyncState = SyncStatus;
 
 /** Continuous typing delays the network save by at most this long. */
 export const SAVE_MAX_WAIT_MS = 5000;
@@ -88,6 +97,13 @@ export class SyncEngine {
   foregroundNoteId: string | null = null;
   /** Set while the network looks down: drains stop at the first failure. */
   offline = false;
+  /**
+   * What the phone says about its connection (NetInfo). While it says there
+   * is none, nothing is sent and nothing counts as a failure: being offline is
+   * "waiting to sync", never "Sync problem". Failures while it says there IS
+   * a connection count (the server is down, or refusing the write).
+   */
+  private networkUp = true;
   /** The server answered but has no /api/v1 (not deployed yet): writes wait, queued. */
   serverNotReady = false;
   lastRefreshOk = 0;
@@ -128,7 +144,17 @@ export class SyncEngine {
 
   syncState(noteId: string): SyncState {
     if (this.store.syncProblems().has(noteId)) return "problem";
-    return this.store.unsyncedIds().has(noteId) ? "pending" : "synced";
+    return this.store.unsyncedIds().has(noteId) ? "waiting" : "synced";
+  }
+
+  /** The whole space: synced, waiting, or "Sync problem". */
+  status(): SyncState {
+    return this.kind === "local" ? "synced" : this.store.status();
+  }
+
+  /** How many notes have something not yet on the server. */
+  unsyncedCount(): number {
+    return this.kind === "local" ? 0 : this.store.unsyncedIds().size;
   }
 
   // ── local actions (write-ahead, then the outbox) ─────────────────────────
@@ -199,6 +225,48 @@ export class SyncEngine {
     }, delayMs);
   }
 
+  /**
+   * "Retry now" / sign-out / switching accounts: make everything due, fetch
+   * the server list (it settles pending deletes), and send the outbox.
+   * Resolves when this attempt is over, or after `timeoutMs`, whichever is
+   * first; the outbox keeps going in the background either way.
+   */
+  async syncNow(timeoutMs = 8000): Promise<void> {
+    if (this.kind === "local" || this.stopped) return;
+    this.wake();
+    if (this.drainTimer) {
+      clearTimeout(this.drainTimer);
+      this.drainTimer = null;
+    }
+    const work = (async () => {
+      await this.drain();
+      await this.refresh().catch(() => {});
+      // The refresh can queue a resend (an unconfirmed delete): send it too.
+      if (!this.offline) {
+        this.wake();
+        await this.drain();
+      }
+    })();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    await Promise.race([work, new Promise<void>((r) => (timer = setTimeout(r, timeoutMs)))]);
+    if (timer) clearTimeout(timer);
+  }
+
+  /** The phone's connection changed (NetInfo). Coming back sends everything queued. */
+  setNetwork(up: boolean): void {
+    const was = this.networkUp;
+    this.networkUp = up;
+    if (!up) this.offline = true;
+    else if (!was) {
+      this.wake();
+      void this.refresh();
+    }
+  }
+
+  get online(): boolean {
+    return this.networkUp && !this.offline;
+  }
+
   /** Make every queued op due and send them (back online / foreground). */
   wake(): void {
     if (this.kind === "local") return;
@@ -210,6 +278,7 @@ export class SyncEngine {
   /** Send due ops, one at a time, in order. Resolves when the outbox has nothing due (or sending failed). */
   async drain(): Promise<void> {
     if (this.stopped || this.kind === "local") return;
+    if (!this.networkUp) return;
     if (this.draining) {
       this.drainAgain = true;
       return;
@@ -257,7 +326,7 @@ export class SyncEngine {
           return this.finish(op, await this.api.notes.purge(op.noteId), { gone: "drop" });
       }
     } catch (e) {
-      this.store.retryOpLater(op.seq, e instanceof Error ? e.message : String(e), this.now());
+      if (this.networkUp) this.store.retryOpLater(op.seq, e instanceof Error ? e.message : String(e), this.now());
       return "stop";
     }
   }
@@ -286,6 +355,12 @@ export class SyncEngine {
       void this.deps.refreshAuth?.().then((ok) => ok && this.wake());
       return "stop";
     }
+    if (r.status === 0 && !this.networkUp) {
+      // The connection went while this was on its way: not this write's fault.
+      this.offline = true;
+      this.store.deferOp(op.seq, this.now(), 0, r.error);
+      return "stop";
+    }
     this.store.retryOpLater(op.seq, r.error, this.now());
     if (r.status === 0) this.offline = true;
     // Not worth retrying soon (a 4xx): it stays queued and shows "Sync problem"
@@ -308,34 +383,9 @@ export class SyncEngine {
 
   private async sendSave(op: OutboxOp): Promise<"next" | "stop"> {
     const p = op.payload as { content: string; goal?: number; goalType?: string };
-    const foreground = op.noteId === this.foregroundNoteId;
-    const base = op.baseVersion ?? undefined;
+    let baseVersion = op.baseVersion ?? this.store.getNote(op.noteId)?.version ?? 1;
 
-    if (!foreground) {
-      const r = await this.api.notes.save(op.noteId, {
-        content: p.content,
-        goal: p.goal,
-        goalType: p.goalType,
-        baseVersion: base,
-        ...(op.copy ? { conflictCopy: op.copy } : {}),
-      });
-      if (r.ok) {
-        if (r.conflicted) {
-          // The server kept its note; our text is the copy. Take the server's.
-          this.store.completeOp(op.seq);
-          void this.refresh();
-        } else {
-          this.store.saveLanded(op.seq, p.content, r.version);
-        }
-        this.offline = false;
-        return "next";
-      }
-      if (r.status === 404) return this.salvage(op, p.content);
-      return this.finish(op, r, { gone: "keep" });
-    }
-
-    // Foreground CAS, with one conflict resolution and retry.
-    let baseVersion = base;
+    // At most one conflict resolution and one retry per send.
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await this.api.notes.save(op.noteId, { content: p.content, goal: p.goal, goalType: p.goalType, baseVersion });
       if (r.ok) {
@@ -346,38 +396,81 @@ export class SyncEngine {
       }
       if (r.status === 404) return this.salvage(op, p.content);
       if (r.status !== 409) return this.finish(op, r, { gone: "keep" });
+      this.offline = false;
+      this.serverNotReady = false;
+
       const current = (r.body?.current ?? null) as CombinedNote | null;
-      if (!current) return this.salvage(op, p.content);
-      if (current.deletedAt) return this.salvage(op, p.content, current);
+      // Deleted on the server (Trash, or gone for good): keep the text as "(recovered)".
+      if (!current || current.deletedAt) return this.salvage(op, p.content, current ?? undefined);
+      // The server already holds this text (our own earlier save, or the same edit made elsewhere).
       if (sameNoteContent(current.content, p.content)) {
         this.store.saveLanded(op.seq, p.content, current.version);
         return "next";
       }
-      if (attempt === 0) {
-        // Keep both: the server's text as a new copy, ours stays in the note.
-        const stamp = conflictStamp(new Date(this.now()));
-        this.store.createNote(
-          {
-            ...current,
-            id: this.deps.uuid(),
-            title: conflictCopyTitle(current.title, stamp),
-            isPinned: false,
-            version: 1,
-            createdAt: this.now(),
-            updatedAt: this.now(),
-            deletedAt: null,
-            source: this.store.source,
-          },
-          this.now(),
-        );
-        this.store.setVersion(op.noteId, current.version ?? 1);
-        this.store.rebaseSave(op.seq, current.version ?? 1);
-        baseVersion = current.version ?? 1;
+      // Checked now, not when the drain started: the note may have been opened or closed meanwhile.
+      if (op.noteId !== this.foregroundNoteId) {
+        this.keepServerCopyOurs(op, p.content, current);
+        return "next";
       }
+      if (attempt === 1) break;
+      // Foreground: the user is looking at their text. Keep it in the note;
+      // the server's text becomes the conflicted copy; retry on its version.
+      const stamp = conflictStamp(new Date(this.now()));
+      this.store.createNote(
+        {
+          ...current,
+          id: this.deps.uuid(),
+          title: conflictCopyTitle(current.title, stamp),
+          isPinned: false,
+          version: 1,
+          createdAt: this.now(),
+          updatedAt: this.now(),
+          deletedAt: null,
+          source: this.store.source,
+        },
+        this.now(),
+      );
+      this.store.setVersion(op.noteId, current.version ?? 1);
+      this.store.rebaseSave(op.seq, current.version ?? 1);
+      baseVersion = current.version ?? 1;
+      this.emit("conflict", op.noteId);
     }
     // Raced again: leave it queued; the next drain tries from the new base.
     this.store.retryOpLater(op.seq, "conflict", this.now());
     return "next";
+  }
+
+  /**
+   * A background save met a newer server version with different text: the
+   * web's background rule. The server's note stays exactly as it is (and the
+   * note here takes it); the queued text becomes a "(conflicted copy)" note,
+   * with the copy id and time stamp fixed when the edit was queued. Text typed
+   * after this send started stays queued on top (rebased), so nothing is lost.
+   */
+  private keepServerCopyOurs(op: OutboxOp, content: string, current: CombinedNote): void {
+    const copy = op.copy ?? { id: this.deps.uuid(), stamp: conflictStamp(new Date(this.now())) };
+    const local = this.store.getNote(op.noteId);
+    this.store.resolveBackgroundConflict(
+      op.seq,
+      { ...current, source: this.store.source },
+      {
+        ...(local ?? current),
+        id: copy.id,
+        title: conflictCopyTitle(current.title, copy.stamp),
+        content,
+        contentFormat: "markdown",
+        isPinned: false,
+        version: 1,
+        createdAt: this.now(),
+        updatedAt: this.now(),
+        deletedAt: null,
+        notebookId: current.notebookId ?? local?.notebookId ?? null,
+        source: this.store.source,
+      },
+      this.now(),
+    );
+    this.emit("remoteNote", { ...current, source: this.store.source });
+    this.emit("conflict", op.noteId);
   }
 
   /**
@@ -387,7 +480,8 @@ export class SyncEngine {
    */
   private salvage(op: OutboxOp, content: string, current?: CombinedNote): "next" {
     const local = this.store.getNote(op.noteId);
-    const id = this.deps.uuid();
+    // The copy id fixed at enqueue: the same edit never makes two notes.
+    const id = op.copy?.id && !this.store.getNote(op.copy.id) ? op.copy.id : this.deps.uuid();
     const base = local ?? current;
     this.store.completeOp(op.seq);
     if (base) {

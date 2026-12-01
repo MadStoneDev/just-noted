@@ -16,6 +16,7 @@ import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
+import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 
 export type PanelId = "notes" | "notebooks" | "shared";
@@ -75,31 +76,24 @@ export function Rail({
 }) {
   const theme = useTheme();
   const s = styles(theme);
-  const { session, signOut } = useAuth();
-  const email = session?.user.email ?? null;
+  const { activeId, activeEmail } = useAuth();
+  const notes = useNotes();
+  const email = activeId ? activeEmail || "Account" : null;
+  // The account's sync state at a glance: a dot on the avatar while changes
+  // wait to sync, a warning colour on "Sync problem". Nothing when synced.
+  const syncDot = activeId && notes.status !== "synced" ? notes.status : null;
   const accountY = useRef(0);
 
   const account = () => {
-    if (!session) {
+    if (!activeId) {
       Alert.alert("Not signed in", "Your notes are saved on this phone only. Signing in is optional: it adds sync with your JustNoted account.", [
         { text: "Not now", style: "cancel" },
         { text: "Sign in", onPress: () => (onNavigate(), router.push("/sign-in")) },
       ]);
       return;
     }
-    Alert.alert(email ?? "Account", "Signed in on this phone.", [
-      { text: "Close", style: "cancel" },
-      { text: "Settings", onPress: () => (onNavigate(), router.push("/settings")) },
-      {
-        text: "Sign out",
-        style: "destructive",
-        onPress: () =>
-          Alert.alert("Sign out?", "Notes not synced yet stay on this phone and sync when you sign in again.", [
-            { text: "Cancel", style: "cancel" },
-            { text: "Sign out", style: "destructive", onPress: () => void signOut() },
-          ]),
-      },
-    ]);
+    onNavigate();
+    router.push("/accounts");
   };
 
   // Long-press name: one floating label, positioned beside the button.
@@ -132,7 +126,11 @@ export function Rail({
           onLongPress={() => showName("bottom")(email ?? "Guest", accountY.current)}
           onLayout={(e) => (accountY.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height / 2)}
           accessibilityRole="button"
-          accessibilityLabel={email ? `Account, ${email}` : "Account (guest)"}
+          accessibilityLabel={
+            email
+              ? `Account, ${email}${syncDot === "problem" ? ", sync problem" : syncDot === "waiting" ? ", changes waiting to sync" : ""}`
+              : "Account (guest)"
+          }
           style={s.avatarWrap}
         >
           <View style={[s.avatar, !email && s.avatarGuest]}>
@@ -142,6 +140,7 @@ export function Rail({
               <IconUser size={20} color={theme.colors.ink3} strokeWidth={1.8} />
             )}
           </View>
+          {syncDot ? <View style={[s.syncDot, syncDot === "problem" ? s.syncDotProblem : null]} /> : null}
         </Pressable>
       </View>
       {hint ? (
@@ -181,6 +180,18 @@ const styles = ({ colors, space, type, radius }: Theme) =>
       justifyContent: "center",
     },
     avatarGuest: { backgroundColor: colors.hairline },
+    syncDot: {
+      position: "absolute",
+      right: 2,
+      top: 2,
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+      backgroundColor: colors.ink4,
+      borderWidth: 2,
+      borderColor: colors.raisedSoft,
+    },
+    syncDotProblem: { backgroundColor: colors.warn },
     avatarText: { color: colors.accentOnFill, fontSize: type.title, fontWeight: "700" },
     hint: {
       position: "absolute",

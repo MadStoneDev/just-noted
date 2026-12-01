@@ -10,7 +10,7 @@
 //    editor is flushed (`flush` → any unsent change → `flushed`).
 //  - The WebView's renderer can be killed by the OS (iOS under memory
 //    pressure, Android rarely): it's remounted and the note reloaded from
-//    SQLite, so at most the last ~200 ms of typing can be lost.
+//    SQLite, so at most the last ~200 ms of typing can be lost (recovery.ts).
 //  - A newer server copy of the open note (realtime, poll) replaces the
 //    editor's text only when this device has nothing unsynced for it and the
 //    user isn't mid-typing. Live co-editing is milestone (e).
@@ -27,7 +27,7 @@ import {
 import type { CombinedNote } from "@justnoted/core";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentRef } from "react";
 import * as Haptics from "expo-haptics";
-import { AppState, Keyboard, Linking, StyleSheet, View } from "react-native";
+import { AppState, Keyboard, Linking, Platform, StyleSheet, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue } from "react-native-reanimated";
@@ -38,6 +38,7 @@ import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 import { EDITOR_HTML, EDITOR_HTML_HASH } from "./editor-html.generated";
 import { EditorSession } from "./editor-session";
+import { applyEditorChange, noteAfterRendererGone, onEditorCrashRequest } from "./recovery";
 import { barBottomPadding } from "./bar-inset";
 import { FORMAT_BAR_HEIGHT, FormatBar } from "./format-bar";
 import { UrlPrompt } from "./url-prompt";
@@ -82,10 +83,16 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
     const theme = useTheme();
     const web = useRef<ComponentRef<typeof WebView>>(null);
     const [webKey, setWebKey] = useState(0);
+    const webKeyRef = useRef(0);
+    webKeyRef.current = webKey;
     const [ready, setReady] = useState(false);
     const [focused, setFocused] = useState(false);
     const [active, setActive] = useState<ActiveState>(EMPTY_ACTIVE);
     const [urlAsk, setUrlAsk] = useState<{ requestId: string; label: string } | null>(null);
+    /** Android test crash: load chrome://crash (a native load, so the renderer really dies). */
+    const [crashing, setCrashing] = useState(false);
+    /** The note open when the renderer died: reloaded from SQLite once the new WebView is ready. */
+    const crashedNoteId = useRef<string | null>(null);
     const session = useRef<EditorSession | null>(null);
     const loadedNote = useRef<CombinedNote | null>(null);
     const lastInputAt = useRef(0);
@@ -190,12 +197,22 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
       [send],
     );
 
-    // Load the note when it changes (flushing the previous one first).
+    // Sign-out and account switches flush the editor first.
+    useEffect(() => {
+      notesRef.current.registerEditorFlush(flush);
+      return () => notesRef.current.registerEditorFlush(null);
+    }, [flush]);
+
+    // Load the note when it changes (flushing the previous one first), and
+    // again from SQLite when a new WebView is ready after a renderer crash.
     const noteId = note?.id ?? null;
     useEffect(() => {
       if (!ready) return;
       const prev = loadedNote.current;
-      const fresh = noteId ? notesRef.current.getNote(noteId) : null;
+      const crashed = crashedNoteId.current;
+      crashedNoteId.current = null;
+      const fresh =
+        crashed && crashed === noteId ? noteAfterRendererGone(crashed, notesRef.current.getNote) : noteId ? notesRef.current.getNote(noteId) : null;
       void (async () => {
         if (prev && prev.id !== noteId) await flush();
         if (fresh) load(fresh, focusOnOpen);
@@ -278,12 +295,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
             }
             return;
           case "change": {
-            if (!s || s.noteId !== m.noteId) return;
-            const outcome = s.change(m.markdown);
-            if (outcome !== "persist") return;
-            const n = loadedNote.current;
-            if (!n) return;
-            if (notesRef.current.edit(n, m.markdown)) loadedNote.current = { ...n, content: m.markdown };
+            const next = applyEditorChange(s, loadedNote.current, m.noteId, m.markdown, notesRef.current.edit);
+            if (next) loadedNote.current = next;
             return;
           }
           case "flushed":
@@ -317,12 +330,37 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
       [onFocusChange, onScrollableRects],
     );
 
-    // The renderer died: remount and reload the note from SQLite.
+    // The renderer died: remount and reload the note from SQLite (recovery.ts).
     const onRendererGone = useCallback(() => {
+      crashedNoteId.current = loadedNote.current?.id ?? crashedNoteId.current;
       setReady(false);
+      setCrashing(false);
+      setFocused(false);
+      onFocusChange?.(false);
       loadedNote.current = null;
+      session.current = null;
+      // Nobody will answer a pending flush now: release it (everything handed over is in SQLite).
+      for (const done of [...flushWaiters.current.values()]) done();
       setWebKey((k) => k + 1);
-    }, []);
+    }, [onFocusChange]);
+
+    // Settings → Testing → "Crash the editor".
+    useEffect(
+      () =>
+        onEditorCrashRequest(() => {
+          if (Platform.OS === "android") {
+            setCrashing(true);
+            const key = webKeyRef.current;
+            // If this WebView build doesn't crash on it, recover anyway.
+            setTimeout(() => {
+              if (webKeyRef.current === key) onRendererGone();
+            }, 4000);
+          } else {
+            onRendererGone();
+          }
+        }),
+      [onRendererGone],
+    );
 
     const onCommand = useCallback(
       (command: FormatCommand) => {
@@ -336,7 +374,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
           <WebView
             key={webKey}
             ref={web}
-            source={{ html: EDITOR_HTML, baseUrl: "https://editor.justnoted.invalid/" }}
+            source={crashing ? { uri: "chrome://crash" } : { html: EDITOR_HTML, baseUrl: "https://editor.justnoted.invalid/" }}
             originWhitelist={["*"]}
             injectedJavaScriptBeforeContentLoaded={beforeContent}
             onMessage={onMessage}

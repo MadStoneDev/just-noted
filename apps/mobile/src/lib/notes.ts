@@ -4,8 +4,8 @@ import {
   type NoteFilterOpts,
   type NotebookRow,
 } from "@justnoted/core";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ServerList } from "@/sync/engine";
-import { supabase } from "./supabase";
 
 // The web's default list: All Notes, every source, manual sort
 // (notes-store.ts defaults; the web keeps a changed sort in localStorage).
@@ -26,7 +26,7 @@ export const DEFAULT_LIST: NoteFilterOpts = {
  * the web's pipeline: raw rows can have order 0, which the manual sort would
  * otherwise rank above pinned notes).
  */
-export async function fetchAccountList(userId: string): Promise<ServerList | null> {
+export async function fetchAccountList(supabase: SupabaseClient, userId: string): Promise<ServerList | null> {
   try {
     const [notesRes, notebooksRes] = await Promise.all([
       supabase
@@ -59,6 +59,7 @@ export const NOTEBOOK_NAME_MAX = 80;
  * make directly. Needs a connection.
  */
 export async function createAccountNotebook(
+  supabase: SupabaseClient,
   userId: string,
   name: string,
   order: number,

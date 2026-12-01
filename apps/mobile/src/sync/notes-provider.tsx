@@ -9,17 +9,26 @@
 //   - to the background: send the outbox now (the editor flushes first)
 // With no network, or a server without /api/v1 yet, everything keeps working
 // and the account's writes wait in its outbox.
+//
+// Accounts (milestone c): up to five on the phone, one active. Each has its
+// own SQLite file, outbox, last place and Supabase client; only the active
+// one's engine runs. Switching flushes the editor and sends what it can first
+// (session-flow.ts); an edit that still turns up for a note of another
+// account is written into THAT account's file, never the active one's.
 
 import NetInfo from "@react-native-community/netinfo";
 import * as Crypto from "expo-crypto";
+import * as Haptics from "expo-haptics";
 import { listNotes, type CombinedNote, type NoteSource, type Notebook } from "@justnoted/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "@/lib/auth";
 import { createAccountNotebook, DEFAULT_LIST, fetchAccountList } from "@/lib/notes";
-import { supabase } from "@/lib/supabase";
-import { api } from "./api";
+import { accountClient } from "@/lib/supabase";
+import { accountApi } from "./api";
 import { SyncEngine, type SyncState } from "./engine";
+import { editTarget, writeParkedEdit } from "./route-edit";
+import { prepareSignOut, prepareSwitch, type SignOutCheck } from "./session-flow";
 import type { FieldsPatch } from "./space-store";
 import { moveLocalNotesToAccount } from "./move-local";
 import { accountStore, localStore } from "./sqlite";
@@ -55,6 +64,24 @@ export interface NotesApi {
   setForegroundNote: (note: CombinedNote | null) => void;
   /** Send everything queued now (before background, sign-out). */
   flushOutbox: () => Promise<void>;
+  /** The account's sync state as a whole: synced, waiting, or "Sync problem". */
+  status: SyncState;
+  /** Notes of the active account with changes not yet on the server. */
+  unsyncedCount: number;
+  /** The phone has a connection (NetInfo). */
+  online: boolean;
+  /** "Retry now": send everything queued and refresh, ignoring backoff. */
+  retrySync: () => Promise<void>;
+  /** The editor hands over its unsent change on request (sign-out, switching). */
+  registerEditorFlush: (fn: (() => Promise<void>) | null) => void;
+  /** Chosen sign-out, step 1: flush, drain, and say whether to ask "Sign out anyway". */
+  checkSignOut: () => Promise<SignOutCheck>;
+  /** Switch to another account on this phone (flush and send first). */
+  switchAccount: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Unsynced notes waiting in another account's file (signed in but not active, or signed out). */
+  waitingIn: (accountId: string) => number;
+  /** Discard a signed-out account's parked notes (explicit choice only). */
+  discardParked: (accountId: string) => void;
   engineFor: (source: NoteSource) => SyncEngine | null;
   /** Subscribe to server changes to a note (the open editor reloads clean notes). */
   onRemoteNote: (cb: (note: CombinedNote) => void) => () => void;
@@ -86,31 +113,35 @@ export function useNotes(): NotesApi {
   return v;
 }
 
-// Local notes: no server, ever. fetchList is never called for a local engine.
+function makeAccountEngine(userId: string): SyncEngine {
+  const client = accountClient(userId);
+  return new SyncEngine({
+    kind: "account",
+    store: accountStore(userId),
+    api: accountApi(userId),
+    uuid: () => Crypto.randomUUID(),
+    fetchList: () => fetchAccountList(client, userId),
+    refreshAuth: async () => !(await client.auth.refreshSession()).error,
+  });
+}
+
+// Local notes: built before the provider exists, so nothing else opens them first.
 function makeLocalEngine(): SyncEngine {
   return new SyncEngine({
     kind: "local",
     store: localStore(),
-    api,
+    // Never called: a local engine has no server (drain and refresh return at once).
+    api: new Proxy({}, { get: () => { throw new Error("local notes have no server"); } }) as ReturnType<typeof accountApi>,
     uuid: () => Crypto.randomUUID(),
     fetchList: async () => null,
   });
 }
 
-function makeAccountEngine(userId: string): SyncEngine {
-  return new SyncEngine({
-    kind: "account",
-    store: accountStore(userId),
-    api,
-    uuid: () => Crypto.randomUUID(),
-    fetchList: () => fetchAccountList(userId),
-    refreshAuth: async () => !(await supabase.auth.refreshSession()).error,
-  });
-}
-
 export function NotesProvider({ children }: { children: ReactNode }) {
-  const { session } = useAuth();
-  const accountId = session?.user.id ?? null;
+  const auth = useAuth();
+  // The active account, whether or not its session can be read right now
+  // (offline with an expired token): its notes always open.
+  const accountId = auth.activeId;
 
   const guest = useMemo(() => makeLocalEngine(), []);
   const account = useMemo(() => (accountId ? makeAccountEngine(accountId) : null), [accountId]);
@@ -123,6 +154,9 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   const movedCbs = useRef(new Set<(a: string, b: string) => void>());
   const [activeNoteId, setActiveNoteIdState] = useState<string | null>(null);
   const appActive = useRef(AppState.currentState === "active");
+  const [online, setOnline] = useState(true);
+  const onlineRef = useRef(true);
+  const editorFlush = useRef<(() => Promise<void>) | null>(null);
 
   // Engines: listen, reconcile once, stop on replacement.
   useEffect(() => {
@@ -135,9 +169,13 @@ export function NotesProvider({ children }: { children: ReactNode }) {
           setActiveNoteIdState((cur) => (cur === a ? b : cur));
           movedCbs.current.forEach((cb) => cb(a, b));
         },
+        conflict: () => {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        },
       }),
     );
     if (account) {
+      account.setNetwork(onlineRef.current);
       void account.refresh().finally(() => setFirstFetchDone((f) => ({ ...f, account: true })));
       account.wake();
     }
@@ -174,7 +212,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     let off: (() => void) | null = null;
     const start = () => {
       off?.();
-      off = subscribeAccountNotes(accountId, (n, removed) => account.applyRemote(n, removed));
+      off = subscribeAccountNotes(accountClient(accountId), accountId, (n, removed) => account.applyRemote(n, removed));
     };
     if (appActive.current) start();
     const sub = AppState.addEventListener("change", (s) => {
@@ -211,12 +249,15 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       }
     });
     const netOff = NetInfo.addEventListener((st) => {
-      if (st.isConnected && st.isInternetReachable !== false) {
-        for (const e of engines()) {
-          if (e.offline) {
-            e.wake();
-            void e.refresh();
-          }
+      const up = !!st.isConnected && st.isInternetReachable !== false;
+      onlineRef.current = up;
+      setOnline(up);
+      for (const e of engines()) {
+        const wasOffline = e.offline;
+        e.setNetwork(up);
+        if (up && wasOffline) {
+          e.wake();
+          void e.refresh();
         }
       }
     });
@@ -277,7 +318,16 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         });
         return id;
       },
-      edit: (n, md) => eng(n)?.edit(n.id, md) ?? false,
+      edit: (n, md) => {
+        // A late change for a note of an account that is no longer active
+        // (the editor's last keystrokes after a switch): written into that
+        // account's own file, where it waits for that account. Never the
+        // active account's.
+        const target = editTarget(n, accountId);
+        if (target.kind === "other-account") return writeParkedEdit(accountStore(target.accountId), n.id, md, Date.now());
+        if (target.kind === "nowhere") return false;
+        return eng(n)?.edit(n.id, md) ?? false;
+      },
       setFields: (n, patch) => eng(n)?.setFields(n.id, patch),
       remove: (n) => eng(n)?.remove(n.id),
       restore: (n) => account?.restore(n),
@@ -292,6 +342,29 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       },
       flushOutbox: async () => {
         await account?.drain();
+      },
+      status: account?.status() ?? "synced",
+      unsyncedCount: account?.unsyncedCount() ?? 0,
+      online,
+      retrySync: async () => {
+        await account?.syncNow();
+        bump();
+      },
+      registerEditorFlush: (fn) => {
+        editorFlush.current = fn;
+      },
+      checkSignOut: () =>
+        prepareSignOut({ flushEditor: () => editorFlush.current?.() ?? Promise.resolve(), engine: account, online: () => onlineRef.current }).finally(bump),
+      switchAccount: async (id) => {
+        if (id === accountId) return { ok: true };
+        await prepareSwitch({ flushEditor: () => editorFlush.current?.() ?? Promise.resolve(), engine: account, online: () => onlineRef.current });
+        return auth.switchTo(id, onlineRef.current);
+      },
+      waitingIn: (id) => (id === accountId ? (account?.unsyncedCount() ?? 0) : accountStore(id).unsyncedIds().size),
+      discardParked: (id) => {
+        if (id === accountId || auth.accounts.accounts.some((a) => a.id === id)) return;
+        accountStore(id).discardAll();
+        auth.forgetParked(id);
       },
       engineFor,
       onRemoteNote: (cb) => {
@@ -317,14 +390,14 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       createNotebook: async (name) => {
         if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
         const order = notebooks.reduce((m, nb) => Math.max(m, nb.displayOrder ?? 0), 0) + 1;
-        const res = await createAccountNotebook(accountId, name, order);
+        const res = await createAccountNotebook(accountClient(accountId), accountId, name, order);
         if (res.ok) await account.refresh();
         return res;
       },
     };
     // tick: re-read the stores whenever an engine reports a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, account, guest, accountId, activeNoteId, setActiveNoteId, firstFetchDone, engineFor]);
+  }, [tick, account, guest, accountId, activeNoteId, setActiveNoteId, firstFetchDone, engineFor, online, auth]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

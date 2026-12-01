@@ -1,6 +1,6 @@
 # JustNoted mobile (Expo)
 
-Milestones (a) and (b) of `docs/mobile/PLAN.md`. **The app is standalone and offline-first** (PLAN.md "Standalone", 2026-12-01, the final design): it works on the phone alone, with no PC, network or server. Every note is saved on the phone the moment it changes. Without an account, notes stay on the device only ("Notes without an account are saved only on this phone. Sign in to sync and back them up."). Signing in (email code) is optional, offers to move local notes into the account, and only adds sync: account notes are read from Supabase and written through `/api/v1`; with no network, or a server without `/api/v1` yet, everything keeps working and the account's changes wait queued. The web's Milkdown editor runs in a WebView with a native formatting bar; navigation is a two-stage drawer (side panel, then the rail).
+Milestones (a), (b) and (c) of `docs/mobile/PLAN.md`. **The app is standalone and offline-first** (PLAN.md "Standalone", 2026-12-01, the final design): it works on the phone alone, with no PC, network or server. Every note is saved on the phone the moment it changes. Without an account, notes stay on the device only ("Notes without an account are saved only on this phone. Sign in to sync and back them up."). Signing in (email code) is optional, offers to move local notes into the account, and only adds sync: account notes are read from Supabase and written through `/api/v1`; with no network, or a server without `/api/v1` yet, everything keeps working and the account's changes wait queued. The web's Milkdown editor runs in a WebView with a native formatting bar; navigation is a two-stage drawer (side panel, then the rail).
 
 - Expo SDK 58, React Native 0.88, React 19.3, Expo Router (`src/app/`)
 - Bundle ID / package: `app.justnoted`
@@ -212,6 +212,16 @@ If `usbipd` isn't set up, WSL's `adb` can't see the phone. Windows can:
 | Type, then swipe the app away within a second | Reopen: text is there; reaches the web after reopening |
 | Rename (title field), pin (pin icon), delete (… › Move to Trash) | Same on the web. Trash (Settings or the bottom of Notes): restore brings it back; Delete for good removes it |
 | Same note: edit on the web, then (phone offline) on the phone, phone back online | Nothing lost: one of the two texts is in a "(conflicted copy)" note (offline conflicts are milestone c's focus; tell me if you see anything else) |
+
+## Milestone (c): offline and conflicts
+
+- **Outbox rules are shared with the web** (`packages/core/src/outbox-rules.ts`): collapse (a delete wins; a queued create takes the text and title; a newer edit replaces a queued one from the same base, in place), per-note order, backoff (5 s doubling to 5 min) and "Sync problem" after 3 failed attempts. The web's `src/utils/offline-queue.ts` and the app's `src/sync/space-store.ts` both call them.
+- **Conflicts never overwrite.** A queued edit replayed against a note the web changed: the web's text stays in the note and the phone's becomes one "(conflicted copy, <time>)" note (copy id fixed when the edit was queued, so retries make one). If the note is open in the editor, the phone's text stays and the web's becomes the copy. A note trashed or purged on the web while edited here becomes "(recovered)". Decided on the phone in one SQLite transaction (`src/sync/engine.ts`).
+- **Sync state:** per note (cloud icon = waiting, warning = Sync problem) and overall (a dot on the account avatar in the rail; Settings → Sync and the Accounts screen, with **Retry now**). Offline is "waiting", never "Sync problem": nothing is sent or counted while NetInfo says there's no connection.
+- **Accounts (up to 5)** (`src/lib/accounts.ts`, `src/lib/supabase.ts`): each account has its own Supabase client and stored session, its own `acct-<id>.db` (notes, outbox, last open note). Switching flushes the editor and sends what it can first; offline it's allowed while the target's access token is still valid. A queued write is only ever sent with its own account's token. Sessions from older builds are moved over on first launch.
+- **Safe sign-out** (`src/sync/session-flow.ts`): flush, send the outbox, then sign out. Unsynced changes or no connection: a warning and a second **Sign out anyway**. A signed-out account's file stays on the phone (Accounts → Signed-out accounts) until it signs in again, or the user discards it.
+- **Editor WebView killed by the OS:** remounted and the note reloaded from SQLite (`src/editor/recovery.ts`). To try it: Settings → tap **Version** 7 times (dev builds: always shown) → Testing → **Crash the editor** (Android loads `chrome://crash`, which really kills the renderer; iOS simulates it).
+- **Native changes:** none. A dev build picks this up from Metro; a standalone APK (`mobile:apk:*`) embeds the JavaScript, so it needs rebuilding.
 
 ## Standalone APK (no EAS cloud, no Metro, no cable)
 

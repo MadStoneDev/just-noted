@@ -40,14 +40,15 @@ function setup(kind: "account", save: (id: string, body: any, call: number) => a
 }
 
 describe("SyncEngine (account)", () => {
-  it("background save: CAS on the base with the fixed conflicted-copy id", async () => {
+  it("background save: CAS on the base (the copy id is fixed in the outbox, not sent)", async () => {
     const { store, engine, saves } = setup("account", () => ({ ok: true, status: 200, version: 4 }));
     store.replaceNotes([note("a", { content: "x", version: 3 })]);
     engine.edit("a", "x!");
+    expect(store.outbox()[0].copy!.id).toMatch(/^0{8}-/);
     await engine.drain();
     expect(saves).toHaveLength(1);
     expect(saves[0].body).toMatchObject({ content: "x!", baseVersion: 3 });
-    expect(saves[0].body.conflictCopy.id).toMatch(/^0{8}-/);
+    expect(saves[0].body.conflictCopy).toBeUndefined();
     expect(store.outbox()).toEqual([]);
     expect(store.getNote("a")).toMatchObject({ version: 4, content: "x!" });
   });
@@ -113,20 +114,6 @@ describe("SyncEngine (account)", () => {
     await engine.drain();
     expect(store.outbox()).toEqual([]);
     expect(saves).toHaveLength(2);
-  });
-
-  it("a background write that became a conflicted copy refreshes to the server's note", async () => {
-    const serverNow = note("a", { content: "web text", version: 7 });
-    const { store, engine } = setup("account", () => ({ ok: true, status: 200, version: 7, conflicted: true, copyId: "c" }), () => [
-      serverNow,
-      note("c", { content: "phone text", title: "a (conflicted copy)" }),
-    ]);
-    store.replaceNotes([note("a", { content: "orig", version: 3 })]);
-    engine.edit("a", "phone text");
-    await engine.drain();
-    await engine.refresh();
-    expect(store.getNote("a")).toMatchObject({ content: "web text", version: 7 });
-    expect(store.getNote("c")!.content).toBe("phone text");
   });
 
   it("pending deletes: hidden until a list confirms them, then cleared", async () => {
@@ -200,7 +187,7 @@ describe("standalone", () => {
     expect(store.allNotes().map((n) => n.id)).toEqual(["a"]); // no "(recovered)" copies
     expect(store.outbox()).toHaveLength(1);
     expect(store.outbox()[0].attempts).toBe(0);
-    expect(engine.syncState("a")).toBe("pending");
+    expect(engine.syncState("a")).toBe("waiting");
     expect(store.getNote("a")!.content).toBe("x 7");
     expect(saves.length).toBeGreaterThan(0);
   });

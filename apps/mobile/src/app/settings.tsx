@@ -1,6 +1,9 @@
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { confirmSignOut, statusLine } from "@/components/account-actions";
+import { crashEditorForTest } from "@/editor/recovery";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
@@ -18,54 +21,60 @@ function Row({ label, detail, onPress, danger }: { label: string; detail?: strin
 }
 
 export default function Settings() {
-  const { session, signOut } = useAuth();
+  const auth = useAuth();
   const notes = useNotes();
   const theme = useTheme();
   const s = styles(theme);
-  const unsynced = (["supabase", "redis"] as const).reduce((n, src) => n + (notes.engineFor(src)?.store.unsyncedIds().size ?? 0), 0);
+  const [busy, setBusy] = useState(false);
+  const [devTaps, setDevTaps] = useState(0);
+  const devMenu = __DEV__ || devTaps >= 7;
+  const others = auth.accounts.accounts.length - (auth.activeId ? 1 : 0);
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: 48 }}>
       <Text style={s.section}>Account</Text>
       <View style={s.group}>
-        {session ? (
+        {auth.activeId ? (
           <>
-            <Row label={session.user.email ?? "Signed in"} />
+            <Row
+              label={auth.activeEmail || "Signed in"}
+              detail={`${others > 0 ? `+${others} more on this phone · ` : ""}Switch, add or sign out`}
+              onPress={() => router.push("/accounts")}
+            />
+            {auth.session === null && notes.online ? (
+              <Row label="Sign in again" detail="This account's session has ended. Your notes stay on this phone; sign in to sync them." onPress={() => router.push("/sign-in")} />
+            ) : null}
             <Row label="Trash" onPress={() => router.push("/trash")} />
             <Row
-              label="Sign out"
+              label={busy ? "Syncing before signing out…" : "Sign out"}
               danger
-              onPress={() =>
-                Alert.alert(
-                  "Sign out?",
-                  unsynced > 0
-                    ? `${unsynced} ${unsynced === 1 ? "note hasn't" : "notes haven't"} synced yet. They stay on this phone and sync when you sign in again.`
-                    : "Your notes stay in your account.",
-                  [
-                    { text: "Cancel", style: "cancel" },
-                    {
-                      text: "Sign out",
-                      style: "destructive",
-                      onPress: async () => {
-                        await notes.flushOutbox().catch(() => {});
-                        await signOut();
-                        router.back();
-                      },
-                    },
-                  ],
-                )
-              }
+              onPress={busy ? undefined : () => confirmSignOut(auth, notes, setBusy, () => router.back())}
             />
           </>
         ) : (
-          <Row label="Sign in (optional)" detail="Adds sync with your JustNoted account. The app works fully without it." onPress={() => router.push("/sign-in")} />
+          <>
+            <Row label="Sign in (optional)" detail="Adds sync with your JustNoted account. The app works fully without it." onPress={() => router.push("/sign-in")} />
+            {auth.accounts.parked.length ? (
+              <Row label="Signed-out accounts" detail="Their unsynced notes are kept on this phone" onPress={() => router.push("/accounts")} />
+            ) : null}
+          </>
         )}
       </View>
+
+      {auth.activeId ? (
+        <>
+          <Text style={s.section}>Sync</Text>
+          <View style={s.group}>
+            <Row label={statusLine(notes)} />
+            {notes.unsyncedCount > 0 ? <Row label="Retry now" onPress={() => void notes.retrySync()} /> : null}
+          </View>
+        </>
+      ) : null}
 
       <Text style={s.section}>Local notes</Text>
       <View style={s.group}>
         <Row label="Saved only on this phone" detail={`${LOCAL_NOTES_NOTICE} Uninstalling the app deletes them.`} />
-        {session && notes.localCount > 0 ? (
+        {auth.activeId && notes.localCount > 0 ? (
           <Row
             label={`Move ${notes.localCount} ${notes.localCount === 1 ? "note" : "notes"} to my account`}
             detail="They sync and are backed up. Works offline: they go up when there's a connection."
@@ -76,15 +85,29 @@ export default function Settings() {
 
       <Text style={s.section}>About</Text>
       <View style={s.group}>
-        <Row label="Version" detail={`${Constants.expoConfig?.version ?? "?"}`} />
+        <Row label="Version" detail={`${Constants.expoConfig?.version ?? "?"}`} onPress={devMenu ? undefined : () => setDevTaps((t) => t + 1)} />
         <Row label="Server" detail={env.apiUrl} />
-        {unsynced > 0 ? (
-          <Row
-            label="Waiting to sync"
-            detail={`${unsynced} ${unsynced === 1 ? "note" : "notes"}${notes.serverNotReady ? " · the server doesn't accept app sync yet; they're safe on this phone and go up when it does" : ""}`}
-          />
-        ) : null}
       </View>
+
+      {devMenu ? (
+        <>
+          <Text style={s.section}>Testing</Text>
+          <View style={s.group}>
+            <Row
+              label="Crash the editor"
+              detail={
+                Platform.OS === "android"
+                  ? "Kills the editor's WebView renderer (chrome://crash). The open note should come back with everything you typed."
+                  : "Simulates the WebView content process ending (iOS can't kill it from the app). The open note should come back with everything you typed."
+              }
+              onPress={() => {
+                crashEditorForTest();
+                router.back();
+              }}
+            />
+          </View>
+        </>
+      ) : null}
     </ScrollView>
   );
 }

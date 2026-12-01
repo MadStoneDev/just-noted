@@ -40,3 +40,6 @@ export { default as IconChevronRight } from "@tabler/icons-react-native/IconChev
 export { default as IconFileOff } from "@tabler/icons-react-native/IconFileOff";
 export { default as IconLock } from "@tabler/icons-react-native/IconLock";
 export { default as IconNote } from "@tabler/icons-react-native/IconNote";
+export { default as IconCheck } from "@tabler/icons-react-native/IconCheck";
+export { default as IconCloudOff } from "@tabler/icons-react-native/IconCloudOff";
+export { default as IconCloudCheck } from "@tabler/icons-react-native/IconCloudCheck";

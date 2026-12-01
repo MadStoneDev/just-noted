@@ -32,7 +32,7 @@ describe("moving local notes into the account", () => {
     expect(account.store.outbox().map((o) => [o.kind, o.noteId])).toEqual([["create", "a"], ["create", "b"]]);
     await account.drain(); // offline: stays queued
     expect(account.store.outbox()).toHaveLength(2);
-    expect(account.syncState("a")).toBe("pending");
+    expect(account.syncState("a")).toBe("waiting");
   });
 
   it("is safe to repeat: a note already in the account isn't duplicated", () => {

@@ -92,9 +92,8 @@ export const QUEUE_RETRY_INTERVAL = 30000; // 30 seconds
 // Queued edits are NEVER dropped. On repeated failure they back off
 // exponentially between QUEUE_BACKOFF_BASE_MS and QUEUE_BACKOFF_MAX_MS, and once
 // a note's op has failed QUEUE_PROBLEM_RETRIES times we raise a "sync problem".
-export const QUEUE_BACKOFF_BASE_MS = 5000; // 5s
-export const QUEUE_BACKOFF_MAX_MS = 300000; // 5min
-export const QUEUE_PROBLEM_RETRIES = 3;
+// The values live in packages/core (outbox-rules), shared with the mobile app.
+export { QUEUE_BACKOFF_BASE_MS, QUEUE_BACKOFF_MAX_MS, QUEUE_PROBLEM_RETRIES } from "@justnoted/core/outbox-rules";
 
 // Other
 export const MOBILE_BREAKPOINT = 768;

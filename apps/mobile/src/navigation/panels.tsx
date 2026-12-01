@@ -186,8 +186,8 @@ export function NotesPanel({
                 </Text>
                 {state === "problem" ? (
                   <IconAlertTriangle size={14} color={theme.colors.warn} accessibilityLabel="Sync problem" />
-                ) : state === "pending" ? (
-                  <IconCloudUpload size={14} color={theme.colors.ink5} accessibilityLabel="Not synced yet" />
+                ) : state === "waiting" ? (
+                  <IconCloudUpload size={14} color={theme.colors.ink5} accessibilityLabel="Waiting to sync" />
                 ) : null}
               </View>
               <Text style={s.preview} numberOfLines={2}>
