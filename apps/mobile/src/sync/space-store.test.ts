@@ -78,11 +78,11 @@ describe("SpaceStore", () => {
     // Untick while the tick's save is out; then it lands, then its echo comes.
     s.writeEdit("a", "- [ ] milk", 20);
     s.saveLanded(op.seq, "- [x] milk", 2);
-    expect(s.applyServerNote(note("a", { content: "- [x] milk", version: 2 }))).toBe(false);
+    expect(s.applyServerNote(note("a", { content: "- [x] milk", version: 2 }))).not.toBe("replaced");
     expect(s.getNote("a")!.content).toBe("- [ ] milk");
     // The untick's save lands; a late echo of the tick changes nothing.
     s.saveLanded(s.outbox()[0].seq, "- [ ] milk", 3);
-    expect(s.applyServerNote(note("a", { content: "- [x] milk", version: 2 }))).toBe(false);
+    expect(s.applyServerNote(note("a", { content: "- [x] milk", version: 2 }))).not.toBe("replaced");
     expect(s.getNote("a")).toMatchObject({ content: "- [ ] milk", version: 3 });
   });
 
@@ -214,11 +214,11 @@ describe("SpaceStore", () => {
     const s = store();
     s.replaceNotes([note("a", { content: "x", version: 1 }), note("b", { content: "y", version: 1 })]);
     s.writeEdit("b", "typing", 3);
-    expect(s.applyServerNote(note("a", { content: "from web", version: 2 }))).toBe(true);
-    expect(s.applyServerNote(note("b", { content: "from web", version: 2 }))).toBe(false);
+    expect(s.applyServerNote(note("a", { content: "from web", version: 2 }))).toBe("replaced");
+    expect(s.applyServerNote(note("b", { content: "from web", version: 2 }))).not.toBe("replaced");
     expect(s.getNote("a")!.content).toBe("from web");
     expect(s.getNote("b")!.content).toBe("typing");
     // An older copy (a late event) never goes back in time.
-    expect(s.applyServerNote(note("a", { content: "old", version: 1 }))).toBe(false);
+    expect(s.applyServerNote(note("a", { content: "old", version: 1 }))).not.toBe("replaced");
   });
 });

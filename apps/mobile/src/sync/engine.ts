@@ -649,8 +649,11 @@ export class SyncEngine {
     if (this.store.outbox().length) this.scheduleDrain(0);
   }
 
-  /** One note from realtime. */
-  applyRemote(n: CombinedNote | null, removedId?: string): void {
+  /**
+   * One note from Realtime. `partial`: the row came without its body (see
+   * SpaceStore.applyServerNote): a newer one is fetched whole instead.
+   */
+  applyRemote(n: CombinedNote | null, removedId?: string, opts: { partial?: boolean } = {}): void {
     if (!n && removedId) {
       this.store.removeServerNote(removedId);
       this.emit("changed");
@@ -663,7 +666,13 @@ export class SyncEngine {
       this.emit("changed");
       return;
     }
-    if (this.store.applyServerNote(note)) this.emit("remoteNote", note);
-    this.emit("changed");
+    const r = this.store.applyServerNote(note, opts);
+    if (r === "replaced") {
+      const now = this.store.getNote(note.id);
+      if (now) this.emit("remoteNote", now);
+    }
+    if (r === "refetch") void this.refresh();
+    if (r !== "ignored") this.emit("changed");
   }
+
 }

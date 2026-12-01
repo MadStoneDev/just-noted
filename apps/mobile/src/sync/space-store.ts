@@ -597,7 +597,7 @@ export class SpaceStore {
         };
       };
       for (const raw of list) {
-        const n = withFields(raw);
+        let n = withFields(raw);
         // A list read before our latest save landed: this device already has
         // a newer server version of the note. Keep it (the next list brings
         // the server up to it). Taking the older copy put an older text back
@@ -605,6 +605,11 @@ export class SpaceStore {
         // "(conflicted copy)" of our own text.
         const cached = this.getNote(n.id);
         if (cached && !cached.deletedAt && (cached.version ?? 1) > (n.version ?? 1)) continue;
+        // Never let a server row at the same version blank a body we hold:
+        // an emptied body always comes with a newer version.
+        if (cached && !cached.deletedAt && (cached.version ?? 1) === (n.version ?? 1) && !(n.content ?? "").trim() && (cached.content ?? "").trim()) {
+          n = { ...n, content: cached.content, contentFormat: cached.contentFormat };
+        }
         if (unsynced.has(n.id)) {
           const local = this.getNote(n.id);
           if (local && local.localEdit) {
@@ -622,21 +627,82 @@ export class SpaceStore {
     });
   }
 
-  /** Overwrite one cached note with the server's copy (realtime), unless it has unsynced text. */
-  applyServerNote(n: CombinedNote): boolean {
-    let applied = false;
+  /**
+   * One server row from Realtime. Realtime rows are NOT whole rows: an
+   * UPDATE leaves out unchanged large ("TOASTed") columns unless the table
+   * has REPLICA IDENTITY FULL, so a long note's body is simply missing when
+   * only its pin, title or notebook changed (`partial`). And a field-only
+   * change doesn't bump the version, so its echo can arrive after a newer
+   * local change of that field. The rules:
+   *   - newer version with the body: replaces the note (its text kept while
+   *     this phone has unsynced text for it)                  → "replaced"
+   *   - newer version without the body: nothing here; fetch the full row
+   *                                                          → "refetch"
+   *   - same version: only the note's own fields (pin, title, privacy,
+   *     collapsed, order, notebook), and none that this phone still has
+   *     queued; never the body or the version                 → "merged"
+   *   - older, or nothing changed                             → "ignored"
+   * The body is only ever replaced by a newer version that carries it.
+   */
+  applyServerNote(n: CombinedNote, opts: { partial?: boolean } = {}): "replaced" | "merged" | "ignored" | "refetch" {
+    let result: "replaced" | "merged" | "ignored" | "refetch" = "ignored";
     this.db.withTransactionSync(() => {
       if (this.isPendingDelete(n.id)) return;
       const local = this.getNote(n.id);
-      if (local && (local.version ?? 1) > (n.version ?? 1)) return;
-      if (local?.localEdit && this.unsyncedIds().has(n.id)) {
-        this.putNote({ ...n, content: local.content, contentFormat: local.contentFormat }, local.localEdit);
+      if (!local) {
+        if (opts.partial) result = "refetch";
+        else {
+          this.putNote(n, null);
+          result = "replaced";
+        }
         return;
       }
-      this.putNote(n, null);
-      applied = true;
+      const lv = local.version ?? 1;
+      const sv = n.version ?? 1;
+      if (sv < lv) return;
+      if (sv > lv) {
+        if (opts.partial) {
+          result = "refetch";
+          return;
+        }
+        if (local.localEdit && this.unsyncedIds().has(n.id)) {
+          this.putNote({ ...n, content: local.content, contentFormat: local.contentFormat }, local.localEdit);
+          return;
+        }
+        this.putNote(n, null);
+        result = "replaced";
+        return;
+      }
+      // Same version: the note's own fields only, never the body.
+      const pending = this.pendingFieldKeys(n.id);
+      const next: CombinedNote = { ...local };
+      let changed = false;
+      const take = <K extends keyof CombinedNote>(key: K, field: keyof FieldsPatch) => {
+        if (pending.has(field) || n[key] === undefined || n[key] === local[key]) return;
+        (next as unknown as Record<string, unknown>)[key as string] = n[key];
+        changed = true;
+      };
+      take("isPinned", "isPinned");
+      take("title", "title");
+      take("isPrivate", "isPrivate");
+      take("isCollapsed", "isCollapsed");
+      take("order", "order");
+      take("notebookId", "notebookId");
+      if (!changed) return;
+      this.putNote(next, local.localEdit ?? null);
+      result = "merged";
     });
-    return applied;
+    return result;
+  }
+
+  /** The fields this note still has queued (a create counts as all of them). */
+  private pendingFieldKeys(noteId: string): Set<keyof FieldsPatch> {
+    const out = new Set<keyof FieldsPatch>();
+    for (const op of this.opsFor(noteId)) {
+      if (op.kind === "create") return new Set(["title", "isPinned", "isPrivate", "isCollapsed", "order", "notebookId"]);
+      if (op.kind === "fields") for (const k of Object.keys(op.payload)) out.add(k as keyof FieldsPatch);
+    }
+    return out;
   }
 
   /** Take the server's copy, local text or not (a background write kept the server's note). */

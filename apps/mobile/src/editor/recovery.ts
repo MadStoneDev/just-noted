@@ -27,6 +27,10 @@ export function applyEditorChange(
   edit: (note: CombinedNote, markdown: string) => boolean,
 ): CombinedNote | null {
   if (!session || session.noteId !== noteId || !loaded || loaded.id !== noteId) return null;
+  // Never an empty body for a note that had text, unless the person deleted
+  // it here (typing / Backspace / cut seen since this load). A blanked editor
+  // (a bad copy loaded into it) must never be saved over the real text.
+  if (isBlankingWithoutInput(markdown, loaded.content, session.hadInput)) return null;
   if (session.change(markdown) !== "persist") return null;
   return edit(loaded, markdown) ? { ...loaded, content: markdown } : null;
 }
@@ -51,4 +55,9 @@ export function onEditorCrashRequest(cb: () => void): () => void {
 
 export function crashEditorForTest(): void {
   for (const cb of crashListeners) cb();
+}
+
+/** An empty body replacing real text, with no input from the person in this editor session. */
+export function isBlankingWithoutInput(markdown: string, previous: string | null | undefined, hadInput: boolean): boolean {
+  return !markdown.trim() && !!(previous ?? "").trim() && !hadInput;
 }

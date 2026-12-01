@@ -316,7 +316,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     let off: (() => void) | null = null;
     const start = () => {
       off?.();
-      off = subscribeAccountNotes(accountClient(accountId), accountId, (n, removed) => account.applyRemote(n, removed));
+      off = subscribeAccountNotes(accountClient(accountId), accountId, (n, removed, opts) => account.applyRemote(n, removed, opts));
     };
     if (appActive.current) start();
     const sub = AppState.addEventListener("change", (s) => {

@@ -266,6 +266,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
           if (notesRef.current.syncState(remote) !== "synced") return;
           if (Date.now() - lastInputAt.current < TYPING_QUIET_MS) return;
           if ((remote.content ?? "") === (cur.content ?? "")) return;
+          // Never swap real text for an empty copy that isn't newer.
+          if (!(remote.content ?? "").trim() && (cur.content ?? "").trim() && (remote.version ?? 1) <= (cur.version ?? 1)) return;
           load(remote, false);
         }),
       [notes, load],

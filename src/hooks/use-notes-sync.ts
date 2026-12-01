@@ -780,6 +780,13 @@ export function useNotesSync() {
             // timestamp — a wrong clock must not flip this). We already skip
             // notes we're actively editing/saving above.
             if ((combiNote.version ?? 1) > (existing.version ?? 1)) {
+              // A Realtime UPDATE leaves out unchanged large columns (a long
+              // body) unless the table has REPLICA IDENTITY FULL: never take
+              // a missing body for an empty one.
+              if (!("content" in (updated as object)) || (updated as { content?: unknown }).content === undefined) {
+                combiNote.content = existing.content;
+                combiNote.contentFormat = existing.contentFormat;
+              }
               optimisticUpdateNote(updated.id, combiNote);
             }
           } else if (payload.eventType === "INSERT") {
