@@ -4,13 +4,8 @@ import { createClient, createServiceRoleClient } from "@/utils/supabase/server";
 import { CombinedNote, supabaseToCombi } from "@/types/combined-notes";
 import * as noteService from "@/lib/notes-service";
 import type { UpdateNoteResult } from "@/lib/notes-service";
-import type { SubscriptionTier } from "@/types/subscription";
-import { resolvePlanTier } from "@/lib/subscription";
-import {
-  DEFAULT_SCRIBE_RETENTION_DAYS,
-  isScribeRetentionDays,
-  resolveRetentionDays,
-} from "@/lib/retention";
+import { getTrashRetention } from "@/lib/plan-service";
+import { isScribeRetentionDays } from "@/lib/retention";
 
 // ===========================
 // AUTHENTICATION HELPER
@@ -115,44 +110,10 @@ export const getTrashState = async () => {
   if (!authData.user?.id) {
     return { authenticated: false as const };
   }
-
-  const { data } = await supabase
-    .from("subscriptions")
-    .select("tier, status, plan_source, comp_until, trash_retention_days, current_period_end")
-    .eq("user_id", authData.user.id)
-    .maybeSingle();
-
-  const sub = data as
-    | {
-        tier?: string;
-        status?: string;
-        plan_source?: string | null;
-        comp_until?: string | null;
-        trash_retention_days?: number;
-        current_period_end?: string | null;
-      }
-    | null;
-  const tier: SubscriptionTier = resolvePlanTier(sub);
-  const isScribe = tier === "scribe";
-  const scribePref = isScribeRetentionDays(sub?.trash_retention_days)
-    ? sub!.trash_retention_days!
-    : DEFAULT_SCRIBE_RETENTION_DAYS;
-
-  // Downgrade grace: a lapsed Scribe keeps the (now 30-day) Draft window
-  // measured from when paid access ended (current_period_end), not from each
-  // note's deletion. So notes trashed under a longer Scribe window get at least
-  // 30 more days from the downgrade date instead of being purged early. Null for
-  // active Scribe and for anyone who never subscribed.
-  const graceAnchor = !isScribe && sub?.current_period_end
-    ? sub.current_period_end
-    : null;
-
+  // Shared with the mobile API's Trash (lib/plan-service.ts).
   return {
     authenticated: true as const,
-    tier,
-    retentionDays: resolveRetentionDays(tier, scribePref),
-    scribeRetentionPref: scribePref,
-    graceAnchor,
+    ...(await getTrashRetention({ supabase, userId: authData.user.id })),
   };
 };
 

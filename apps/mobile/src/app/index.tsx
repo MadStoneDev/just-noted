@@ -1,20 +1,23 @@
 // The main screen: the open note in the editor, with the two-stage drawer over
 // it (navigation/drawer.tsx).
 import type { CombinedNote } from "@justnoted/core";
-import { IconAlertTriangle, IconCloudUpload, IconDots, IconMenu2, IconPin, IconPinFilled } from "@/components/icons";
-import * as Haptics from "expo-haptics";
+import { IconDots, IconMenu2, IconPin, IconPinFilled, IconPlus } from "@/components/icons";
+import * as haptics from "@/lib/haptics";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BackendBadge } from "@/components/backend-badge";
+import { SyncStatusButton } from "@/components/sync-status";
+import { NoteMenu } from "@/components/note-menu";
 import { NoteEditor, type NoteEditorHandle } from "@/editor/note-editor";
 import { TwoStageDrawer, useDrawer } from "@/navigation/drawer";
-import { NotebooksPanel, NotesPanel, noteActions, SharedPanel, TrashButton, type NotebookFilter } from "@/navigation/panels";
+import { NotebooksPanel, NotesPanel, SharedPanel, TrashButton, type NotebookFilter } from "@/navigation/panels";
 import { Rail, type PanelId } from "@/navigation/rail";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { router } from "expo-router";
 import { useTheme, type Theme } from "@/theme";
+import { showAlert } from "@/components/dialog";
 
 export default function Main() {
   const notes = useNotes();
@@ -25,17 +28,19 @@ export default function Main() {
 
   const active = notes.activeNoteId ? notes.getNote(notes.activeNoteId) : null;
 
-  // Nothing open (first launch, or the open note was deleted): open the first note.
+  // Nothing ever opened in this space (first launch): open the first note.
+  // A last note that has since been deleted is NOT replaced by another one:
+  // the empty state says how to pick or make one (reopen where I left off).
   useEffect(() => {
-    if (!active && !notes.loading && notes.notes.length > 0) notes.setActiveNoteId(notes.notes[0].id);
+    if (!notes.activeNoteId && !notes.loading && notes.notes.length > 0) notes.setActiveNoteId(notes.notes[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, notes.loading, notes.notes.length]);
+  }, [notes.activeNoteId, notes.loading, notes.notes.length]);
 
   // First launch without an account: say once, plainly, where notes live.
   useEffect(() => {
     if (notes.signedIn || notes.getFlag("localNotice")) return;
     notes.setFlag("localNotice");
-    Alert.alert("Your notes stay on this phone", LOCAL_NOTES_NOTICE, [
+    showAlert("Your notes stay on this phone", LOCAL_NOTES_NOTICE, [
       { text: "OK", style: "cancel" },
       { text: "Sign in", onPress: () => router.push("/sign-in") },
     ]);
@@ -49,7 +54,7 @@ export default function Main() {
     if (!acct || notes.localCount === 0 || notes.getFlag(`moveOffered:${acct}`)) return;
     notes.setFlag(`moveOffered:${acct}`);
     const n = notes.localCount;
-    Alert.alert(
+    showAlert(
       "Move your notes into your account?",
       `${n} ${n === 1 ? "note is" : "notes are"} saved only on this phone. Moved notes sync to your account and are backed up.`,
       [
@@ -85,7 +90,7 @@ export default function Main() {
         />
       }
     >
-      <EditorScreen note={active} editorRef={editor} focusOnOpen={focusNew} onNewNote={newNote} />
+      <EditorScreen note={active} editorRef={editor} focusOnOpen={focusNew} onNewNote={newNote} onShowNotes={() => setPanel("notes")} />
     </TwoStageDrawer>
   );
 }
@@ -176,11 +181,13 @@ function EditorScreen({
   editorRef,
   focusOnOpen,
   onNewNote,
+  onShowNotes,
 }: {
   note: CombinedNote | null;
   editorRef: React.RefObject<NoteEditorHandle | null>;
   focusOnOpen: boolean;
   onNewNote: () => void;
+  onShowNotes: () => void;
 }) {
   const notes = useNotes();
   const drawer = useDrawer();
@@ -188,6 +195,7 @@ function EditorScreen({
   const s = styles(theme);
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(note?.title ?? "");
+  const [menuOpen, setMenuOpen] = useState(false);
   const editingTitle = useRef(false);
 
   useEffect(() => {
@@ -201,8 +209,6 @@ function EditorScreen({
     if (t !== note.title) notes.setFields(note, { title: t });
     setTitle(t);
   };
-
-  const state = note ? notes.syncState(note) : "synced";
 
   return (
     <View style={[s.screen, { paddingTop: insets.top }]}>
@@ -237,39 +243,10 @@ function EditorScreen({
           )}
           {note ? (
             <>
-              {state !== "synced" ? (
-                <Pressable
-                  onPress={() =>
-                    Alert.alert(
-                      state === "problem" ? "Sync problem" : "Waiting to sync",
-                      state === "problem"
-                        ? "This note hasn't reached the server after several tries. It's safe on this phone and keeps retrying."
-                        : !notes.online
-                        ? "Saved on this phone. You're offline; it syncs as soon as there's a connection."
-                        : notes.serverNotReady
-                        ? "Saved on this phone. The server doesn't accept app sync yet; this goes up automatically once it does."
-                        : "Saved on this phone. It syncs in a moment.",
-                      [
-                        { text: "OK", style: "cancel" },
-                        ...(notes.online ? [{ text: "Retry now", onPress: () => void notes.retrySync() }] : []),
-                      ],
-                    )
-                  }
-                  accessibilityRole="button"
-                  accessibilityLabel={state === "problem" ? "Sync problem" : "Waiting to sync"}
-                  hitSlop={8}
-                  style={s.iconBtn}
-                >
-                  {state === "problem" ? (
-                    <IconAlertTriangle size={20} color={theme.colors.warn} />
-                  ) : (
-                    <IconCloudUpload size={20} color={theme.colors.ink5} />
-                  )}
-                </Pressable>
-              ) : null}
+              <SyncStatusButton note={note} />
               <Pressable
                 onPress={() => {
-                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                  haptics.tap();
                   notes.setFields(note, { isPinned: !note.isPinned });
                 }}
                 accessibilityRole="button"
@@ -285,7 +262,7 @@ function EditorScreen({
                 )}
               </Pressable>
               <Pressable
-                onPress={() => noteActions(notes, note)}
+                onPress={() => setMenuOpen(true)}
                 accessibilityRole="button"
                 accessibilityLabel="More actions"
                 hitSlop={8}
@@ -297,6 +274,7 @@ function EditorScreen({
           ) : null}
         </View>
       </HeaderGesture>
+      {note ? <NoteMenu note={note} visible={menuOpen} onClose={() => setMenuOpen(false)} /> : null}
       {note || notes.loading ? (
         <View style={{ flex: 1 }}>
           <NoteEditor ref={editorRef} note={note} focusOnOpen={focusOnOpen} />
@@ -308,13 +286,35 @@ function EditorScreen({
           ) : null}
         </View>
       ) : (
-        <View style={s.empty}>
-          <Text style={s.emptyText}>No note open.</Text>
-          <Pressable onPress={onNewNote} style={s.emptyBtn} accessibilityRole="button">
-            <Text style={s.emptyBtnText}>New note</Text>
-          </Pressable>
-        </View>
+        <NoNoteOpen
+          onOpenNotes={() => {
+            onShowNotes();
+            drawer.open(1);
+          }}
+          onNewNote={onNewNote}
+        />
       )}
+    </View>
+  );
+}
+
+/** "Select a note from the [☰] notes panel, or [+] create a new one." Both icons are buttons. */
+function NoNoteOpen({ onOpenNotes, onNewNote }: { onOpenNotes: () => void; onNewNote: () => void }) {
+  const theme = useTheme();
+  const s = styles(theme);
+  return (
+    <View style={s.empty}>
+      <View style={s.emptyLine}>
+        <Text style={s.emptyText}>Select a note from the </Text>
+        <Pressable onPress={onOpenNotes} accessibilityRole="button" accessibilityLabel="Open the notes panel" hitSlop={10} style={s.inlineBtn}>
+          <IconMenu2 size={18} color={theme.colors.accentText} strokeWidth={2} />
+        </Pressable>
+        <Text style={s.emptyText}> notes panel, or </Text>
+        <Pressable onPress={onNewNote} accessibilityRole="button" accessibilityLabel="Create a new note" hitSlop={10} style={s.inlineBtn}>
+          <IconPlus size={18} color={theme.colors.accentText} strokeWidth={2} />
+        </Pressable>
+        <Text style={s.emptyText}> create a new one.</Text>
+      </View>
     </View>
   );
 }
@@ -334,7 +334,9 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     iconBtn: { padding: space.sm },
     title: { flex: 1, color: colors.ink, fontSize: type.title, fontWeight: "600", paddingHorizontal: space.xs, paddingVertical: 6 },
     titleEmpty: { color: colors.ink3 },
-    empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.lg },
+    empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.lg, paddingHorizontal: space.xl },
+    emptyLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", rowGap: space.sm },
+    inlineBtn: { padding: 4, borderRadius: radius.sm, backgroundColor: colors.accentTint },
     loading: { alignItems: "center", justifyContent: "center", gap: space.sm, backgroundColor: colors.canvas },
     emptyText: { color: colors.ink4, fontSize: type.body },
     emptyBtn: { backgroundColor: colors.accentFill, paddingHorizontal: space.xl, paddingVertical: space.md, borderRadius: radius.md },

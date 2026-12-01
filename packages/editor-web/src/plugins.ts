@@ -58,6 +58,95 @@ export const markdownPaste = $prose((ctx) =>
   })
 );
 
+// ── Markdown inserted by the keyboard (the app) ────────────────────────────
+// Gboard's clipboard strip (and some keyboards' "paste" suggestions) insert the
+// clip as typed text, not as a paste: one insertText / composition commit
+// carrying the whole thing, so the paste handler above never sees it and its
+// Markdown stays literal. A single keyboard insert of several characters that
+// looks like Markdown is converted the same way a paste is. Normal typing
+// (one character at a time), autocorrect and suggestion taps (one word, no
+// Markdown) are never touched: the text must contain a line break, or start
+// with a block marker (# , - , 1. , > , ```), or carry inline Markdown
+// (**bold**, *italic*, `code`, [link](url)).
+
+/** Whether one keyboard insert should be converted like a paste. Pure, tested. */
+export function looksLikeKeyboardMarkdown(data: string | null | undefined): boolean {
+  if (!data || data.length < 3 || !data.trim()) return false;
+  const multiline = /\n/.test(data.trim());
+  const block = MD_BLOCK.test(data.replace(/^\s+/, (m) => (m.includes("\n") ? "\n" : "")));
+  if (multiline) return block || MD_INLINE.test(data);
+  // One line: a block marker at its very start, or inline Markdown. A word
+  // with a trailing space (a suggestion tap) never matches either.
+  return /^[ \t]{0,3}(#{1,6}[ \t]+\S|[-*+][ \t]+\S|\d+[.)][ \t]+\S|>[ \t]?\S|```|~~~)/.test(data) || MD_INLINE.test(data);
+}
+
+/** Plain text of a doc range as the keyboard would have typed it (blocks on new lines). */
+function normaliseTyped(t: string): string {
+  return t.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").replace(/\n+/g, "\n").trim();
+}
+
+export const keyboardMarkdownInsert = $prose((ctx) => {
+  let pending: { data: string; at: number } | null = null;
+  const parse = (text: string) => {
+    try {
+      const doc = ctx.get(parserCtx)(text);
+      return doc && doc.content.size > 0 ? doc : null;
+    } catch {
+      return null;
+    }
+  };
+  return new Plugin({
+    key: new PluginKey("jn-keyboard-markdown"),
+    props: {
+      handleDOMEvents: {
+        beforeinput: (view, event) => {
+          const e = event as InputEvent;
+          if (!view.editable) return false;
+          if (e.inputType !== "insertText" && e.inputType !== "insertReplacementText" && e.inputType !== "insertCompositionText") return false;
+          const data = e.data ?? e.dataTransfer?.getData("text/plain") ?? null;
+          if (!looksLikeKeyboardMarkdown(data)) return false;
+          if (e.cancelable && e.inputType !== "insertCompositionText") {
+            const doc = parse(data!);
+            if (!doc) return false;
+            e.preventDefault();
+            view.dispatch(view.state.tr.replaceSelection(Slice.maxOpen(doc.content)).scrollIntoView().setMeta("uiEvent", "paste"));
+            return true;
+          }
+          // Not cancelable (an IME commit): fix it up once it has landed.
+          pending = { data: data!, at: Date.now() };
+          return false;
+        },
+      },
+    },
+    view: () => ({
+      update(view, prev) {
+        const p = pending;
+        if (!p || view.state.doc === prev.doc) return;
+        if (Date.now() - p.at > 1000) {
+          pending = null;
+          return;
+        }
+        if (view.composing) return;
+        pending = null;
+        const start = prev.doc.content.findDiffStart(view.state.doc.content);
+        const end = prev.doc.content.findDiffEnd(view.state.doc.content);
+        if (start == null || !end) return;
+        const to = Math.max(start, end.b);
+        // Only when what landed is exactly the inserted text: never touches anything else.
+        if (normaliseTyped(view.state.doc.textBetween(start, to, "\n", "\n")) !== normaliseTyped(p.data)) return;
+        const doc = parse(p.data);
+        if (!doc) return;
+        setTimeout(() => {
+          if (view.isDestroyed) return;
+          try {
+            view.dispatch(view.state.tr.replaceRange(start, to, Slice.maxOpen(doc.content)).setMeta("uiEvent", "paste").scrollIntoView());
+          } catch {}
+        }, 0);
+      },
+    }),
+  });
+});
+
 export const codeBlockEscape = $prose(() =>
   keymap({
     ArrowDown: (state, dispatch) => {
@@ -190,17 +279,34 @@ export const inputRuleUndo = $prose(
 // "insertLineBreak" and no usable keydown; ProseMirror then read the DOM's
 // own <br>, which in a list item happened to become a hard break and in a
 // plain paragraph didn't. Handle the input event the same way everywhere.
+/** Read a pending DOM selection change into the editor state (ProseMirror reads it lazily). */
+export function syncSelectionFromDom(view: EditorView): void {
+  try {
+    (view as unknown as { domObserver?: { flush(): void } }).domObserver?.flush();
+  } catch {}
+}
+
 export const softBreak = $prose(
   () =>
     new Plugin({
       key: new PluginKey("jn-soft-break"),
       props: {
+        // Enter / Shift+Enter right after a tap: read the moved caret first
+        // (ProseMirror picks it up from the DOM lazily), so the break or the
+        // new line goes where the caret is.
+        handleKeyDown: (view, event) => {
+          if (event.key === "Enter") syncSelectionFromDom(view);
+          return false;
+        },
         handleDOMEvents: {
           beforeinput: (view, event) => {
             if ((event as InputEvent).inputType !== "insertLineBreak" || !view.editable) return false;
             const br = view.state.schema.nodes.hardbreak;
             if (!br) return false;
             event.preventDefault();
+            // A tap just before (the caret moved) may not be read from the DOM
+            // yet: read it now, so the break goes where the caret is.
+            syncSelectionFromDom(view);
             view.dispatch(view.state.tr.replaceSelectionWith(br.create()).scrollIntoView());
             return true;
           },

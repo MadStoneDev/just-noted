@@ -13,70 +13,37 @@ import {
   type Notebook,
 } from "@justnoted/core";
 import {
-  IconAlertTriangle,
   IconChevronDown,
   IconChevronRight,
-  IconCloudUpload,
+  IconDots,
   IconFileOff,
+  IconLayoutGrid,
   IconLock,
   IconNote,
   IconPin,
   IconPlus,
   IconSearch,
+  IconTag,
   IconTrash,
   IconX,
 } from "@/components/icons";
-import { TextPrompt } from "@/components/text-prompt";
-import * as Haptics from "expo-haptics";
+import { NewNotebookSheet, NotebookActionsSheet } from "@/components/notebook-sheets";
+import { TagChip } from "@/components/tag-picker";
+import * as haptics from "@/lib/haptics";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
-import { DEFAULT_LIST, NOTEBOOK_NAME_MAX } from "@/lib/notes";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
+// Gesture-handler's ScrollView: its sideways scroll wins over the drawer's own pan.
+import { ScrollView } from "react-native-gesture-handler";
+import { DEFAULT_LIST } from "@/lib/notes";
+import { notebookCapLabel, pruneTagFilter, tagsOfNote } from "@/lib/notebook-rules";
+import { useDrawer } from "@/navigation/drawer";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
+import { showAlert } from "@/components/dialog";
+import { NoteStatusDot } from "@/components/note-status-dot";
+import { NoteMenu } from "@/components/note-menu";
 
-export function noteActions(notes: ReturnType<typeof useNotes>, note: CombinedNote, after?: () => void) {
-  Alert.alert(note.title || "Untitled", undefined, [
-    {
-      text: note.isPinned ? "Unpin" : "Pin",
-      onPress: () => {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        notes.setFields(note, { isPinned: !note.isPinned });
-      },
-    },
-    ...(notes.signedIn && note.source === "redis"
-      ? [
-          {
-            text: "Move to my account",
-            onPress: () => {
-              notes.moveLocalToAccount([note.id]);
-            },
-          },
-        ]
-      : []),
-    {
-      text: note.source === "supabase" ? "Move to Trash" : "Delete",
-      style: "destructive" as const,
-      onPress: () =>
-        Alert.alert(
-          note.source === "supabase" ? "Move to Trash?" : "Delete this note?",
-          note.source === "supabase" ? "You can restore it from Trash." : "This note is only on this phone and has no Trash: this can't be undone.",
-          [
-            { text: "Cancel", style: "cancel" },
-            {
-              text: note.source === "supabase" ? "Move to Trash" : "Delete",
-              style: "destructive",
-              onPress: () => {
-                notes.remove(note);
-                after?.();
-              },
-            },
-          ],
-        ),
-    },
-    { text: "Cancel", style: "cancel" },
-  ]);
-}
 
 export function NotesPanel({
   notebookId,
@@ -94,15 +61,42 @@ export function NotesPanel({
   const s = styles(theme);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [menuNote, setMenuNote] = useState<CombinedNote | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [tagFilter, setTagFilterState] = useState<string[]>(() => {
+    try {
+      return JSON.parse(notes.getPref(TAG_FILTER_PREF) ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
+  const setTagFilter = (ids: string[]) => {
+    setTagFilterState(ids);
+    notes.setPref(TAG_FILTER_PREF, ids.length ? JSON.stringify(ids) : null);
+  };
+  // Only tags the account still has (another account's, or deleted ones, drop out).
+  const activeTags = useMemo(() => pruneTagFilter(tagFilter, notes.tags), [tagFilter, notes.tags]);
 
-  // Search and the notebook filter: the web's own rules (client-side, over the loaded notes).
+  // Search, the notebook filter and the tag filter (any of the chosen tags):
+  // the web's own rules (client-side, over the loaded notes).
   const list = useMemo(
     () =>
-      query.trim() || notebookId
-        ? filterAndSortNotes(notes.notes, notes.notebooks, {}, { ...DEFAULT_LIST, searchQuery: query, activeNotebookId: notebookId })
+      query.trim() || notebookId || activeTags.length
+        ? filterAndSortNotes(notes.notes, notes.notebooks, notes.noteTags, {
+            ...DEFAULT_LIST,
+            searchQuery: query,
+            activeNotebookId: notebookId,
+            filterTagIds: activeTags,
+          })
         : notes.notes,
-    [notes.notes, notes.notebooks, query, notebookId],
+    [notes.notes, notes.notebooks, notes.noteTags, query, notebookId, activeTags],
   );
+  // The filtered notebook was deleted (here or elsewhere): back to all notes.
+  const missing = !!notebookId && notebookId !== "loose" && !notes.loading && !notes.notebooks.some((nb) => nb.id === notebookId);
+  useEffect(() => {
+    if (missing) onClearNotebook();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missing]);
   const notebookName =
     notebookId === "loose" ? "Loose notes" : notebookId ? notes.notebooks.find((nb) => nb.id === notebookId)?.name ?? "Notebook" : null;
 
@@ -142,6 +136,16 @@ export function NotesPanel({
           accessibilityLabel="Search notes"
         />
       </View>
+      {notes.signedIn && notes.tags.length > 0 ? (
+        <TagFilterRow
+          active={activeTags}
+          onToggle={(id) => {
+            haptics.select();
+            setTagFilter(activeTags.includes(id) ? activeTags.filter((t) => t !== id) : [...activeTags, id]);
+          }}
+          onClear={() => setTagFilter([])}
+        />
+      ) : null}
       <FlatList
         data={list}
         keyExtractor={(n) => `${n.source}:${n.id}`}
@@ -164,31 +168,30 @@ export function NotesPanel({
               <Text style={s.empty}>Loading your notes…</Text>
             </View>
           ) : (
-            <Text style={s.empty}>{query ? "No notes match." : "No notes yet."}</Text>
+            <Text style={s.empty}>{query || activeTags.length ? "No notes match." : "No notes yet."}</Text>
           )
         }
         renderItem={({ item }) => {
           const active = item.id === notes.activeNoteId;
-          const state = notes.syncState(item);
+          const tags = item.source === "supabase" ? tagsOfNote(item.id, notes.noteTags, notes.tags) : [];
           return (
             <Pressable
               onPress={() => onOpen(item)}
-              onLongPress={() => noteActions(notes, item)}
+              onLongPress={() => {
+                setMenuNote(item);
+                setMenuOpen(true);
+              }}
               style={({ pressed }) => [s.row, active && s.rowActive, pressed && s.rowPressed]}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
               accessibilityHint="Long press for actions"
             >
               <View style={s.rowTop}>
+                <NoteStatusDot note={item} />
                 {item.isPinned ? <IconPin size={14} color={theme.colors.accentText} accessibilityLabel="Pinned" /> : null}
                 <Text style={s.title} numberOfLines={1}>
                   {item.title || "Untitled"}
                 </Text>
-                {state === "problem" ? (
-                  <IconAlertTriangle size={14} color={theme.colors.warn} accessibilityLabel="Sync problem" />
-                ) : state === "waiting" ? (
-                  <IconCloudUpload size={14} color={theme.colors.ink5} accessibilityLabel="Waiting to sync" />
-                ) : null}
               </View>
               <Text style={s.preview} numberOfLines={2}>
                 {notePreview(item.content, { format: item.contentFormat, maxLength: 160 }) || " "}
@@ -196,12 +199,68 @@ export function NotesPanel({
               <View style={s.metaRow}>
                 <Text style={s.meta}>{formatWhen(item.updatedAt)}</Text>
                 {notes.signedIn && item.source === "redis" ? <Text style={s.badge}>Local</Text> : null}
+                {tags.map((t) => (
+                  <TagChip key={t.id} tag={t} />
+                ))}
               </View>
             </Pressable>
           );
         }}
       />
+      {menuNote ? <NoteMenu note={notes.getNote(menuNote.id) ?? menuNote} visible={menuOpen} onClose={() => setMenuOpen(false)} /> : null}
     </View>
+  );
+}
+
+const TAG_FILTER_PREF = "tagFilter";
+
+/**
+ * The tag filter, under the search: one chip per tag (any of the chosen tags
+ * shows a note, the web's TagFilter), Clear while some are on, and Manage
+ * tags at the end.
+ */
+function TagFilterRow({ active, onToggle, onClear }: { active: string[]; onToggle: (id: string) => void; onClear: () => void }) {
+  const notes = useNotes();
+  const drawer = useDrawer();
+  const theme = useTheme();
+  const s = styles(theme);
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tagRow} contentContainerStyle={s.tagRowContent} keyboardShouldPersistTaps="handled">
+      {notes.tags.map((t) => {
+        const on = active.includes(t.id);
+        return (
+          <Pressable
+            key={t.id}
+            onPress={() => onToggle(t.id)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={`Filter by tag ${t.name}`}
+            hitSlop={4}
+            style={!on && active.length > 0 ? s.tagOff : undefined}
+          >
+            <TagChip tag={t} active={on} size="md" />
+          </Pressable>
+        );
+      })}
+      {active.length ? (
+        <Pressable onPress={onClear} accessibilityRole="button" accessibilityLabel="Clear tag filter" hitSlop={6} style={s.tagAction}>
+          <Text style={s.tagActionText}>Clear</Text>
+        </Pressable>
+      ) : null}
+      <Pressable
+        onPress={() => {
+          drawer.close();
+          router.push("/tags");
+        }}
+        accessibilityRole="button"
+        accessibilityLabel="Manage tags"
+        hitSlop={6}
+        style={s.tagAction}
+      >
+        <IconTag size={14} color={theme.colors.accentText} />
+        <Text style={[s.tagActionText, { color: theme.colors.accentText }]}>Manage tags</Text>
+      </Pressable>
+    </ScrollView>
   );
 }
 
@@ -265,9 +324,12 @@ const EXPANDED_PREF = "nbExpanded";
  * All notes and Loose notes, a hairline, then the notebook tree. A chevron
  * expands a notebook with sections; the colour dot is the notebook's colour.
  * Rows: hairline between notebooks, the name in bold, "N notes" under it (the
- * web uses the same). At the bottom: + New Notebook, and a toggle that shows
- * or hides private notebooks, remembered on this phone. The tree itself is
- * core's buildNotebookTree, shared with the web.
+ * web uses the same). At the bottom: + New Notebook (a sheet: name, colour,
+ * private, parent), the notebooks grid, and a toggle that shows or hides
+ * private notebooks, remembered on this phone. Long press a notebook (or its
+ * "…") for its actions sheet. On a capped plan (Draft), "3 of 10 notebooks"
+ * under the list. The tree itself is core's buildNotebookTree, shared with
+ * the web.
  */
 export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; onPick: (filter: NotebookFilter) => void }) {
   const notes = useNotes();
@@ -282,7 +344,8 @@ export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; o
     }
   });
   const [asking, setAsking] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [actionsFor, setActionsFor] = useState<Notebook | null>(null);
+  const drawer = useDrawer();
 
   const counts = useMemo(() => countNotesByNotebook(notes.notes), [notes.notes]);
   const tree = useMemo(
@@ -294,7 +357,7 @@ export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; o
   const isOpen = (id: string) => expanded.has(id) || id === currentParent;
 
   const toggleExpanded = (id: string) => {
-    void Haptics.selectionAsync().catch(() => {});
+    haptics.select();
     setExpanded((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -304,28 +367,25 @@ export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; o
     });
   };
   const toggleShowPrivate = () => {
-    void Haptics.selectionAsync().catch(() => {});
+    haptics.select();
     const next = !showPrivate;
     setShowPrivate(next);
     notes.setPref(SHOW_PRIVATE_NOTEBOOKS_KEY, next ? "1" : "0");
   };
   const newNotebook = () => {
     if (!notes.signedIn) {
-      Alert.alert("Notebooks need an account", "Sign in to make notebooks and file notes in them.", [
+      showAlert("Notebooks need an account", "Sign in to make notebooks and file notes in them.", [
         { text: "Not now", style: "cancel" },
         { text: "Sign in", onPress: () => router.push("/sign-in") },
       ]);
       return;
     }
+    void notes.refreshPlan();
     setAsking(true);
   };
-  const create = async (name: string | null) => {
-    setAsking(false);
-    if (!name) return;
-    setCreating(true);
-    const res = await notes.createNotebook(name);
-    setCreating(false);
-    if (!res.ok) Alert.alert("Couldn't create the notebook", `${res.error}\n\nCreating a notebook needs a connection.`);
+  const openActions = (nb: Notebook) => {
+    haptics.tap();
+    setActionsFor(nb);
   };
 
   type Item =
@@ -344,6 +404,7 @@ export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; o
   }
 
   const hasPrivate = notes.notebooks.some(isPrivateNotebook);
+  const cap = notes.signedIn ? notebookCapLabel(notes.plan, notes.notebooks.length) : null;
 
   return (
     <View style={s.panel}>
@@ -351,19 +412,21 @@ export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; o
         <Text style={s.heading} accessibilityRole="header">
           Notebooks
         </Text>
-        {creating ? <ActivityIndicator size="small" color={theme.colors.accentText} /> : null}
       </View>
       <FlatList
         data={items}
         keyExtractor={(it) => it.key}
         ListFooterComponent={
-          notes.signedIn && notes.notebooks.length === 0 ? (
-            <Text style={s.empty}>No notebooks yet. Make one with New Notebook below.</Text>
-          ) : !notes.signedIn ? (
-            <Text style={s.empty}>Sign in to use notebooks.</Text>
-          ) : tree.length === 0 && hasPrivate && !showPrivate ? (
-            <Text style={s.empty}>Your notebooks are private. Show them with the lock button below.</Text>
-          ) : undefined
+          <>
+            {notes.signedIn && notes.notebooks.length === 0 ? (
+              <Text style={s.empty}>No notebooks yet. Make one with New Notebook below.</Text>
+            ) : !notes.signedIn ? (
+              <Text style={s.empty}>Sign in to use notebooks.</Text>
+            ) : tree.length === 0 && hasPrivate && !showPrivate ? (
+              <Text style={s.empty}>Your notebooks are private. Show them with the lock button below.</Text>
+            ) : null}
+            {cap ? <Text style={s.cap}>{cap}</Text> : null}
+          </>
         }
         renderItem={({ item }) => {
           if (item.kind === "sep") return <View style={s.treeSep} />;
@@ -412,10 +475,12 @@ export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; o
               )}
               <Pressable
                 onPress={() => onPick(nb.id)}
+                onLongPress={() => openActions(nb)}
                 style={({ pressed }) => [s.nbMain, pressed && s.rowPressed]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
                 accessibilityLabel={`${nb.name}${priv ? ", private" : ""}, ${notesCountLabel(count)}`}
+                accessibilityHint="Long press for actions"
               >
                 <View style={[s.dot, { backgroundColor: dot }]} />
                 <View style={{ flex: 1 }}>
@@ -427,6 +492,15 @@ export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; o
                   </View>
                   <Text style={s.meta}>{notesCountLabel(count)}</Text>
                 </View>
+              </Pressable>
+              <Pressable
+                onPress={() => openActions(nb)}
+                style={s.rowMore}
+                hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={`${nb.name} actions`}
+              >
+                <IconDots size={18} color={theme.colors.ink4} />
               </Pressable>
             </View>
           );
@@ -442,6 +516,20 @@ export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; o
           <IconPlus size={18} color={theme.colors.ink3} strokeWidth={1.8} />
           <Text style={s.newNbText}>New Notebook</Text>
         </Pressable>
+        {notes.signedIn ? (
+          <Pressable
+            onPress={() => {
+              drawer.close();
+              router.push("/notebooks");
+            }}
+            style={({ pressed }) => [s.privToggle, pressed && s.rowPressed]}
+            accessibilityRole="button"
+            accessibilityLabel="Notebooks grid"
+            hitSlop={4}
+          >
+            <IconLayoutGrid size={18} color={theme.colors.ink3} strokeWidth={1.8} />
+          </Pressable>
+        ) : null}
         <Pressable
           onPress={toggleShowPrivate}
           style={({ pressed }) => [s.privToggle, showPrivate && s.privToggleOn, pressed && s.rowPressed]}
@@ -453,12 +541,11 @@ export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; o
           <IconLock size={18} color={showPrivate ? theme.colors.accentText : theme.colors.ink4} strokeWidth={1.8} />
         </Pressable>
       </View>
-      <TextPrompt
-        title={asking ? "New notebook" : null}
-        placeholder="Name"
-        okLabel="Create"
-        maxLength={NOTEBOOK_NAME_MAX}
-        onDone={(name) => void create(name)}
+      <NewNotebookSheet visible={asking} onClose={() => setAsking(false)} showPrivate={showPrivate} />
+      <NotebookActionsSheet
+        notebook={actionsFor}
+        showPrivate={showPrivate}
+        onClose={() => setActionsFor(null)}
       />
     </View>
   );
@@ -518,7 +605,7 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     title: { flex: 1, color: colors.ink, fontSize: type.title - 1, fontWeight: "600" },
     nbTitle: { flexShrink: 1, color: colors.ink, fontSize: type.title - 1, fontWeight: "600" },
     preview: { color: colors.ink3, fontSize: type.meta, marginTop: 2, lineHeight: 18 },
-    metaRow: { flexDirection: "row", alignItems: "center", gap: space.sm, marginTop: space.xs },
+    metaRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm, rowGap: space.xs, marginTop: space.xs },
     meta: { color: colors.ink4, fontSize: type.label },
     badge: { color: colors.ink3, fontSize: type.label, fontWeight: "600", backgroundColor: colors.raisedSoft, paddingHorizontal: 6, borderRadius: 4 },
     loading: { alignItems: "center", gap: space.sm, marginTop: space.xxl },
@@ -560,7 +647,7 @@ const styles = ({ colors, space, type, radius }: Theme) =>
       borderBottomColor: colors.hairline,
     },
     nbSection: { paddingLeft: space.sm + 24 },
-    nbMain: { flex: 1, flexDirection: "row", alignItems: "flex-start", gap: space.sm, paddingVertical: space.md, paddingRight: space.lg },
+    nbMain: { flex: 1, flexDirection: "row", alignItems: "flex-start", gap: space.sm, paddingVertical: space.md, paddingRight: space.xs },
     dot: { width: 8, height: 8, borderRadius: 2, marginTop: 7 },
     nbFooter: {
       flexDirection: "row",
@@ -593,4 +680,11 @@ const styles = ({ colors, space, type, radius }: Theme) =>
       borderColor: colors.borderControl,
     },
     privToggleOn: { backgroundColor: colors.accentTint, borderColor: colors.accentTintBorder },
+    rowMore: { width: 36, alignItems: "center", justifyContent: "center" },
+    cap: { color: colors.ink4, fontSize: type.label, textAlign: "center", marginTop: space.lg, marginBottom: space.md },
+    tagRow: { flexGrow: 0, marginBottom: space.sm },
+    tagRowContent: { paddingHorizontal: space.lg, gap: space.xs, alignItems: "center" },
+    tagOff: { opacity: 0.6 },
+    tagAction: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: space.sm, paddingVertical: 4 },
+    tagActionText: { color: colors.ink4, fontSize: type.label, fontWeight: "600" },
   });

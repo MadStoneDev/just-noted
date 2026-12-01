@@ -11,13 +11,13 @@ import {
   IconUsers,
 } from "@/components/icons";
 import { router } from "expo-router";
-import * as Haptics from "expo-haptics";
+import * as haptics from "@/lib/haptics";
 import { useEffect, useRef, useState, type ComponentType } from "react";
-import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "@/lib/auth";
-import { env } from "@/lib/env";
 import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
+import { AccountSheet } from "@/components/account-sheet";
 
 export type PanelId = "notes" | "notebooks" | "shared";
 
@@ -45,7 +45,7 @@ function RailButton({
     <Pressable
       onPress={onPress}
       onLongPress={() => {
-        void Haptics.selectionAsync().catch(() => {});
+        haptics.select();
         onShowName(label, y.current);
       }}
       onLayout={(e) => {
@@ -84,17 +84,9 @@ export function Rail({
   const syncDot = activeId && notes.status !== "synced" ? notes.status : null;
   const accountY = useRef(0);
 
-  const account = () => {
-    if (!activeId) {
-      Alert.alert("Not signed in", "Your notes are saved on this phone only. Signing in is optional: it adds sync with your JustNoted account.", [
-        { text: "Not now", style: "cancel" },
-        { text: "Sign in", onPress: () => (onNavigate(), router.push("/sign-in")) },
-      ]);
-      return;
-    }
-    onNavigate();
-    router.push("/accounts");
-  };
+  // The avatar opens the account sheet (signed in or not).
+  const [sheet, setSheet] = useState(false);
+  const account = () => setSheet(true);
 
   // Long-press name: one floating label, positioned beside the button.
   const [hint, setHint] = useState<{ label: string; y: number } | null>(null);
@@ -119,7 +111,7 @@ export function Rail({
       <View style={s.group} onLayout={(e) => (groupTop.current.bottom = e.nativeEvent.layout.y)}>
         <RailButton icon={IconPlus} label="New note" onPress={onNewNote} onShowName={showName("bottom")} />
         <RailButton icon={IconBell} label="Notifications" onPress={() => (onNavigate(), router.push("/notifications"))} onShowName={showName("bottom")} />
-        <RailButton icon={IconRoute} label="Roadmap" onPress={() => void Linking.openURL(`${env.webUrl}/roadmap`)} onShowName={showName("bottom")} />
+        <RailButton icon={IconRoute} label="Roadmap" onPress={() => (onNavigate(), router.push("/roadmap"))} onShowName={showName("bottom")} />
         <RailButton icon={IconSettings} label="Settings" onPress={() => (onNavigate(), router.push("/settings"))} onShowName={showName("bottom")} />
         <Pressable
           onPress={account}
@@ -143,6 +135,7 @@ export function Rail({
           {syncDot ? <View style={[s.syncDot, syncDot === "problem" ? s.syncDotProblem : null]} /> : null}
         </Pressable>
       </View>
+      <AccountSheet visible={sheet} onClose={() => setSheet(false)} onNavigate={onNavigate} />
       {hint ? (
         <View pointerEvents="none" style={[s.hint, { top: hint.y - 16 }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <Text style={s.hintText} numberOfLines={1}>

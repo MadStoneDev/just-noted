@@ -2,7 +2,14 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useEscapeLayer } from "@/utils/escape-stack";
-import { defaultRoadmapTab, nextTabIndex, panelIndexAt } from "@/utils/roadmap-tabs";
+import {
+  defaultRoadmapTab,
+  groupRoadmapItems,
+  nextTabIndex,
+  panelIndexAt,
+  ROADMAP_LISTS,
+  ROADMAP_PREFERRED_LIST,
+} from "@justnoted/core/roadmap-tabs";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { IconX, IconChevronUp, IconPlus } from "@tabler/icons-react";
@@ -18,12 +25,14 @@ import {
 // Supabase (roadmap_items / roadmap_votes): browse, upvote (guests included),
 // and suggest features (queued for admin approval). See docs/roadmap.md.
 
-const COLUMNS: { status: string; label: string; dot: string }[] = [
-  { status: "under_review", label: "Under review", dot: "var(--color-ink-6)" },
-  { status: "planned", label: "Planned", dot: "var(--color-ink-5)" },
-  { status: "in_progress", label: "In progress", dot: "var(--color-accent-fill)" },
-  { status: "shipped", label: "Shipped", dot: "#3DA35D" },
-];
+// The lists (and their order) are shared with the app (@justnoted/core/roadmap-tabs).
+const DOTS: Record<string, string> = {
+  under_review: "var(--color-ink-6)",
+  planned: "var(--color-ink-5)",
+  in_progress: "var(--color-accent-fill)",
+  shipped: "#3DA35D",
+};
+const COLUMNS = ROADMAP_LISTS.map((l) => ({ ...l, dot: DOTS[l.status] }));
 
 // Tabbed layout below Tailwind `lg` (1024px): a tab bar over a horizontal
 // scroll-snap strip, one full-width list per screen. lg and up: the four lists
@@ -32,7 +41,7 @@ const COLUMNS: { status: string; label: string; dot: string }[] = [
 // Keep in sync with the `lg:` classes below.
 const TABS_BELOW_PX = 1024;
 const MOBILE_QUERY = `(max-width: ${TABS_BELOW_PX - 0.02}px)`;
-const PREFERRED_TAB = COLUMNS.findIndex((c) => c.status === "in_progress");
+const PREFERRED_TAB = ROADMAP_PREFERRED_LIST;
 const tabId = (status: string) => `roadmap-tab-${status}`;
 const panelId = (status: string) => `roadmap-panel-${status}`;
 
@@ -81,15 +90,8 @@ export default function RoadmapView() {
     getRoadmap().then(setItems).catch(() => setItems([]));
   }, []);
 
-  const byStatus = useMemo(() => {
-    const m = new Map<string, RoadmapBoardItem[]>();
-    for (const it of items ?? []) {
-      const arr = m.get(it.status) ?? [];
-      arr.push(it);
-      m.set(it.status, arr);
-    }
-    return m;
-  }, [items]);
+  // One array per COLUMNS entry, in sort_order.
+  const lists = useMemo(() => groupRoadmapItems(items ?? []), [items]);
 
   // ── Tabs ↔ scroll-snap strip (< lg) ──────────────────────────────────────────
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -132,10 +134,10 @@ export default function RoadmapView() {
     if (items === null || initialised.current) return;
     initialised.current = true;
     if (userMoved.current) return;
-    const idx = defaultRoadmapTab(COLUMNS.map((c) => byStatus.get(c.status)?.length ?? 0), PREFERRED_TAB);
+    const idx = defaultRoadmapTab(lists.map((l) => l.length), PREFERRED_TAB);
     setActive(idx);
     scrollToPanel(idx, false);
-  }, [items, byStatus, scrollToPanel]);
+  }, [items, lists, scrollToPanel]);
 
   // Swiping updates the active tab.
   const syncFromScroll = useCallback((settled: boolean) => {
@@ -326,7 +328,7 @@ export default function RoadmapView() {
       >
         {COLUMNS.map((col, i) => {
           const selected = i === active;
-          const count = items === null ? null : (byStatus.get(col.status)?.length ?? 0);
+          const count = items === null ? null : lists[i].length;
           return (
             <button
               key={col.status}
@@ -367,8 +369,8 @@ export default function RoadmapView() {
         ref={scrollerRef}
         className="flex-1 min-h-0 flex overflow-x-auto overflow-y-hidden snap-x snap-mandatory overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:snap-none lg:gap-4 lg:mx-auto lg:w-full lg:max-w-[1200px] lg:px-8 xl:px-10 lg:pb-6 lg:[scrollbar-width:thin] lg:[&::-webkit-scrollbar]:block"
       >
-        {COLUMNS.map((col) => {
-          const colItems = byStatus.get(col.status) ?? [];
+        {COLUMNS.map((col, i) => {
+          const colItems = lists[i];
           return (
             <section
               key={col.status}

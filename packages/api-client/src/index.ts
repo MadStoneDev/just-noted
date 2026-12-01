@@ -9,6 +9,8 @@
 
 import type { CombinedNote } from "@justnoted/core";
 import type { ConflictCopySpec } from "@justnoted/core/background-conflict";
+import type { Notebook, NotebookColour, NotebookGoal } from "@justnoted/core/notebook";
+import type { SubscriptionTier } from "@justnoted/core/subscription";
 
 export type Fetch = (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   status: number;
@@ -60,6 +62,96 @@ export interface NoteFields {
   isPrivate?: boolean;
   isCollapsed?: boolean;
   order?: number;
+  /** Move the note into this notebook (uuid), or out of any notebook (null). */
+  notebookId?: string | null;
+}
+
+export interface CreateNotebookInput {
+  name: string;
+  colour?: NotebookColour;
+  isPrivate?: boolean;
+  /** A top-level notebook to nest under (one level only). */
+  parentId?: string | null;
+  description?: string | null;
+  goal?: NotebookGoal;
+}
+
+export interface UpdateNotebookInput {
+  name?: string;
+  colour?: NotebookColour;
+  isPrivate?: boolean;
+  /** The legacy hidden flag (cleared with isPrivate on "Make public"). */
+  isHidden?: boolean;
+  /** null = move to top level. */
+  parentId?: string | null;
+  description?: string | null;
+  goal?: NotebookGoal;
+  sortIndex?: number;
+  displayOrder?: number;
+}
+
+/**
+ * A plan limit refusal (403) carries `body.limit` (e.g. "notebooks") and
+ * `body.max`; `error` is the web's message.
+ */
+export function planLimitOf(r: { ok: boolean; status: number; body?: Record<string, unknown> }): { limit: string; max: number } | null {
+  if (r.ok || r.status !== 403 || typeof r.body?.limit !== "string") return null;
+  return { limit: r.body.limit, max: typeof r.body.max === "number" ? r.body.max : -1 };
+}
+
+export interface NoteVersion {
+  id: string;
+  title: string;
+  content: string;
+  contentFormat: "markdown" | "html";
+  /** ms since epoch. */
+  createdAt: number;
+}
+
+export interface SaveVersionInput {
+  title: string;
+  content: string;
+  contentFormat?: "markdown" | "html";
+  /** Default "autosave" (capped and trimmed by plan); "safety" is never trimmed. */
+  reason?: "autosave" | "safety";
+  noteVersion?: number;
+}
+
+/** A trashed note still recoverable, as the web's Trash shows it. */
+export type TrashedNote = CombinedNote & { deletedAt: number; recoverableUntil: number };
+
+export interface TrashList {
+  notes: TrashedNote[];
+  /** The window the Trash honours now (days). */
+  retentionDays: number;
+  /** Downgrade grace anchor (ms) or null. */
+  graceAnchor: number | null;
+}
+
+export interface PlanInfo {
+  tier: SubscriptionTier;
+  /** -1 = unlimited. */
+  limits: { maxNotes: number; maxNotebooks: number; maxEditCollaborators: number; autosaveVersionCap: number };
+  retention: {
+    trashDays: number;
+    trashOptions: number[];
+    retentionDays: number;
+    scribeRetentionPref: number;
+    graceAnchor: string | null;
+  };
+  features: { editCollaboration: boolean; versionHistoryRangeFilter: boolean; export: boolean; templates: boolean };
+  notebookCount: number;
+}
+
+export interface RoadmapVoteResult {
+  voted: boolean;
+  count: number;
+}
+
+export interface RoadmapSuggestionInput {
+  title: string;
+  body: string;
+  category: "fix" | "feature";
 }
 
 export function createApiClient(cfg: ClientConfig) {
@@ -127,7 +219,40 @@ export function createApiClient(cfg: ClientConfig) {
       trash: (noteId: string) => call<object>("DELETE", `/notes/${id(noteId)}`),
       restore: (noteId: string) => call<object>("POST", `/notes/${id(noteId)}/restore`),
       purge: (noteId: string) => call<object>("POST", `/notes/${id(noteId)}/purge`),
-      listTrash: () => call<{ notes: CombinedNote[] }>("GET", "/notes/trash"),
+      /** Recoverable trashed notes only (past-window ones hidden, as on the web). */
+      listTrash: () => call<TrashList>("GET", "/notes/trash"),
+      /** Newest first. `range` (ISO) applies only when the plan allows it (`canFilter`). */
+      versions: (noteId: string, range?: { from?: string | null; to?: string | null }) => {
+        const q = new URLSearchParams();
+        if (range?.from) q.set("from", range.from);
+        if (range?.to) q.set("to", range.to);
+        const qs = q.toString();
+        return call<{ versions: NoteVersion[]; canFilter: boolean }>(
+          "GET",
+          `/notes/${id(noteId)}/versions${qs ? `?${qs}` : ""}`,
+        );
+      },
+      saveVersion: (noteId: string, input: SaveVersionInput) =>
+        call<object>("POST", `/notes/${id(noteId)}/versions`, input),
+    },
+    notebooks: {
+      /** A Draft account at its cap gets a 403: see planLimitOf. */
+      create: (input: CreateNotebookInput) => call<{ notebook: Notebook }>("POST", "/notebooks", input),
+      update: (notebookId: string, updates: UpdateNotebookInput) =>
+        call<{ notebook: Notebook }>("PATCH", `/notebooks/${id(notebookId)}`, updates),
+      /** Its notes become loose. Removing one that's already gone succeeds. */
+      remove: (notebookId: string) => call<object>("DELETE", `/notebooks/${id(notebookId)}`),
+    },
+    me: {
+      plan: () => call<PlanInfo>("GET", "/me/plan"),
+    },
+    roadmap: {
+      /** The caller's voted item ids (the items themselves are read from Supabase under RLS). */
+      votes: () => call<{ itemIds: string[] }>("GET", "/roadmap/votes"),
+      /** Toggle the caller's vote; the answer is the server's state. */
+      vote: (itemId: string) => call<RoadmapVoteResult>("POST", `/roadmap/${encodeURIComponent(itemId)}/vote`),
+      /** Saved hidden (under review) until an admin approves it. */
+      suggest: (input: RoadmapSuggestionInput) => call<object>("POST", "/roadmap/suggestions", input),
     },
   };
 }

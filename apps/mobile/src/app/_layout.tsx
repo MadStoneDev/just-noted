@@ -6,6 +6,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { NotesProvider } from "@/sync/notes-provider";
+import { DialogHost } from "@/components/dialog";
 import { useTheme } from "@/theme";
 
 // Guests use the app without an account (PLAN.md §4), so the notes screen is
@@ -40,9 +41,14 @@ function RootStack() {
         <Stack.Screen name="sign-in" options={{ headerShown: false, presentation: "modal" }} />
         <Stack.Screen name="settings" options={{ title: "Settings" }} />
         <Stack.Screen name="trash" options={{ title: "Trash" }} />
+        <Stack.Screen name="history" options={{ title: "Version history" }} />
         <Stack.Screen name="accounts" options={{ title: "Accounts" }} />
         <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
+        <Stack.Screen name="roadmap" options={{ title: "Roadmap" }} />
+        <Stack.Screen name="notebooks" options={{ title: "Notebooks" }} />
+        <Stack.Screen name="tags" options={{ title: "Tags" }} />
       </Stack>
+      <DialogHost />
     </NotesProvider>
   );
 }

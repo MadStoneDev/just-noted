@@ -26,10 +26,10 @@
 //
 // Framework-free; the React layer (notes-provider.tsx) drives it.
 
-import { sameNoteContent, type CombinedNote, type Notebook } from "@justnoted/core";
+import { sameNoteContent, type CombinedNote, type Notebook, type Tag } from "@justnoted/core";
 import { conflictCopyTitle, conflictStamp } from "@justnoted/core/background-conflict";
 import { settlePendingDeletes, hidePendingDeletes, RESEND_GRACE_MS } from "@justnoted/core/pending-deletes";
-import { API_UNAVAILABLE, isRetryable, type ApiClient, type ApiResult } from "@justnoted/api-client";
+import { API_UNAVAILABLE, isRetryable, type ApiClient, type ApiResult, type TrashList } from "@justnoted/api-client";
 import type { SyncStatus } from "@justnoted/core/outbox-rules";
 import { SpaceStore, type OutboxOp, type FieldsPatch } from "./space-store";
 
@@ -39,13 +39,22 @@ import { SpaceStore, type OutboxOp, type FieldsPatch } from "./space-store";
  */
 export type SpaceKind = "local" | "account";
 
+/** No answer from the server while the phone says it's online: try again after this. */
+export const UNREACHABLE_RETRY_MS = 15_000;
+
 /** How long to wait before asking again when the server has no /api/v1 yet. */
 export const SERVER_NOT_READY_RETRY_MS = 5 * 60_000;
 
 export interface ServerList {
   notes: CombinedNote[];
   notebooks?: Notebook[];
+  /** The account's tags, and which notes carry them. */
+  tags?: Tag[];
+  noteTags?: Record<string, string[]>;
 }
+
+/** A history snapshot at most this often per note, after a confirmed save (the web's 5 minutes). */
+export const VERSION_SNAPSHOT_MS = 5 * 60_000;
 
 export interface EngineDeps {
   kind: SpaceKind;
@@ -107,6 +116,16 @@ export class SyncEngine {
   /** The server answered but has no /api/v1 (not deployed yet): writes wait, queued. */
   serverNotReady = false;
   lastRefreshOk = 0;
+  /**
+   * Until then, every change is sent at once instead of after the typing
+   * debounce: the app is going to the background (the OS gives it seconds),
+   * or has just come back (a change the paused editor hands over on resume).
+   */
+  private urgentUntil = 0;
+  /** The note whose write is on its way right now (the sync icon says "Saving…"). */
+  sendingNoteId: string | null = null;
+  /** When each note last got a history snapshot from this device. */
+  private lastSnapshotAt = new Map<string, number>();
 
   constructor(deps: EngineDeps) {
     this.deps = deps;
@@ -170,6 +189,11 @@ export class SyncEngine {
     const ok = this.store.writeEdit(noteId, markdown, this.now());
     if (ok) {
       this.emit("changed");
+      if (this.now() < this.urgentUntil) {
+        this.debounceSince = null;
+        this.scheduleDrain(0);
+        return ok;
+      }
       // Debounced, but never held back longer than SAVE_MAX_WAIT_MS by
       // continuous typing (the text is already on disk either way).
       const now = this.now();
@@ -206,11 +230,11 @@ export class SyncEngine {
   }
 
   /** Accounts: the Trash, from the server. */
-  async trash(): Promise<CombinedNote[] | null> {
+  async trash(): Promise<TrashList | null> {
     // Accounts only: local notes are deleted outright.
-    if (this.kind !== "account") return [];
+    if (this.kind !== "account") return { notes: [], retentionDays: 0, graceAnchor: null };
     const r = await this.api.notes.listTrash();
-    return r.ok ? r.notes : null;
+    return r.ok ? { notes: r.notes, retentionDays: r.retentionDays, graceAnchor: r.graceAnchor ?? null } : null;
   }
 
   // ── the outbox ───────────────────────────────────────────────────────────
@@ -267,6 +291,24 @@ export class SyncEngine {
     return this.networkUp && !this.offline;
   }
 
+  /**
+   * Leaving for the background, or just back: for the next `windowMs`, send
+   * every change at once (no typing debounce), and send what's queued now.
+   * Resolves when this drain is done.
+   */
+  pushNow(windowMs: number): Promise<void> {
+    if (this.kind === "local" || this.stopped) return Promise.resolve();
+    this.urgentUntil = this.now() + windowMs;
+    this.offline = false;
+    this.store.wakeOutbox();
+    if (this.drainTimer) {
+      clearTimeout(this.drainTimer);
+      this.drainTimer = null;
+    }
+    this.debounceSince = null;
+    return this.drain();
+  }
+
   /** Make every queued op due and send them (back online / foreground). */
   wake(): void {
     if (this.kind === "local") return;
@@ -290,7 +332,14 @@ export class SyncEngine {
         for (let guard = 0; guard < 200; guard++) {
           const [op] = this.store.dueOps(this.now());
           if (!op || this.stopped) break;
-          const outcome = await this.send(op);
+          this.sendingNoteId = op.noteId;
+          this.emit("changed");
+          let outcome: "next" | "stop";
+          try {
+            outcome = await this.send(op);
+          } finally {
+            this.sendingNoteId = null;
+          }
           this.emit("changed");
           if (outcome === "stop") break;
         }
@@ -300,7 +349,7 @@ export class SyncEngine {
     }
     // Something backed off: try again when it's due.
     const next = this.store.outbox().reduce((m, o) => Math.min(m, o.nextAt), Infinity);
-    if (Number.isFinite(next) && !this.stopped && !this.offline) {
+    if (Number.isFinite(next) && !this.stopped && this.networkUp) {
       this.scheduleDrain(Math.max(250, next - this.now()));
     }
   }
@@ -326,7 +375,8 @@ export class SyncEngine {
           return this.finish(op, await this.api.notes.purge(op.noteId), { gone: "drop" });
       }
     } catch (e) {
-      if (this.networkUp) this.store.retryOpLater(op.seq, e instanceof Error ? e.message : String(e), this.now());
+      // Thrown: the request never got an answer. Not a failure of this write.
+      this.unreachable(op, e instanceof Error ? e.message : String(e));
       return "stop";
     }
   }
@@ -351,21 +401,37 @@ export class SyncEngine {
       return "next";
     }
     if (r.status === 401) {
+      // Offline, the token can't be refreshed: waiting, not failing.
+      if (!this.networkUp) {
+        this.unreachable(op, r.error);
+        return "stop";
+      }
       this.store.retryOpLater(op.seq, r.error, this.now());
       void this.deps.refreshAuth?.().then((ok) => ok && this.wake());
       return "stop";
     }
-    if (r.status === 0 && !this.networkUp) {
-      // The connection went while this was on its way: not this write's fault.
-      this.offline = true;
-      this.store.deferOp(op.seq, this.now(), 0, r.error);
+    if (r.status === 0) {
+      // No answer at all (no connection, flight mode, a timeout): never a
+      // failed attempt, never "Sync problem". Retries pause; the connection
+      // coming back (NetInfo) or the app coming to the foreground sends it.
+      this.unreachable(op, r.error);
       return "stop";
     }
     this.store.retryOpLater(op.seq, r.error, this.now());
-    if (r.status === 0) this.offline = true;
     // Not worth retrying soon (a 4xx): it stays queued and shows "Sync problem"
     // after a few attempts, but the rest of the outbox still goes.
     return isRetryable(r) ? "stop" : "next";
+  }
+
+  /**
+   * The server couldn't be reached: the op waits without counting an attempt.
+   * While the phone says it has a connection (it may be wrong, or the network
+   * may be captive) it's tried again in a while; with none, it waits for the
+   * connection to come back.
+   */
+  private unreachable(op: OutboxOp, error: string): void {
+    this.offline = true;
+    this.store.deferOp(op.seq, this.now(), this.networkUp ? UNREACHABLE_RETRY_MS : 0, error);
   }
 
   private async sendCreate(op: OutboxOp): Promise<"next" | "stop"> {
@@ -392,6 +458,7 @@ export class SyncEngine {
         this.store.saveLanded(op.seq, p.content, r.version);
         this.offline = false;
         this.serverNotReady = false;
+        this.maybeSnapshot(op.noteId, p.content, r.version);
         return "next";
       }
       if (r.status === 404) return this.salvage(op, p.content);
@@ -438,6 +505,22 @@ export class SyncEngine {
     // Raced again: leave it queued; the next drain tries from the new base.
     this.store.retryOpLater(op.seq, "conflict", this.now());
     return "next";
+  }
+
+  /**
+   * Version history, as the web: a snapshot of the note after a confirmed
+   * save, at most every VERSION_SNAPSHOT_MS per note (the first save after
+   * launch takes one). Fire and forget: history is a convenience, never in
+   * the way of a save.
+   */
+  private maybeSnapshot(noteId: string, content: string, version: number | undefined): void {
+    const now = this.now();
+    const last = this.lastSnapshotAt.get(noteId) ?? 0;
+    if (now - last < VERSION_SNAPSHOT_MS) return;
+    this.lastSnapshotAt.set(noteId, now);
+    const title = this.store.getNote(noteId)?.title ?? "Untitled";
+    const api = this.api as Partial<ApiClient>;
+    void api.notes?.saveVersion?.(noteId, { title, content, contentFormat: "markdown", reason: "autosave", noteVersion: version })?.catch(() => {});
   }
 
   /**
@@ -550,6 +633,7 @@ export class SyncEngine {
 
     this.store.replaceNotes(list.notes.map((n) => ({ ...n, source: this.store.source })));
     if (list.notebooks) this.store.replaceNotebooks(list.notebooks);
+    if (list.tags) this.store.replaceTags(list.tags, list.noteTags ?? {});
 
     // Tell the editor about server changes to a note it may be showing.
     for (const n of list.notes) {

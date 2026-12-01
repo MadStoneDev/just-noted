@@ -116,6 +116,35 @@ describe("SyncEngine (account)", () => {
     expect(saves).toHaveLength(2);
   });
 
+  it("flight mode: unreachable sends never count as failures, never 'Sync problem'", async () => {
+    const { store, engine } = setup("account", () => ({ ok: false, status: 0, error: "Network request failed" }));
+    store.replaceNotes([note("a")]);
+    engine.edit("a", "typed in flight mode");
+    // NetInfo may still say "connected" for a moment: still not a failure.
+    for (let i = 0; i < 6; i++) {
+      engine.wake();
+      await engine.drain();
+    }
+    expect(store.outbox()[0].attempts).toBe(0);
+    expect(engine.syncState("a")).toBe("waiting");
+    expect(engine.status()).toBe("waiting");
+    engine.setNetwork(false);
+    for (let i = 0; i < 4; i++) await engine.drain();
+    expect(store.outbox()[0].attempts).toBe(0);
+    expect(engine.syncState("a")).toBe("waiting");
+  });
+
+  it("online server errors still count, and show 'Sync problem' after the web's limit", async () => {
+    const { store, engine } = setup("account", () => ({ ok: false, status: 500, error: "HTTP 500" }));
+    store.replaceNotes([note("a")]);
+    engine.edit("a", "x");
+    for (let i = 0; i < 4; i++) {
+      engine.wake();
+      await engine.drain();
+    }
+    expect(engine.syncState("a")).toBe("problem");
+  });
+
   it("pending deletes: hidden until a list confirms them, then cleared", async () => {
     let live = [note("a"), note("b")];
     const { store, engine, api } = setup("account", () => ({ ok: true, status: 200 }), () => live);

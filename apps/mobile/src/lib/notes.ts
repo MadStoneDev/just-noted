@@ -1,6 +1,8 @@
 import {
   notebookRowToNotebook,
   supabaseToCombi,
+  tagRowToTag,
+  type TagRow,
   type NoteFilterOpts,
   type NotebookRow,
 } from "@justnoted/core";
@@ -28,7 +30,7 @@ export const DEFAULT_LIST: NoteFilterOpts = {
  */
 export async function fetchAccountList(supabase: SupabaseClient, userId: string): Promise<ServerList | null> {
   try {
-    const [notesRes, notebooksRes] = await Promise.all([
+    const [notesRes, notebooksRes, tagsRes, noteTagsRes] = await Promise.all([
       supabase
         .from("notes")
         .select("*")
@@ -38,12 +40,20 @@ export async function fetchAccountList(supabase: SupabaseClient, userId: string)
         .order("order", { ascending: true })
         .order("created_at", { ascending: false }),
       supabase.from("notebooks").select("*").eq("owner", userId),
+      supabase.from("tags").select("*").eq("owner", userId).order("name", { ascending: true }),
+      supabase.from("note_tags").select("note_id, tag_id"),
     ]);
     if (notesRes.error || notebooksRes.error) return null;
-    return {
+    const out: ServerList = {
       notes: notesRes.data.map(supabaseToCombi),
       notebooks: (notebooksRes.data as unknown as NotebookRow[]).map(notebookRowToNotebook),
     };
+    // Tags are extra: a failure there keeps the cached tags, never the notes.
+    if (!tagsRes.error && !noteTagsRes.error) {
+      out.tags = (tagsRes.data as unknown as TagRow[]).map(tagRowToTag);
+      out.noteTags = groupNoteTags(noteTagsRes.data as { note_id: string; tag_id: string }[]);
+    }
+    return out;
   } catch {
     return null;
   }
@@ -74,5 +84,78 @@ export async function createAccountNotebook(
     return error ? { ok: false, error: error.message } : { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** note_tags rows → { noteId: [tagId…] }. */
+export function groupNoteTags(rows: { note_id: string; tag_id: string }[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const r of rows) (out[r.note_id] ??= []).push(r.tag_id);
+  return out;
+}
+
+// ── Tags: plain rows under RLS (no server-side logic beyond these checks,
+// the same as src/app/actions/tagActions.ts). Need a connection.
+
+export const TAG_NAME_MAX = 50;
+export const DEFAULT_TAG_COLOUR = "#6366f1";
+
+type Res = { ok: true } | { ok: false; error: string };
+const fail = (e: unknown): Res => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
+
+export function validateTagName(name: string): string | null {
+  const n = name.trim();
+  return !n || n.length > TAG_NAME_MAX ? `Tag names are 1–${TAG_NAME_MAX} characters.` : null;
+}
+
+function tagError(error: { code?: string; message: string }): Res {
+  return { ok: false, error: error.code === "23505" ? "A tag with this name already exists" : error.message };
+}
+
+export async function createTag(supabase: SupabaseClient, userId: string, name: string, color = DEFAULT_TAG_COLOUR): Promise<Res & { id?: string }> {
+  const bad = validateTagName(name);
+  if (bad) return { ok: false, error: bad };
+  try {
+    const { data, error } = await supabase.from("tags").insert({ owner: userId, name: name.trim(), color }).select("id").single();
+    if (error) return tagError(error);
+    return { ok: true, id: (data as { id: string }).id };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function updateTag(supabase: SupabaseClient, userId: string, id: string, patch: { name?: string; color?: string }): Promise<Res> {
+  const update: Record<string, string> = {};
+  if (patch.name !== undefined) {
+    const bad = validateTagName(patch.name);
+    if (bad) return { ok: false, error: bad };
+    update.name = patch.name.trim();
+  }
+  if (patch.color !== undefined) update.color = patch.color;
+  try {
+    const { error } = await supabase.from("tags").update(update).eq("id", id).eq("owner", userId);
+    return error ? tagError(error) : { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteTag(supabase: SupabaseClient, userId: string, id: string): Promise<Res> {
+  try {
+    const { error } = await supabase.from("tags").delete().eq("id", id).eq("owner", userId);
+    return error ? { ok: false, error: error.message } : { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function setNoteTag(supabase: SupabaseClient, noteId: string, tagId: string, on: boolean): Promise<Res> {
+  try {
+    const { error } = on
+      ? await supabase.from("note_tags").upsert({ note_id: noteId, tag_id: tagId }, { onConflict: "note_id,tag_id", ignoreDuplicates: true })
+      : await supabase.from("note_tags").delete().eq("note_id", noteId).eq("tag_id", tagId);
+    return error ? { ok: false, error: error.message } : { ok: true };
+  } catch (e) {
+    return fail(e);
   }
 }

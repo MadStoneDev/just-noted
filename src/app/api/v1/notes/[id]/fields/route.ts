@@ -1,6 +1,9 @@
-// PATCH /api/v1/notes/:id/fields  {title?, isPinned?, isPrivate?, isCollapsed?, order?}
-// Each field goes through the same function its server action uses.
+// PATCH /api/v1/notes/:id/fields  {title?, isPinned?, isPrivate?, isCollapsed?, order?, notebookId?}
+// Each field goes through the same function its server action uses
+// (notebookId: uuid moves the note into that notebook, null makes it loose;
+// as the web's assignNoteToNotebook, a notebook that isn't the caller's is a 404).
 import * as notes from "@/lib/notes-service";
+import { assignNoteToNotebook } from "@/lib/notebooks-service";
 import { fail, isNoteId, readJson, resultResponse, withUser } from "@/lib/api/v1";
 import { validateNoteTitleLength } from "@/utils/validation";
 
@@ -35,6 +38,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (b.order !== undefined) {
       if (typeof b.order !== "number" || b.order < 0) return fail(400, "Invalid order");
       steps.push(() => notes.updateSupabaseNoteOrder(auth, id, b.order as number));
+    }
+    if (b.notebookId !== undefined) {
+      if (b.notebookId !== null && !isNoteId(b.notebookId)) return fail(400, "Invalid notebookId");
+      steps.push(() => assignNoteToNotebook(auth, id, b.notebookId as string | null));
     }
     if (steps.length === 0) return fail(400, "Invalid data: no fields");
     for (const step of steps) {

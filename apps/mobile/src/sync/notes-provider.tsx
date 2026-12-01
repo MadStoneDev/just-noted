@@ -18,12 +18,24 @@
 
 import NetInfo from "@react-native-community/netinfo";
 import * as Crypto from "expo-crypto";
-import * as Haptics from "expo-haptics";
-import { listNotes, type CombinedNote, type NoteSource, type Notebook } from "@justnoted/core";
+import * as haptics from "@/lib/haptics";
+import { listNotes, type CombinedNote, type NoteSource, type Notebook, type Tag } from "@justnoted/core";
+import {
+  planLimitOf,
+  type CreateNotebookInput,
+  type NoteVersion,
+  type PlanInfo,
+  type TrashList,
+  type UpdateNotebookInput,
+} from "@justnoted/api-client";
+import type { NoteViewState } from "@justnoted/editor-web/bridge";
+import { keepAliveWhile } from "@/lib/background-time";
+import { QUEUE_PROBLEM_RETRIES } from "@justnoted/core/outbox-rules";
+import { noteSyncView, type NoteSyncView } from "./sync-status";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "@/lib/auth";
-import { createAccountNotebook, DEFAULT_LIST, fetchAccountList } from "@/lib/notes";
+import { createTag, DEFAULT_LIST, deleteTag, fetchAccountList, setNoteTag, updateTag } from "@/lib/notes";
 import { accountClient } from "@/lib/supabase";
 import { accountApi } from "./api";
 import { SyncEngine, type SyncState } from "./engine";
@@ -33,6 +45,10 @@ import type { FieldsPatch } from "./space-store";
 import { moveLocalNotesToAccount } from "./move-local";
 import { accountStore, localStore } from "./sqlite";
 import { subscribeAccountNotes } from "./realtime";
+
+/** After going to the background (or coming back), changes are sent at once for this long. */
+export const BACKGROUND_PUSH_WINDOW_MS = 30_000;
+export const FOREGROUND_PUSH_WINDOW_MS = 5_000;
 
 /** The web's VISIBLE_REFRESH_INTERVAL. */
 export const FOREGROUND_POLL_MS = 12_000;
@@ -58,7 +74,8 @@ export interface NotesApi {
   remove: (note: CombinedNote) => void;
   restore: (note: CombinedNote) => void;
   purge: (note: CombinedNote) => void;
-  trash: () => Promise<CombinedNote[] | null>;
+  /** The account's Trash (notes past the retention window already hidden, as on the web); null when it can't be read. */
+  trash: () => Promise<TrashList | null>;
   refresh: () => Promise<void>;
   /** The note open in the editor (foreground conflict policy, and which note realtime updates go to). */
   setForegroundNote: (note: CombinedNote | null) => void;
@@ -98,9 +115,34 @@ export interface NotesApi {
   /** Small per-device settings kept with the local notes (e.g. show private notebooks). */
   getPref: (key: string) => string | null;
   setPref: (key: string, value: string | null) => void;
-  /** Create a notebook in the account (needs a connection), then refresh the list. */
-  createNotebook: (name: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** The header's sync icon and sheet for a note; null for local notes (they never show it). */
+  noteSync: (note: CombinedNote) => NoteSyncView | null;
+  /** Where the reader was in a note (scroll, caret), kept on this phone. */
+  getViewState: (note: CombinedNote) => NoteViewState | null;
+  setViewState: (note: CombinedNote, view: NoteViewState) => void;
+  /** Notebooks (account; need a connection): the web's rules and plan cap, through /api/v1. */
+  createNotebook: (input: CreateNotebookInput) => Promise<NotebookResult>;
+  updateNotebook: (id: string, patch: UpdateNotebookInput) => Promise<NotebookResult>;
+  deleteNotebook: (id: string) => Promise<NotebookResult>;
+  /** Move a note into a notebook (null: loose). Queued: works offline. */
+  moveNote: (note: CombinedNote, notebookId: string | null) => void;
+  /** Tags (account). */
+  tags: Tag[];
+  noteTags: Record<string, string[]>;
+  createTag: (name: string, color?: string) => Promise<{ ok: true; id?: string } | { ok: false; error: string }>;
+  updateTag: (id: string, patch: { name?: string; color?: string }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  deleteTag: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  setNoteTag: (note: CombinedNote, tagId: string, on: boolean) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** The account's plan and limits (cached for offline). Null without an account or before the first answer. */
+  plan: PlanInfo | null;
+  refreshPlan: () => Promise<PlanInfo | null>;
+  /** A note's version history (account notes; needs a connection). */
+  versions: (note: CombinedNote) => Promise<{ versions: NoteVersion[]; canFilter: boolean } | { error: string }>;
 }
+
+export type NotebookResult =
+  | { ok: true; notebook?: Notebook }
+  | { ok: false; error: string; /** The plan's cap (Draft notebooks…). */ limit?: { limit: string; max: number } };
 
 /** The app's one sentence about local notes (first launch, the list, Settings). */
 export const LOCAL_NOTES_NOTICE = "Notes without an account are saved only on this phone. Sign in to sync and back them up.";
@@ -157,6 +199,31 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState(true);
   const onlineRef = useRef(true);
   const editorFlush = useRef<(() => Promise<void>) | null>(null);
+  const [plan, setPlan] = useState<PlanInfo | null>(null);
+
+  // The plan (limits shown up front, as on the web). Cached per account for offline.
+  const refreshPlan = useCallback(async (): Promise<PlanInfo | null> => {
+    if (!account || !accountId) return null;
+    const r = await accountApi(accountId).me.plan();
+    if (!r.ok) return null;
+    const { ok: _ok, status: _status, ...info } = r;
+    account.store.setMeta("plan", JSON.stringify(info));
+    setPlan(info as PlanInfo);
+    return info as PlanInfo;
+  }, [account, accountId]);
+  useEffect(() => {
+    if (!account) {
+      setPlan(null);
+      return;
+    }
+    try {
+      const cached = account.store.getMeta("plan");
+      setPlan(cached ? (JSON.parse(cached) as PlanInfo) : null);
+    } catch {
+      setPlan(null);
+    }
+    void refreshPlan();
+  }, [account, refreshPlan]);
 
   // Engines: listen, reconcile once, stop on replacement.
   useEffect(() => {
@@ -170,7 +237,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
           movedCbs.current.forEach((cb) => cb(a, b));
         },
         conflict: () => {
-          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+          haptics.warn();
         },
       }),
     );
@@ -240,12 +307,19 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       const wasActive = appActive.current;
       appActive.current = s === "active";
       if (s === "active" && !wasActive) {
+        // Back: push and pull at once (and anything the editor hands over
+        // as it resumes goes straight out too).
         for (const e of engines()) {
+          void e.pushNow(FOREGROUND_PUSH_WINDOW_MS);
           void e.refresh();
-          e.wake();
         }
-      } else if (s !== "active") {
-        for (const e of engines()) void e.drain();
+      } else if (s !== "active" && wasActive) {
+        // Leaving: send now, using what time the OS gives (iOS: a background
+        // task; Android keeps the process running for a while). The editor
+        // hands over its last keystrokes as it's hidden; they go at once too.
+        for (const e of engines()) {
+          void keepAliveWhile("sync", () => e.pushNow(BACKGROUND_PUSH_WINDOW_MS).then(() => new Promise((r) => setTimeout(r, 1500))).then(() => e.drain()));
+        }
       }
     });
     const netOff = NetInfo.addEventListener((st) => {
@@ -332,7 +406,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       remove: (n) => eng(n)?.remove(n.id),
       restore: (n) => account?.restore(n),
       purge: (n) => account?.purge(n.id),
-      trash: async () => (account ? account.trash() : []),
+      trash: async () => (account ? account.trash() : { notes: [], retentionDays: 0, graceAnchor: null }),
       refresh: async () => {
         await account?.refresh();
       },
@@ -385,19 +459,103 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       },
       getFlag: (key) => guest.store.getMeta(`flag:${key}`) === "1",
       setFlag: (key) => guest.store.setMeta(`flag:${key}`, "1"),
+      noteSync: (n) => {
+        if (n.source !== "supabase" || !account) return null;
+        const info = account.store.noteOpsInfo(n.id);
+        return noteSyncView({
+          ops: info.count,
+          attempts: info.attempts,
+          lastError: info.lastError,
+          sending: account.sendingNoteId === n.id,
+          online,
+          serverNotReady: !!account.serverNotReady,
+          accountOps: account.store.outboxCount(),
+          problemAfter: QUEUE_PROBLEM_RETRIES,
+        });
+      },
+      getViewState: (n) => {
+        try {
+          const raw = eng(n)?.store.getMeta(`view:${n.id}`);
+          return raw ? (JSON.parse(raw) as NoteViewState) : null;
+        } catch {
+          return null;
+        }
+      },
+      setViewState: (n, v) => eng(n)?.store.setMeta(`view:${n.id}`, JSON.stringify(v)),
       getPref: (key) => guest.store.getMeta(`pref:${key}`),
       setPref: (key, v) => guest.store.setMeta(`pref:${key}`, v),
-      createNotebook: async (name) => {
+      createNotebook: async (input) => {
         if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
-        const order = notebooks.reduce((m, nb) => Math.max(m, nb.displayOrder ?? 0), 0) + 1;
-        const res = await createAccountNotebook(accountClient(accountId), accountId, name, order);
-        if (res.ok) await account.refresh();
-        return res;
+        const r = await accountApi(accountId).notebooks.create(input);
+        if (!r.ok) return { ok: false, error: r.status === 0 ? "Creating a notebook needs a connection." : r.error, limit: planLimitOf(r) ?? undefined };
+        await account.refresh();
+        void refreshPlan();
+        return { ok: true, notebook: r.notebook };
+      },
+      updateNotebook: async (id, patch) => {
+        if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
+        const r = await accountApi(accountId).notebooks.update(id, patch);
+        if (!r.ok) return { ok: false, error: r.status === 0 ? "Changing a notebook needs a connection." : r.error };
+        await account.refresh();
+        return { ok: true, notebook: r.notebook };
+      },
+      deleteNotebook: async (id) => {
+        if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
+        const r = await accountApi(accountId).notebooks.remove(id);
+        if (!r.ok) return { ok: false, error: r.status === 0 ? "Deleting a notebook needs a connection." : r.error };
+        await account.refresh();
+        void refreshPlan();
+        return { ok: true };
+      },
+      moveNote: (n, notebookId) => {
+        if (n.source !== "supabase") return;
+        account?.setFields(n.id, { notebookId });
+      },
+      tags: account?.store.tags().tags ?? [],
+      noteTags: account?.store.tags().noteTags ?? {},
+      createTag: async (name, color) => {
+        if (!account || !accountId) return { ok: false, error: "Sign in to use tags." };
+        const r = await createTag(accountClient(accountId), accountId, name, color);
+        if (r.ok) await account.refresh();
+        return r;
+      },
+      updateTag: async (id, patch) => {
+        if (!account || !accountId) return { ok: false, error: "Sign in to use tags." };
+        const r = await updateTag(accountClient(accountId), accountId, id, patch);
+        if (r.ok) await account.refresh();
+        return r;
+      },
+      deleteTag: async (id) => {
+        if (!account || !accountId) return { ok: false, error: "Sign in to use tags." };
+        const r = await deleteTag(accountClient(accountId), accountId, id);
+        if (r.ok) await account.refresh();
+        return r;
+      },
+      setNoteTag: async (n, tagId, on) => {
+        if (!account || !accountId || n.source !== "supabase") return { ok: false, error: "Tags are for notes in your account." };
+        // Shown at once; the server list confirms (or undoes) it.
+        const cur = account.store.tags();
+        const ids = new Set(cur.noteTags[n.id] ?? []);
+        if (on) ids.add(tagId);
+        else ids.delete(tagId);
+        account.store.replaceTags(cur.tags, { ...cur.noteTags, [n.id]: [...ids] });
+        bump();
+        const r = await setNoteTag(accountClient(accountId), n.id, tagId, on);
+        await account.refresh();
+        return r.ok ? r : { ok: false, error: `${r.error}\n\nTagging a note needs a connection.` };
+      },
+      plan,
+      refreshPlan,
+      versions: async (n) => {
+        if (!accountId || n.source !== "supabase") return { error: "Version history is for notes in your account." };
+        const r = await accountApi(accountId).notes.versions(n.id);
+        if (!r.ok) return { error: r.status === 0 ? "Version history needs a connection." : r.error };
+        return { versions: r.versions, canFilter: r.canFilter };
       },
     };
     // tick: re-read the stores whenever an engine reports a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, account, guest, accountId, activeNoteId, setActiveNoteId, firstFetchDone, engineFor, online, auth]);
+  }, [tick, account, guest, accountId, activeNoteId, setActiveNoteId, firstFetchDone, engineFor, online, auth, plan, refreshPlan]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

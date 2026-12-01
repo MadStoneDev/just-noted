@@ -19,6 +19,12 @@ describe("statusFor", () => {
     expect(statusFor({ success: false })).toBe(500);
   });
 
+  it("plan limits are 403 and service-flagged invalid input 400", () => {
+    expect(statusFor({ success: false, error: "You've reached the maximum of 10 notebooks.", limit: "notebooks" })).toBe(403);
+    expect(statusFor({ success: false, error: "Cannot nest more than 2 levels deep", invalid: true })).toBe(400);
+    expect(statusFor({ success: false, error: "Parent notebook not found", invalid: true })).toBe(400);
+  });
+
   it("isNoteId accepts UUIDs only", () => {
     expect(isNoteId("3f2b8c1e-7a4d-4e3b-9c2a-1b2c3d4e5f60")).toBe(true);
     expect(isNoteId("3f2b8c1e")).toBe(false);

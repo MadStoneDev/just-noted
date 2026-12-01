@@ -72,6 +72,18 @@ export function accountClient(userId: string): SupabaseClient {
 }
 
 /**
+ * A signed-out client for public reads under RLS (the roadmap for guests).
+ * Holds no session.
+ */
+let publicC: SupabaseClient | null = null;
+export function publicClient(): SupabaseClient {
+  publicC ??= createClient(env.supabaseUrl, env.supabaseAnonKey, {
+    auth: { storageKey: "jn-public", persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  return publicC;
+}
+
+/**
  * For the sign-in screen: a client that holds the new session in memory only.
  * Once the code is verified the session is handed to that account's own
  * client (adoptSession) and this one is dropped. Never signed out: that would

@@ -82,6 +82,8 @@ export default function DockedToolbar({ getEditor, containerRef, onBeforeEdit }:
   const idle = "text-[var(--color-text-secondary)] hover:bg-[var(--color-hover)] hover:text-[var(--color-text-primary)]";
   const on = "bg-[var(--color-accent-subtle)] text-[var(--color-accent)]";
   const cls = (isOn: boolean) => `${base} ${isOn ? on : idle}`;
+  // Greyed out when it can't act here (indent on a list's first item, either outside a list).
+  const off = "disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-[var(--color-text-secondary)]";
   const sep = "w-px self-center h-5 bg-[var(--color-border-secondary)] mx-0.5 shrink-0";
 
   return (
@@ -147,10 +149,10 @@ export default function DockedToolbar({ getEditor, containerRef, onBeforeEdit }:
         <button className={cls(active.task)} onClick={() => actions.list("task")} title="Task list" aria-label="Task list" aria-pressed={active.task}>
           <IconCheckbox />
         </button>
-        <button className={cls(false)} onClick={actions.outdent} title="Outdent" aria-label="Outdent">
+        <button className={`${cls(false)} ${off}`} onClick={actions.outdent} disabled={!active.canOutdent} title="Outdent" aria-label="Outdent">
           <IconIndentDecrease />
         </button>
-        <button className={cls(false)} onClick={actions.indent} title="Indent" aria-label="Indent">
+        <button className={`${cls(false)} ${off}`} onClick={actions.indent} disabled={!active.canIndent} title="Indent" aria-label="Indent">
           <IconIndentIncrease />
         </button>
 

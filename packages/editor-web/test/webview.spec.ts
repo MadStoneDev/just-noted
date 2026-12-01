@@ -51,7 +51,7 @@ const SAMPLE = [
 
 test("reports ready with the bridge version", async ({ page }) => {
   await open(page);
-  expect((await msgs(page)).find((m) => m.type === "ready")).toEqual({ type: "ready", version: 2 });
+  expect((await msgs(page)).find((m) => m.type === "ready")).toEqual({ type: "ready", version: 3 });
 });
 
 test("opening a note sends no change, and flush reports nothing new", async ({ page }) => {
@@ -407,7 +407,8 @@ test("15: the checklist command turns lines into tasks and back", async ({ page 
   await send(page, { type: "command", noteId: "n1", command: { name: "checklist" } });
   await expect.poll(() => lastMd(page)).toBe("- [ ] a\n- [ ] b");
   await send(page, { type: "command", noteId: "n1", command: { name: "checklist" } });
-  await expect.poll(() => lastMd(page)).toBe("- a\n- b");
+  // Off again: plain lines, not bullets (round 4).
+  await expect.poll(() => lastMd(page)).toBe("a\n\nb");
   // Plain lines become a checklist too.
   await loadNote(page, "plain", "n2");
   await page.click(".ProseMirror");
@@ -465,4 +466,105 @@ test("round 3, 2: blur (the drawer is opening) drops focus and clears the select
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => [!!document.activeElement?.closest(".ProseMirror"), document.getSelection()?.rangeCount ?? 0])).toEqual([false, 0]);
   expect((await msgs(page)).filter((m) => m.type === "blur").length).toBeGreaterThan(0);
+});
+
+// ── Round 4 ─────────────────────────────────────────────────────────────────
+
+const lastChange = async (page: Page) => (await msgs(page)).filter((m) => m.type === "change").at(-1)?.markdown?.trim();
+
+test("checklist off: tasks become plain lines, not bullets", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "- [ ] one\n- [ ] two");
+  await page.click(".ProseMirror li >> nth=1");
+  await page.keyboard.press("End");
+  await send(page, { type: "command", noteId: "n1", command: { name: "checklist" } });
+  await expect.poll(() => lastChange(page)).toBe("- [ ] one\n\ntwo");
+});
+
+test("indent / outdent availability is reported with the selection", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "para\n\n- first\n- second");
+  const active = async () => (await msgs(page)).filter((m) => m.type === "selection").at(-1)?.active;
+  await page.click("text=second");
+  await expect.poll(async () => (await active())?.canIndent).toBe(true);
+  await page.click("text=first");
+  await expect.poll(async () => (await active())?.canIndent).toBe(false);
+  expect((await active())?.canOutdent).toBe(true);
+  await page.click("text=para");
+  await expect.poll(async () => (await active())?.canOutdent).toBe(false);
+});
+
+test("caps lock hint: 3 capitals after Shift+Enter, hidden by a lowercase letter", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "Hello");
+  await page.click(".ProseMirror");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("ABC");
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "capsHint").map((m) => m.show)).toEqual([true]);
+  await page.keyboard.type("d");
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "capsHint").map((m) => m.show)).toEqual([true, false]);
+  // Not again until the next soft break.
+  await page.keyboard.type(" XYZ");
+  await page.waitForTimeout(100);
+  expect((await msgs(page)).filter((m) => m.type === "capsHint").length).toBe(2);
+});
+
+test("keyboard insert of Markdown (Gboard clipboard) is converted; plain typing isn't", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "");
+  await page.click(".ProseMirror");
+  // One insertText carrying the whole clip, as Gboard's clipboard strip sends it.
+  await page.keyboard.insertText("# Title\n- milk\n- **eggs**");
+  await expect.poll(() => lastChange(page)).toBe("# Title\n\n- milk\n- **eggs**");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("1. not a list *here");
+  await page.waitForTimeout(400);
+  expect(await page.locator(".ProseMirror h1").count()).toBe(1);
+});
+
+test("link popover data: caret in a link reports it; edit and unlink go through the editor", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "See [the docs](https://example.com/docs) now");
+  await page.click("text=docs");
+  const linkMsg = async () => (await msgs(page)).filter((m) => m.type === "link").at(-1)?.link;
+  await expect.poll(async () => (await linkMsg())?.href).toBe("https://example.com/docs");
+  expect((await linkMsg()).text).toBe("the docs");
+  expect((await linkMsg()).rect.h).toBeGreaterThan(0);
+  await send(page, { type: "linkEdit", noteId: "n1", href: "https://x.io", text: "guide" });
+  await expect.poll(() => lastChange(page)).toBe("See [guide](https://x.io) now");
+  await send(page, { type: "unlink", noteId: "n1" });
+  await expect.poll(() => lastChange(page)).toBe("See guide now");
+  await expect.poll(async () => await linkMsg()).toBeNull();
+});
+
+test("replaceContent (restore a version) is an edit: inputSeen, then the change", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "current text");
+  await send(page, { type: "replaceContent", noteId: "n1", markdown: "# Older\n\nversion" });
+  await expect.poll(() => lastChange(page)).toBe("# Older\n\nversion");
+  const all = await msgs(page);
+  expect(all.findIndex((m) => m.type === "inputSeen")).toBeLessThan(all.findIndex((m) => m.type === "change"));
+});
+
+test("load with a view restores the caret and scroll without focusing; viewState is reported", async ({ page }) => {
+  await open(page);
+  await page.setViewportSize({ width: 400, height: 300 });
+  const long = Array.from({ length: 60 }, (_, i) => `Line ${i}`).join("\n\n");
+  await send(page, { type: "load", noteId: "n2", markdown: long, contentFormat: "markdown", readOnly: false, placeholder: "", focus: false, view: { scrollY: 900, anchor: 30, head: 30 } });
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBeGreaterThan(800);
+  expect(await page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(false);
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "viewState").at(-1)?.view?.scrollY).toBe(400);
+});
+
+test("going to the background hands over unsent keystrokes on its own", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "A");
+  await page.click(".ProseMirror");
+  await page.keyboard.press("End");
+  await page.keyboard.type("B");
+  // Straight away: no flush message from the app, just the page being hidden.
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  expect(await lastChange(page)).toBe("AB");
 });

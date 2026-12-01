@@ -14,7 +14,7 @@
 import type { ActiveState } from "./active-state";
 
 /** Bump when a message changes shape. The app refuses a bundle with another version. */
-export const BRIDGE_VERSION = 2;
+export const BRIDGE_VERSION = 3;
 
 export interface EditorTheme {
   scheme: "light" | "dark";
@@ -54,6 +54,23 @@ export type FormatCommand =
   | { name: "heading"; level: 1 | 2 | 3 }
   | { name: "list"; kind: "bullet" | "ordered" | "task" };
 
+/** Where the reader was in a note: restored when it opens again. */
+export interface NoteViewState {
+  /** Window scroll offset, px. */
+  scrollY: number;
+  /** The selection (ProseMirror positions); restored without opening the keyboard. */
+  anchor: number;
+  head: number;
+}
+
+/** The link the caret is in, for the app's link popover. */
+export interface CaretLink {
+  href: string;
+  text: string;
+  /** The link's line(s) on screen, WebView viewport px. */
+  rect: HScrollRect;
+}
+
 /** App → editor. */
 export type ToEditor =
   | {
@@ -66,6 +83,8 @@ export type ToEditor =
       placeholder: string;
       /** Put the caret in the editor and open the keyboard (a new note). */
       focus: boolean;
+      /** Where the reader was last time (scroll and caret), without the keyboard. */
+      view?: NoteViewState | null;
     }
   | { type: "command"; noteId: string; command: FormatCommand }
   | { type: "flush"; noteId: string; requestId: string }
@@ -74,7 +93,17 @@ export type ToEditor =
   | { type: "blur" }
   | { type: "focus" }
   /** The answer to an `askUrl`; url null when cancelled. */
-  | { type: "url"; requestId: string; url: string | null };
+  | { type: "url"; requestId: string; url: string | null }
+  /** The link popover: change the caret's link (URL and text). */
+  | { type: "linkEdit"; noteId: string; href: string; text: string }
+  /** The link popover: remove the caret's link (its text stays). */
+  | { type: "unlink"; noteId: string }
+  /**
+   * Replace the whole note with this Markdown as a user edit (restoring a
+   * version): reported as input, then sent back as a `change`, so it saves
+   * like typing ("open never edits" still holds for plain opens).
+   */
+  | { type: "replaceContent"; noteId: string; markdown: string; contentFormat?: "markdown" | "html" };
 
 /** Editor → app. */
 export type FromEditor =
@@ -105,6 +134,12 @@ export type FromEditor =
    * on scroll). A swipe starting there scrolls it and never opens the drawer.
    */
   | { type: "hscrollRects"; rects: HScrollRect[] }
+  /** The caret entered a link (or it moved on screen), or left it (null). */
+  | { type: "link"; noteId: string; link: CaretLink | null }
+  /** Show / hide "Caps Lock looks to be on" (see caps-hint.ts). */
+  | { type: "capsHint"; show: boolean }
+  /** Scroll or caret moved (debounced): kept so the note reopens where it was. */
+  | { type: "viewState"; noteId: string; view: NoteViewState }
   | { type: "error"; message: string };
 
 const FROM_TYPES = new Set([
@@ -119,6 +154,9 @@ const FROM_TYPES = new Set([
   "askUrl",
   "haptic",
   "hscrollRects",
+  "link",
+  "capsHint",
+  "viewState",
   "error",
 ]);
 

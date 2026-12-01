@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { Schema, type Node as ProseNode } from "@milkdown/prose/model";
 import { EditorState, TextSelection, type Command } from "@milkdown/prose/state";
 import {
+  canIndentList,
+  canOutdentList,
+  tasksToPlainText,
   joinParagraphOntoListAbove,
   splitTaskItemUnchecked,
   toggleTaskAtCursor,
@@ -221,5 +224,48 @@ describe("Backspace at the start of a list item: two steps", () => {
     const ranged = EditorState.create({ doc: doc(ul(li("one"))), selection: TextSelection.create(doc(ul(li("one"))), 3, 5) });
     expect(run(unwrapListItemBackward, ranged).ok).toBe(false);
     expect(run(joinParagraphOntoListAbove, stateAt(doc(p("a"), p("b")), "b")).ok).toBe(false);
+  });
+});
+
+describe("Checklist off (tasksToPlainText)", () => {
+  it("a task becomes a plain line, not a bullet", () => {
+    const { ok, state } = run(tasksToPlainText, stateAt(doc(ul(task(false, "one"), task(true, "two"), task(false, "three"))), "two", 1));
+    expect(ok).toBe(true);
+    expect(show(state.doc)).toBe("- [ ] one\n~\ntwo\n- [ ] three\n~");
+    expect(caretText(state)).toBe("two@1");
+  });
+
+  it("every selected task becomes a plain line", () => {
+    const d = doc(ul(task(false, "a"), task(true, "b"), task(false, "c")));
+    const sel = TextSelection.create(d, posOf(d, "a"), posOf(d, "c", 1));
+    const { state } = run(tasksToPlainText, EditorState.create({ doc: d, selection: sel }));
+    expect(show(state.doc)).toBe("a\nb\nc");
+  });
+
+  it("a nested task's text stays inside its parent item", () => {
+    const d = doc(ul(task(false, "parent", ul(task(false, "child")))));
+    const { state } = run(tasksToPlainText, stateAt(d, "child"));
+    expect(show(state.doc)).toBe("- [ ] parent\n  child\n~");
+  });
+
+  it("does nothing to plain bullets or paragraphs", () => {
+    expect(run(tasksToPlainText, stateAt(doc(ul(li("plain"))), "plain")).ok).toBe(false);
+    expect(run(tasksToPlainText, stateAt(doc(p("text")), "text")).ok).toBe(false);
+  });
+});
+
+describe("Indent / outdent availability", () => {
+  it("indent: not on the first item of a list, nor outside a list", () => {
+    const d = doc(p("para"), ul(li("first"), li("second")));
+    expect(canIndentList(stateAt(d, "first"))).toBe(false);
+    expect(canIndentList(stateAt(d, "second"))).toBe(true);
+    expect(canIndentList(stateAt(d, "para"))).toBe(false);
+  });
+
+  it("outdent: in any list item, never in a plain paragraph", () => {
+    const d = doc(p("para"), ul(li("first", ul(li("nested")))));
+    expect(canOutdentList(stateAt(d, "first"))).toBe(true);
+    expect(canOutdentList(stateAt(d, "nested"))).toBe(true);
+    expect(canOutdentList(stateAt(d, "para"))).toBe(false);
   });
 });

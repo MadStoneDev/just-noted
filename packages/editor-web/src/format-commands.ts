@@ -32,6 +32,7 @@ import {
 import { toggleStrikethroughCommand, insertTableCommand } from "@milkdown/preset-gfm";
 
 import { EMPTY_ACTIVE, type ActiveState } from "./active-state";
+import { canIndentList, canOutdentList, selectedListItems, tasksToPlainText } from "./list-commands";
 
 export { EMPTY_ACTIVE, type ActiveState };
 
@@ -86,6 +87,8 @@ export function computeActive(state: EditorState): ActiveState {
     else if (name === "ordered_list") active.orderedList = true;
     else if (name === "list_item" && node.attrs.checked != null) active.task = true;
   }
+  active.canIndent = canIndentList(state);
+  active.canOutdent = canOutdentList(state);
 
   return active;
 }
@@ -112,7 +115,7 @@ export interface FormatActions {
   lineBreak: () => void;
   /**
    * The selected lines (or the caret's) become task items; when every list
-   * item in the selection is already a task, they go back to bullets.
+   * item in the selection is already a task, they go back to plain lines.
    */
   checklist: () => void;
 }
@@ -205,12 +208,13 @@ export function createFormatActions(getEditor: () => Editor | undefined, opts: F
       if (type === "task") {
         if (listItemDepth > 0) {
           const listItem = $from.node(listItemDepth);
-          const pos = $from.before(listItemDepth);
+          // A task turned off becomes a plain line (no bullet left behind).
+          if (listItem.attrs.checked != null) {
+            tasksToPlainText(state, view.dispatch);
+            return;
+          }
           view.dispatch(
-            state.tr.setNodeMarkup(pos, undefined, {
-              ...listItem.attrs,
-              checked: listItem.attrs.checked != null ? null : false,
-            }),
+            state.tr.setNodeMarkup($from.before(listItemDepth), undefined, { ...listItem.attrs, checked: false }),
           );
         } else {
           run(wrapInBulletListCommand.key);
@@ -319,23 +323,8 @@ export function createFormatActions(getEditor: () => Editor | undefined, opts: F
     });
   };
 
-  const listItemsIn = (state: EditorState): { pos: number; checked: unknown }[] => {
-    const out: { pos: number; checked: unknown }[] = [];
-    const { from, to, $from } = state.selection;
-    // The caret's own item counts even when the selection is empty.
-    const lo = Math.min(from, $from.start($from.depth));
-    state.doc.nodesBetween(lo, Math.max(to, from), (node, pos) => {
-      if (node.type.name === "list_item") out.push({ pos, checked: node.attrs.checked });
-      return true;
-    });
-    // Only items whose own first line is in the selection (not every ancestor).
-    return out.filter((it) => {
-      const node = state.doc.nodeAt(it.pos);
-      if (!node) return false;
-      const end = it.pos + 1 + (node.firstChild?.nodeSize ?? 0);
-      return end >= from && it.pos <= Math.max(to, from);
-    });
-  };
+  const listItemsIn = (state: EditorState): { pos: number; checked: unknown }[] =>
+    selectedListItems(state).map((it) => ({ pos: it.pos, checked: it.node.attrs.checked }));
 
   const checklist = () => {
     withView((view, state) => {
@@ -354,13 +343,15 @@ export function createFormatActions(getEditor: () => Editor | undefined, opts: F
         }, 0);
         return;
       }
-      const allTasks = items.every((it) => it.checked != null);
+      // All tasks already: turn them off, to plain lines (not bullets).
+      if (items.every((it) => it.checked != null)) {
+        tasksToPlainText(state, view.dispatch);
+        return;
+      }
       let tr = state.tr;
       for (const it of items) {
         const node = tr.doc.nodeAt(it.pos);
-        if (!node) continue;
-        if (allTasks) tr = tr.setNodeMarkup(it.pos, undefined, { ...node.attrs, checked: null });
-        else if (node.attrs.checked == null) tr = tr.setNodeMarkup(it.pos, undefined, { ...node.attrs, checked: false });
+        if (node && node.attrs.checked == null) tr = tr.setNodeMarkup(it.pos, undefined, { ...node.attrs, checked: false });
       }
       if (tr.docChanged) view.dispatch(tr);
     });

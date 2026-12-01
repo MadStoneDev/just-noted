@@ -1,5 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { defaultRoadmapTab, nextTabIndex, panelIndexAt } from "./roadmap-tabs";
+import {
+  defaultRoadmapTab,
+  groupRoadmapItems,
+  nextTabIndex,
+  panelIndexAt,
+  ROADMAP_LISTS,
+  ROADMAP_PREFERRED_LIST,
+} from "./roadmap-tabs";
+
+describe("roadmap lists", () => {
+  it("four lists, preferring In progress", () => {
+    expect(ROADMAP_LISTS.map((l) => l.label)).toEqual(["Under review", "Planned", "In progress", "Shipped"]);
+    expect(ROADMAP_PREFERRED_LIST).toBe(2);
+  });
+  it("groups by status in list order, keeping input order and dropping other statuses", () => {
+    const items = [
+      { id: "1", status: "shipped" },
+      { id: "2", status: "planned" },
+      { id: "3", status: "declined" },
+      { id: "4", status: "shipped" },
+      { id: "5", status: "under_review" },
+    ];
+    expect(groupRoadmapItems(items).map((l) => l.map((i) => i.id))).toEqual([["5"], ["2"], [], ["1", "4"]]);
+    expect(groupRoadmapItems([])).toEqual([[], [], [], []]);
+  });
+});
 
 describe("defaultRoadmapTab", () => {
   it("opens on the preferred list when it has items", () => {

@@ -1,9 +1,9 @@
 // The safe sign-out and account switch, as the screens run them (the rules
 // are in sync/session-flow.ts).
-import { Alert } from "react-native";
 import type { AuthState } from "@/lib/auth";
 import type { NotesApi } from "@/sync/notes-provider";
 import { SIGN_OUT_ANYWAY, signOutWarning } from "@/sync/session-flow";
+import { showAlert } from "@/components/dialog";
 
 /**
  * Sign the active account out: confirm, flush the editor, send the outbox,
@@ -14,7 +14,7 @@ import { SIGN_OUT_ANYWAY, signOutWarning } from "@/sync/session-flow";
 export function confirmSignOut(auth: AuthState, notes: NotesApi, busy: (on: boolean) => void, done?: () => void): void {
   const id = auth.activeId;
   if (!id) return;
-  Alert.alert(`Sign out of ${auth.activeEmail || "this account"}?`, "Your notes stay in your account. We'll sync anything still waiting first.", [
+  showAlert(`Sign out of ${auth.activeEmail || "this account"}?`, "Your notes stay in your account. We'll sync anything still waiting first.", [
     { text: "Cancel", style: "cancel" },
     {
       text: "Sign out",
@@ -33,7 +33,7 @@ export function confirmSignOut(auth: AuthState, notes: NotesApi, busy: (on: bool
           return;
         }
         const w = signOutWarning(check);
-        Alert.alert(w.title, w.message, [
+        showAlert(w.title, w.message, [
           { text: "Stay signed in", style: "cancel" },
           {
             text: SIGN_OUT_ANYWAY,
@@ -53,7 +53,7 @@ export async function switchAccount(notes: NotesApi, id: string, busy: (on: bool
   busy(true);
   try {
     const r = await notes.switchAccount(id);
-    if (!r.ok) Alert.alert("Can't switch right now", r.error);
+    if (!r.ok) showAlert("Can't switch right now", r.error);
     return r.ok;
   } finally {
     busy(false);

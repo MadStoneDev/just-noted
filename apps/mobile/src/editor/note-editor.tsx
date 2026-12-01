@@ -19,6 +19,7 @@ import { EMPTY_ACTIVE, type ActiveState } from "@justnoted/editor-web/active-sta
 import {
   BRIDGE_VERSION,
   parseFromEditor,
+  type CaretLink,
   type EditorTheme,
   type FormatCommand,
   type HScrollRect,
@@ -26,11 +27,11 @@ import {
 } from "@justnoted/editor-web/bridge";
 import type { CombinedNote } from "@justnoted/core";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ComponentRef } from "react";
-import * as Haptics from "expo-haptics";
-import { AppState, Keyboard, Linking, Platform, StyleSheet, View } from "react-native";
+import * as haptics from "@/lib/haptics";
+import { AppState, Keyboard, Linking, Platform, StyleSheet, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut, useAnimatedStyle, useReducedMotion, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useDrawer } from "@/navigation/drawer";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
@@ -42,6 +43,11 @@ import { applyEditorChange, noteAfterRendererGone, onEditorCrashRequest } from "
 import { barBottomPadding } from "./bar-inset";
 import { FORMAT_BAR_HEIGHT, FormatBar } from "./format-bar";
 import { UrlPrompt } from "./url-prompt";
+import { LinkPopover } from "./link-popover";
+import { onRestoreRequest, takeRestore } from "./restore-bus";
+
+/** How long "Caps Lock looks to be on" stays before fading, even while typing goes on. */
+export const CAPS_HINT_MS = 3500;
 
 export interface NoteEditorHandle {
   /** Send any unsent change to RN (and so to SQLite). Resolves when done (or after a short timeout). */
@@ -89,6 +95,10 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
     const [focused, setFocused] = useState(false);
     const [active, setActive] = useState<ActiveState>(EMPTY_ACTIVE);
     const [urlAsk, setUrlAsk] = useState<{ requestId: string; label: string } | null>(null);
+    const [link, setLink] = useState<CaretLink | null>(null);
+    const [capsHint, setCapsHint] = useState(false);
+    const capsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const [boxWidth, setBoxWidth] = useState(0);
     /** Android test crash: load chrome://crash (a native load, so the renderer really dies). */
     const [crashing, setCrashing] = useState(false);
     /** The note open when the renderer died: reloaded from SQLite once the new WebView is ready. */
@@ -184,6 +194,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
         session.current = new EditorSession(n.id, n.content ?? "");
         loadedNote.current = n;
         setActive(EMPTY_ACTIVE);
+        setLink(null);
         send({
           type: "load",
           noteId: n.id,
@@ -192,6 +203,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
           readOnly: false,
           placeholder: "Start writing…",
           focus,
+          // Where the reader was (scroll and caret), restored without the keyboard.
+          view: focus ? null : notesRef.current.getViewState(n),
         });
       },
       [send],
@@ -287,6 +300,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
             return;
           case "loaded":
             if (s?.noteId === m.noteId) s.loaded();
+            applyPendingRestore();
             return;
           case "inputSeen":
             if (s?.noteId === m.noteId) {
@@ -311,17 +325,32 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
             return;
           case "blur":
             setFocused(false);
+            setCapsHint(false);
             onFocusChange?.(false);
             return;
           case "askUrl":
             setUrlAsk({ requestId: m.requestId, label: m.label });
             return;
           case "haptic":
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            haptics.tap();
             return;
           case "hscrollRects":
             onScrollableRects(m.rects);
             return;
+          case "link":
+            if (loadedNote.current?.id === m.noteId) setLink(m.link);
+            return;
+          case "capsHint":
+            if (capsTimer.current) clearTimeout(capsTimer.current);
+            capsTimer.current = null;
+            setCapsHint(m.show);
+            if (m.show) capsTimer.current = setTimeout(() => setCapsHint(false), CAPS_HINT_MS);
+            return;
+          case "viewState": {
+            const n = loadedNote.current;
+            if (n && n.id === m.noteId) notesRef.current.setViewState(n, m.view);
+            return;
+          }
           case "error":
             console.warn("[editor]", m.message);
             return;
@@ -329,6 +358,15 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
       },
       [onFocusChange, onScrollableRects],
     );
+
+    // Restoring a version (History screen): through the editor, as an edit.
+    const applyPendingRestore = useCallback(() => {
+      const n = loadedNote.current;
+      const r = takeRestore(n?.id ?? null);
+      if (!r || !n) return;
+      send({ type: "replaceContent", noteId: n.id, markdown: r.content, contentFormat: r.contentFormat });
+    }, [send]);
+    useEffect(() => onRestoreRequest(applyPendingRestore), [applyPendingRestore]);
 
     // The renderer died: remount and reload the note from SQLite (recovery.ts).
     const onRendererGone = useCallback(() => {
@@ -370,6 +408,10 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
       [send],
     );
 
+    useEffect(() => () => {
+      if (capsTimer.current) clearTimeout(capsTimer.current);
+    }, []);
+
     const webView = (
           <WebView
             key={webKey}
@@ -410,18 +452,41 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
         <Animated.View style={[styles.fill, contentStyle, { backgroundColor: theme.colors.canvas }]}>
           {drawer.openGestures ? (
             <GestureDetector gesture={drawer.openGestures.content}>
-              <View ref={webBox} style={styles.fill} onLayout={measureWeb} collapsable={false}>
+              <View ref={webBox} style={styles.fill} onLayout={(e) => (measureWeb(), setBoxWidth(e.nativeEvent.layout.width))} collapsable={false}>
                 {webView}
               </View>
             </GestureDetector>
           ) : (
-            <View ref={webBox} style={styles.fill} onLayout={measureWeb} collapsable={false}>
+            <View ref={webBox} style={styles.fill} onLayout={(e) => (measureWeb(), setBoxWidth(e.nativeEvent.layout.width))} collapsable={false}>
               {webView}
             </View>
           )}
+          <LinkPopover
+            link={focused ? link : null}
+            width={boxWidth}
+            onEdit={(href, text) => {
+              const n = loadedNote.current;
+              if (n) send({ type: "linkEdit", noteId: n.id, href, text });
+            }}
+            onUnlink={() => {
+              const n = loadedNote.current;
+              if (n) send({ type: "unlink", noteId: n.id });
+            }}
+          />
         </Animated.View>
         {focused ? (
           <Animated.View style={[styles.bar, { backgroundColor: theme.colors.panel }, barStyle]}>
+            {capsHint ? (
+              <Animated.View
+                entering={reduceMotion ? undefined : FadeIn.duration(150)}
+                exiting={reduceMotion ? undefined : FadeOut.duration(400)}
+                pointerEvents="none"
+                style={[styles.caps, { backgroundColor: theme.colors.raised, borderColor: theme.colors.hairline }]}
+                accessibilityLiveRegion="polite"
+              >
+                <Text style={{ color: theme.colors.ink2, fontSize: 13 }}>Caps Lock looks to be on</Text>
+              </Animated.View>
+            ) : null}
             <FormatBar
               active={active}
               onCommand={onCommand}
@@ -447,4 +512,15 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   bar: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  caps: {
+    position: "absolute",
+    bottom: "100%",
+    alignSelf: "center",
+    marginBottom: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    elevation: 3,
+  },
 });

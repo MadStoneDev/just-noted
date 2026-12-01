@@ -4,9 +4,9 @@
 // ordered_list with `order`), so they are unit-tested without a browser.
 
 import { NodeRange, type Node as ProseNode, type ResolvedPos } from "@milkdown/prose/model";
-import { TextSelection, type Command, type Transaction } from "@milkdown/prose/state";
+import { TextSelection, type Command, type EditorState, type Transaction } from "@milkdown/prose/state";
 import { canJoin, liftTarget } from "@milkdown/prose/transform";
-import { splitListItem } from "@milkdown/prose/schema-list";
+import { liftListItem, sinkListItem, splitListItem } from "@milkdown/prose/schema-list";
 import { joinTextblockBackward } from "@milkdown/prose/commands";
 
 const isList = (n: ProseNode) => n.type.name === "bullet_list" || n.type.name === "ordered_list";
@@ -177,3 +177,64 @@ export const joinParagraphOntoListAbove: Command = (state, dispatch, view) => {
   dispatch(tr.scrollIntoView());
   return true;
 };
+
+// ── Selected list items, and turning tasks back into plain lines ────────────
+
+/**
+ * The list items whose own first line is in the selection (the caret's item
+ * when the selection is empty), outermost first, in document order.
+ */
+export function selectedListItems(state: EditorState): { pos: number; node: ProseNode }[] {
+  const out: { pos: number; node: ProseNode }[] = [];
+  const { from, to, $from } = state.selection;
+  const lo = Math.min(from, $from.start($from.depth));
+  const hi = Math.max(to, from);
+  state.doc.nodesBetween(lo, hi, (node, pos) => {
+    if (isItem(node)) {
+      const firstLineEnd = pos + 1 + (node.firstChild?.nodeSize ?? 0);
+      if (firstLineEnd >= from && pos <= hi) out.push({ pos, node });
+    }
+    return true;
+  });
+  return out;
+}
+
+/**
+ * The checklist button (and the web's Task list button) turning tasks OFF:
+ * each selected task item loses its checkbox AND its bullet, leaving its text
+ * as a plain line where it was (the same as Backspace at the start of the
+ * item: a nested item's text stays inside its parent item, its own sub-items
+ * follow it, the list splits around it). Nothing selected is a task: false.
+ */
+export const tasksToPlainText: Command = (state, dispatch) => {
+  const items = selectedListItems(state).filter((it) => isTask(it.node));
+  if (items.length === 0) return false;
+  if (!dispatch) return true;
+  const tr = state.tr;
+  // Last first: lifting an item only changes the document from that item on,
+  // so the positions of the items before it stay valid.
+  for (const { pos } of [...items].sort((a, b) => b.pos - a.pos)) {
+    const node = tr.doc.nodeAt(pos);
+    if (!node || !isItem(node)) continue;
+    const $start = tr.doc.resolve(pos + 1);
+    const range = new NodeRange($start, tr.doc.resolve(pos + node.nodeSize - 1), $start.depth);
+    const target = liftTarget(range);
+    if (target != null) tr.lift(range, target);
+  }
+  dispatch(tr.scrollIntoView());
+  return true;
+};
+
+// ── Indent / outdent: can they act here? (the toolbars grey them out) ──────
+
+/** Indent can act: the caret's list item has an item before it to nest under. */
+export function canIndentList(state: EditorState): boolean {
+  const itemType = state.schema.nodes.list_item;
+  return !!itemType && sinkListItem(itemType)(state);
+}
+
+/** Outdent can act: the caret is in a list item (it moves out a level, or out of the list). */
+export function canOutdentList(state: EditorState): boolean {
+  const itemType = state.schema.nodes.list_item;
+  return !!itemType && liftListItem(itemType)(state);
+}

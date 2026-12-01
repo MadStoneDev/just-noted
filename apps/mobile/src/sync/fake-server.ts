@@ -108,7 +108,14 @@ export class FakeServer {
             if (!this.notes.delete(id)) return notFound();
             return ok();
           }),
-        listTrash: async () => call("listTrash", () => ok({ notes: [...this.notes.values()].filter((n) => n.deletedAt) })),
+        listTrash: async () =>
+          call("listTrash", () =>
+            ok({
+              notes: [...this.notes.values()].filter((n) => n.deletedAt).map((n) => ({ ...n, recoverableUntil: (n.deletedAt ?? 0) + 30 * 86_400_000 })),
+              retentionDays: 30,
+              graceAnchor: null,
+            }),
+          ),
       },
     } as unknown as ApiClient;
   }

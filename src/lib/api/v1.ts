@@ -40,14 +40,28 @@ export function clientIp(req: Request): string {
   );
 }
 
+/** What statusFor reads from a service result. */
+export type ServiceResult = {
+  success: boolean;
+  conflict?: boolean;
+  error?: string;
+  /** The service rejected the input (e.g. lib/notebooks-service.ts): 400. */
+  invalid?: boolean;
+  /** A plan limit was reached (e.g. `"notebooks"`, with `max`): 403. */
+  limit?: string;
+};
+
 /**
  * HTTP status for a service result. Validation errors are 400 (don't retry),
+ * a plan limit 403 (don't retry; the body says which limit and its `max`),
  * a missing note 404, a CAS conflict 409; anything else is the server's
  * problem (500): the client keeps the write queued and retries.
  */
-export function statusFor(result: { success: boolean; conflict?: boolean; error?: string }): number {
+export function statusFor(result: ServiceResult): number {
   if (result.success) return 200;
   if (result.conflict) return 409;
+  if (result.limit) return 403;
+  if (result.invalid) return 400;
   const e = result.error ?? "";
   if (/^Invalid|version_required|too long/i.test(e)) return 400;
   if (/not[_ ]found/i.test(e)) return 404;
@@ -55,7 +69,7 @@ export function statusFor(result: { success: boolean; conflict?: boolean; error?
   return 500;
 }
 
-export function resultResponse(result: { success: boolean; conflict?: boolean; error?: string }): Response {
+export function resultResponse(result: ServiceResult): Response {
   return json(result, statusFor(result));
 }
 

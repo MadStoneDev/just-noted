@@ -23,3 +23,5 @@ export * from "./version-resolve";
 export * from "./notes-merge";
 export * from "./pending-deletes";
 export * from "./outbox-rules";
+export * from "./roadmap-tabs";
+export * from "./notebook-stats";

@@ -7,17 +7,85 @@ import { crashEditorForTest } from "@/editor/recovery";
 import { useAuth } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
+import { accountName } from "@/components/account-sheet";
+import {
+  IconAlertTriangle,
+  IconBug,
+  IconChevronRight,
+  IconCloudCheck,
+  IconCloudUpload,
+  IconDeviceMobile,
+  IconHistory,
+  IconInfoCircle,
+  IconLogout,
+  IconNotebook,
+  IconRefresh,
+  IconRoute,
+  IconServer,
+  IconSettings,
+  IconSparkles,
+  IconSunMoon,
+  IconTrash,
+  IconUser,
+} from "@/components/icons";
 import { useTheme, type Theme } from "@/theme";
 
-function Row({ label, detail, onPress, danger }: { label: string; detail?: string; onPress?: () => void; danger?: boolean }) {
+type Icon = typeof IconSettings;
+
+function Row({
+  icon: I,
+  label,
+  detail,
+  onPress,
+  danger,
+  value,
+  last,
+}: {
+  icon?: Icon;
+  label: string;
+  detail?: string;
+  onPress?: () => void;
+  danger?: boolean;
+  /** Shown on the right (a count, a plan). */
+  value?: string;
+  last?: boolean;
+}) {
   const theme = useTheme();
   const s = styles(theme);
   return (
-    <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [s.row, pressed && s.pressed]} accessibilityRole={onPress ? "button" : "text"}>
-      <Text style={[s.label, danger && s.danger]}>{label}</Text>
-      {detail ? <Text style={s.detail}>{detail}</Text> : null}
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [s.row, last && s.rowLast, pressed && s.pressed]}
+      accessibilityRole={onPress ? "button" : "text"}
+    >
+      {I ? <I size={20} strokeWidth={1.8} color={danger ? theme.colors.dangerStrong : theme.colors.ink3} /> : null}
+      <View style={{ flex: 1 }}>
+        <Text style={[s.label, danger && s.danger]}>{label}</Text>
+        {detail ? <Text style={s.detail}>{detail}</Text> : null}
+      </View>
+      {value ? <Text style={s.value}>{value}</Text> : null}
+      {onPress && !danger ? <IconChevronRight size={18} color={theme.colors.ink5} /> : null}
     </Pressable>
   );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  const theme = useTheme();
+  const s = styles(theme);
+  return (
+    <>
+      <Text style={s.section} accessibilityRole="header">
+        {title}
+      </Text>
+      <View style={s.group}>{children}</View>
+    </>
+  );
+}
+
+/** "3 of 10" / "3" (unlimited). */
+function ofLimit(n: number, max: number): string {
+  return max < 0 ? `${n}` : `${n} of ${max}`;
 }
 
 export default function Settings() {
@@ -29,84 +97,118 @@ export default function Settings() {
   const [devTaps, setDevTaps] = useState(0);
   const devMenu = __DEV__ || devTaps >= 7;
   const others = auth.accounts.accounts.length - (auth.activeId ? 1 : 0);
+  const plan = notes.plan;
+  const email = auth.activeEmail;
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: 48 }}>
-      <Text style={s.section}>Account</Text>
-      <View style={s.group}>
+      <View style={s.profile}>
+        <View style={[s.avatar, !auth.activeId && s.avatarGuest]}>
+          {auth.activeId ? <Text style={s.avatarText}>{(email ?? "?").slice(0, 1).toUpperCase()}</Text> : <IconUser size={26} color={theme.colors.ink3} strokeWidth={1.8} />}
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={s.name} numberOfLines={1}>
+            {auth.activeId ? accountName(email, auth.session?.user?.user_metadata) : "Not signed in"}
+          </Text>
+          <Text style={s.email} numberOfLines={1}>
+            {auth.activeId ? email : "Notes on this phone"}
+          </Text>
+        </View>
+        {plan ? <Text style={s.badge}>{plan.tier === "scribe" ? "Scribe" : "Draft"}</Text> : null}
+      </View>
+
+      <Section title="Account">
         {auth.activeId ? (
           <>
             <Row
-              label={auth.activeEmail || "Signed in"}
-              detail={`${others > 0 ? `+${others} more on this phone · ` : ""}Switch, add or sign out`}
+              icon={IconUser}
+              label="Accounts on this phone"
+              detail={`${others > 0 ? `${others + 1} accounts · ` : ""}Switch, add or sign out`}
               onPress={() => router.push("/accounts")}
             />
             {auth.session === null && notes.online ? (
-              <Row label="Sign in again" detail="This account's session has ended. Your notes stay on this phone; sign in to sync them." onPress={() => router.push("/sign-in")} />
+              <Row icon={IconAlertTriangle} label="Sign in again" detail="This account's session has ended. Your notes stay on this phone; sign in to sync them." onPress={() => router.push("/sign-in")} />
             ) : null}
-            <Row label="Trash" onPress={() => router.push("/trash")} />
             <Row
+              icon={IconLogout}
               label={busy ? "Syncing before signing out…" : "Sign out"}
               danger
+              last
               onPress={busy ? undefined : () => confirmSignOut(auth, notes, setBusy, () => router.back())}
             />
           </>
         ) : (
           <>
-            <Row label="Sign in (optional)" detail="Adds sync with your JustNoted account. The app works fully without it." onPress={() => router.push("/sign-in")} />
+            <Row icon={IconUser} label="Sign in (optional)" detail="Adds sync with your JustNoted account. The app works fully without it." onPress={() => router.push("/sign-in")} last={!auth.accounts.parked.length} />
             {auth.accounts.parked.length ? (
-              <Row label="Signed-out accounts" detail="Their unsynced notes are kept on this phone" onPress={() => router.push("/accounts")} />
+              <Row icon={IconCloudUpload} label="Signed-out accounts" detail="Their unsynced notes are kept on this phone" onPress={() => router.push("/accounts")} last />
             ) : null}
           </>
         )}
-      </View>
+      </Section>
 
-      {auth.activeId ? (
-        <>
-          <Text style={s.section}>Sync</Text>
-          <View style={s.group}>
-            <Row label={statusLine(notes)} />
-            {notes.unsyncedCount > 0 ? <Row label="Retry now" onPress={() => void notes.retrySync()} /> : null}
-          </View>
-        </>
+      {auth.activeId && plan ? (
+        <Section title="Plan & usage">
+          <Row icon={IconSparkles} label="Plan" value={plan.tier === "scribe" ? "Scribe" : "Draft (free)"} />
+          <Row icon={IconNotebook} label="Notebooks" value={ofLimit(plan.notebookCount, plan.limits.maxNotebooks)} />
+          <Row icon={IconHistory} label="Version history" value={`${plan.limits.autosaveVersionCap} per note`} />
+          <Row icon={IconTrash} label="Trash keeps notes for" value={`${plan.retention.retentionDays} days`} last />
+        </Section>
       ) : null}
 
-      <Text style={s.section}>Local notes</Text>
-      <View style={s.group}>
-        <Row label="Saved only on this phone" detail={`${LOCAL_NOTES_NOTICE} Uninstalling the app deletes them.`} />
+      <Section title="Sync & data">
+        {auth.activeId ? (
+          <>
+            <Row icon={notes.status === "problem" ? IconAlertTriangle : IconCloudCheck} label={statusLine(notes)} />
+            {notes.unsyncedCount > 0 && notes.online ? <Row icon={IconRefresh} label="Sync now" onPress={() => void notes.retrySync()} /> : null}
+            <Row icon={IconTrash} label="Trash" onPress={() => router.push("/trash")} />
+          </>
+        ) : null}
+        <Row
+          icon={IconDeviceMobile}
+          label="Notes saved only on this phone"
+          detail={`${LOCAL_NOTES_NOTICE} Uninstalling the app deletes them.`}
+          value={`${notes.localCount}`}
+          last={!(auth.activeId && notes.localCount > 0)}
+        />
         {auth.activeId && notes.localCount > 0 ? (
           <Row
+            icon={IconCloudUpload}
             label={`Move ${notes.localCount} ${notes.localCount === 1 ? "note" : "notes"} to my account`}
             detail="They sync and are backed up. Works offline: they go up when there's a connection."
             onPress={() => notes.moveLocalToAccount()}
+            last
           />
         ) : null}
-      </View>
+      </Section>
 
-      <Text style={s.section}>About</Text>
-      <View style={s.group}>
-        <Row label="Version" detail={`${Constants.expoConfig?.version ?? "?"}`} onPress={devMenu ? undefined : () => setDevTaps((t) => t + 1)} />
-        <Row label="Server" detail={env.apiUrl} />
-      </View>
+      <Section title="Appearance">
+        <Row icon={IconSunMoon} label="Theme" detail="Light or dark follows your phone's setting." last />
+      </Section>
+
+      <Section title="About">
+        <Row icon={IconRoute} label="Roadmap" detail="What's coming, vote and suggest features" onPress={() => router.push("/roadmap")} />
+        <Row icon={IconInfoCircle} label="Version" value={`${Constants.expoConfig?.version ?? "?"}`} onPress={devMenu ? undefined : () => setDevTaps((t) => t + 1)} />
+        <Row icon={IconServer} label="Server" detail={env.apiUrl} last />
+      </Section>
 
       {devMenu ? (
-        <>
-          <Text style={s.section}>Testing</Text>
-          <View style={s.group}>
-            <Row
-              label="Crash the editor"
-              detail={
-                Platform.OS === "android"
-                  ? "Kills the editor's WebView renderer (chrome://crash). The open note should come back with everything you typed."
-                  : "Simulates the WebView content process ending (iOS can't kill it from the app). The open note should come back with everything you typed."
-              }
-              onPress={() => {
-                crashEditorForTest();
-                router.back();
-              }}
-            />
-          </View>
-        </>
+        <Section title="Testing">
+          <Row
+            icon={IconBug}
+            label="Crash the editor"
+            detail={
+              Platform.OS === "android"
+                ? "Kills the editor's WebView renderer (chrome://crash). The open note should come back with everything you typed."
+                : "Simulates the WebView content process ending (iOS can't kill it from the app). The open note should come back with everything you typed."
+            }
+            onPress={() => {
+              crashEditorForTest();
+              router.back();
+            }}
+            last
+          />
+        </Section>
       ) : null}
     </ScrollView>
   );
@@ -117,7 +219,35 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     screen: { flex: 1, backgroundColor: colors.canvas },
     section: { color: colors.ink4, fontSize: type.label, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.6, marginTop: space.xl, marginBottom: space.sm, marginHorizontal: space.lg },
     group: { marginHorizontal: space.lg, backgroundColor: colors.raised, borderRadius: radius.lg, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline },
-    row: { paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
+    row: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: space.md,
+      paddingHorizontal: space.lg,
+      paddingVertical: space.md,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.hairline,
+    },
+    rowLast: { borderBottomWidth: 0 },
+    value: { color: colors.ink3, fontSize: type.meta },
+    profile: { flexDirection: "row", alignItems: "center", gap: space.md, marginHorizontal: space.lg, marginTop: space.lg },
+    avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.accentFill, alignItems: "center", justifyContent: "center" },
+    avatarGuest: { backgroundColor: colors.raisedSoft },
+    avatarText: { color: colors.accentOnFill, fontSize: type.heading, fontWeight: "700" },
+    name: { color: colors.ink, fontSize: type.title, fontWeight: "600" },
+    email: { color: colors.ink3, fontSize: type.meta, marginTop: 2 },
+    badge: {
+      color: colors.accentText,
+      backgroundColor: colors.accentTint,
+      borderColor: colors.accentTintBorder,
+      borderWidth: 1,
+      fontSize: type.label,
+      fontWeight: "600",
+      paddingHorizontal: space.sm,
+      paddingVertical: 2,
+      borderRadius: radius.sm,
+      overflow: "hidden",
+    },
     pressed: { backgroundColor: colors.raisedSoft },
     label: { color: colors.ink, fontSize: type.body },
     detail: { color: colors.ink4, fontSize: type.meta, marginTop: 2 },

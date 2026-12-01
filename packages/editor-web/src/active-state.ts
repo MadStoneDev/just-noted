@@ -15,10 +15,15 @@ export interface ActiveState {
   blockquote: boolean;
   codeBlock: boolean;
   highlight: string | null;
+  /** Indent can act (a list item with an item before it). Greyed out otherwise. */
+  canIndent: boolean;
+  /** Outdent can act (in a list item). Greyed out otherwise. */
+  canOutdent: boolean;
 }
 
 export const EMPTY_ACTIVE: ActiveState = {
   strong: false, emphasis: false, strike: false, code: false, link: false,
   heading: null, paragraph: false, bulletList: false, orderedList: false,
   task: false, blockquote: false, codeBlock: false, highlight: null,
+  canIndent: false, canOutdent: false,
 };

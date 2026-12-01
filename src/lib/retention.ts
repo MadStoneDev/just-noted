@@ -59,3 +59,24 @@ export function resolveRetentionDays(
   }
   return DRAFT_RETENTION_DAYS;
 }
+
+/**
+ * The trashed notes still recoverable at `now`, each with the time it stops
+ * being recoverable (ms). The web's Trash view and the mobile API's
+ * /api/v1/notes/trash both filter through this, so a note past the window is
+ * hidden on both at the same moment. A note without deletedAt counts as
+ * deleted at 0 (hidden), as in the Trash view.
+ */
+export function recoverableTrash<T extends { deletedAt?: number | null }>(
+  notes: readonly T[],
+  retentionDays: number,
+  graceAnchorMs: number,
+  now: number = Date.now(),
+): Array<T & { recoverableUntil: number }> {
+  const out: Array<T & { recoverableUntil: number }> = [];
+  for (const n of notes) {
+    const recoverableUntil = recoverableUntilMs(n.deletedAt ?? 0, graceAnchorMs, retentionDays);
+    if (recoverableUntil > now) out.push({ ...n, recoverableUntil });
+  }
+  return out;
+}

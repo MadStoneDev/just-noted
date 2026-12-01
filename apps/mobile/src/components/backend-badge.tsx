@@ -1,8 +1,9 @@
 // "LOCAL" / "PROD" pill, so it's obvious which backend the app talks to.
 // Shown in dev builds, and in any build that isn't on production. Tap for details.
-import { Alert, Pressable, StyleSheet, Text } from "react-native";
+import { Pressable, StyleSheet, Text } from "react-native";
 import { backend, env } from "@/lib/env";
 import { useTheme } from "@/theme";
+import { showAlert } from "@/components/dialog";
 
 export function BackendBadge() {
   const { colors } = useTheme();
@@ -12,7 +13,7 @@ export function BackendBadge() {
   return (
     <Pressable
       onPress={() =>
-        Alert.alert(
+        showAlert(
           backend.mismatch ? `Backend: ${backend.label} (NOT what this build asked for)` : `Backend: ${backend.label}`,
           `${backend.mismatch ? "This build was started for a different backend, but its Supabase URL is the one below. Restart Metro with `npm run mobile:local-stack`.\n\n" : ""}Supabase: ${env.supabaseUrl}\nAPI: ${env.apiUrl}\nTurnstile key: ${env.turnstileSiteKey ? env.turnstileSiteKey.slice(0, 12) + "…" : "(none)"}\nOn-device data: ${backend.storagePrefix ? `separate (${backend.storagePrefix}*)` : "production"}`,
         )

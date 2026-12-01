@@ -25,7 +25,7 @@ import {
   IconListNumbers,
   IconStrikethrough,
 } from "@/components/icons";
-import * as Haptics from "expo-haptics";
+import * as haptics from "@/lib/haptics";
 import type { ComponentType } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useTheme, type Theme } from "@/theme";
@@ -38,6 +38,8 @@ interface Button {
   icon: Icon;
   command: FormatCommand;
   active?: (a: ActiveState) => boolean;
+  /** Greyed out and inert when this says it can't act (indent on a list's first item…). */
+  enabled?: (a: ActiveState) => boolean;
 }
 
 const BUTTONS: Button[] = [
@@ -52,8 +54,8 @@ const BUTTONS: Button[] = [
   { key: "bullet", label: "Bulleted list", icon: IconList, command: { name: "list", kind: "bullet" }, active: (a) => a.bulletList && !a.task },
   { key: "ordered", label: "Numbered list", icon: IconListNumbers, command: { name: "list", kind: "ordered" }, active: (a) => a.orderedList },
   { key: "checklist", label: "Checklist", icon: IconListCheck, command: { name: "checklist" }, active: (a) => a.task },
-  { key: "outdent", label: "Outdent", icon: IconIndentDecrease, command: { name: "outdent" } },
-  { key: "indent", label: "Indent", icon: IconIndentIncrease, command: { name: "indent" } },
+  { key: "outdent", label: "Outdent", icon: IconIndentDecrease, command: { name: "outdent" }, enabled: (a) => a.canOutdent },
+  { key: "indent", label: "Indent", icon: IconIndentIncrease, command: { name: "indent" }, enabled: (a) => a.canIndent },
   { key: "quote", label: "Quote", icon: IconBlockquote, command: { name: "blockquote" }, active: (a) => a.blockquote },
   { key: "code", label: "Inline code", icon: IconCode, command: { name: "code" }, active: (a) => a.code },
   { key: "link", label: "Link", icon: IconLink, command: { name: "link" }, active: (a) => a.link },
@@ -80,21 +82,23 @@ export function FormatBar({
       <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
         {BUTTONS.map((b) => {
           const on = !!(active && b.active?.(active));
+          const enabled = !b.enabled || (!!active && b.enabled(active));
           const I = b.icon;
           return (
             <Pressable
               key={b.key}
+              disabled={!enabled}
               onPress={() => {
-                void Haptics.selectionAsync().catch(() => {});
+                haptics.select();
                 onCommand(b.command);
               }}
               accessibilityRole="button"
               accessibilityLabel={b.label}
-              accessibilityState={{ selected: on }}
+              accessibilityState={{ selected: on, disabled: !enabled }}
               hitSlop={4}
               style={({ pressed }) => [s.btn, on && s.btnOn, pressed && s.btnPressed]}
             >
-              <I size={20} strokeWidth={1.8} color={on ? theme.colors.accentText : theme.colors.ink2} />
+              <I size={20} strokeWidth={1.8} color={on ? theme.colors.accentText : enabled ? theme.colors.ink2 : theme.colors.ink5} />
             </Pressable>
           );
         })}

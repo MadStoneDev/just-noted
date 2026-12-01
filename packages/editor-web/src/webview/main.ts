@@ -30,7 +30,8 @@ import { trailing } from "@milkdown/plugin-trailing";
 import { indent, indentConfig } from "@milkdown/plugin-indent";
 import { cursor } from "@milkdown/plugin-cursor";
 import { $prose, callCommand } from "@milkdown/utils";
-import { Plugin, PluginKey } from "@milkdown/prose/state";
+import { parserCtx } from "@milkdown/core";
+import { Plugin, PluginKey, TextSelection } from "@milkdown/prose/state";
 import type { Node as ProseNode } from "@milkdown/prose/model";
 import type { EditorView } from "@milkdown/prose/view";
 import { EDITING_INPUT_EVENTS, isEditingInputEvent } from "@justnoted/core/editor-save-decision";
@@ -38,6 +39,7 @@ import { cleanCorruptedMarkdown, markdownStringifyOptions, emptyLineMarker } fro
 import { highlight } from "../highlight-plugin";
 import {
   markdownPaste,
+  keyboardMarkdownInsert,
   codeBlockEscape,
   inputRuleUndo,
   softBreak,
@@ -51,7 +53,9 @@ import {
 import { taskSwipeCommits, taskSwipeMove, taskSwipeShift, type TaskSwipeState } from "../task-swipe";
 import { htmlToMarkdown } from "../html-to-markdown";
 import { computeActive, createFormatActions, type ActiveState } from "../format-commands";
-import { BRIDGE_VERSION, type EditorTheme, type FormatCommand, type FromEditor, type HScrollRect, type ToEditor } from "../bridge";
+import { capsLockHint } from "../caps-hint";
+import { linkAtSelection, unlinkTr, updateLinkTr } from "../link-at-caret";
+import { BRIDGE_VERSION, type CaretLink, type NoteViewState, type EditorTheme, type FormatCommand, type FromEditor, type HScrollRect, type ToEditor } from "../bridge";
 
 declare global {
   interface Window {
@@ -122,7 +126,11 @@ const seedEmittedDoc = $prose(
       view: (view) => {
         if (!emittedDoc) emittedDoc = view.state.doc;
         return {
-          update: (v: EditorView) => reportSelection(v),
+          update: (v: EditorView) => {
+            reportSelection(v);
+            reportLink(v);
+            scheduleViewState();
+          },
         };
       },
     }),
@@ -145,6 +153,74 @@ function reportSelection(view: EditorView): void {
   if (key === lastActive) return;
   lastActive = key;
   post({ type: "selection", noteId, active });
+}
+
+// ── The link popover (drawn by the app; the link is found here) ───────────
+let lastLink = "";
+function reportLink(v: EditorView | null = view()): void {
+  if (!noteId) return;
+  let link: CaretLink | null = null;
+  if (v && !readOnly && v.hasFocus()) {
+    const found = linkAtSelection(v.state);
+    if (found) {
+      try {
+        const a = v.coordsAtPos(found.from, 1);
+        const b = v.coordsAtPos(found.to, -1);
+        const top = Math.min(a.top, b.top);
+        const bottom = Math.max(a.bottom, b.bottom);
+        const left = Math.min(a.left, b.left);
+        const right = Math.max(a.right, b.right);
+        link = { href: found.href, text: found.text, rect: { x: Math.round(left), y: Math.round(top), w: Math.round(right - left), h: Math.round(bottom - top) } };
+      } catch {}
+    }
+  }
+  const key = JSON.stringify(link);
+  if (key === lastLink) return;
+  lastLink = key;
+  post({ type: "link", noteId, link });
+}
+
+// ── Where the reader is (scroll + caret), so the note reopens there ───────
+let viewTimer: ReturnType<typeof setTimeout> | null = null;
+let lastView = "";
+function currentViewState(): NoteViewState | null {
+  const v = view();
+  if (!v || !noteId) return null;
+  return { scrollY: Math.round(window.scrollY), anchor: v.state.selection.anchor, head: v.state.selection.head };
+}
+function scheduleViewState(): void {
+  if (viewTimer) clearTimeout(viewTimer);
+  viewTimer = setTimeout(sendViewState, 400);
+}
+function sendViewState(): void {
+  viewTimer = null;
+  const st = currentViewState();
+  if (!st || !noteId) return;
+  const key = JSON.stringify(st);
+  if (key === lastView) return;
+  lastView = key;
+  post({ type: "viewState", noteId, view: st });
+}
+
+function restoreView(v: EditorView, st: NoteViewState): void {
+  try {
+    const max = v.state.doc.content.size;
+    const clamp = (n: number) => Math.max(0, Math.min(max, Math.floor(n)));
+    const sel = TextSelection.between(v.state.doc.resolve(clamp(st.anchor)), v.state.doc.resolve(clamp(st.head)));
+    // State only: no focus, so the keyboard stays down.
+    v.dispatch(v.state.tr.setSelection(sel).setMeta("addToHistory", false));
+  } catch {}
+  const y = Math.max(0, st.scrollY);
+  // After layout (and again once fonts settle), so the note is tall enough.
+  // (The second try only if nobody has scrolled since the first.)
+  let settled = -1;
+  requestAnimationFrame(() => {
+    window.scrollTo(0, y);
+    settled = window.scrollY;
+  });
+  setTimeout(() => {
+    if (window.scrollY === settled && settled !== y) window.scrollTo(0, y);
+  }, 120);
 }
 
 function view(): EditorView | null {
@@ -175,8 +251,12 @@ function flushNow(): string | null {
 
 async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
   const seq = ++loadSeq;
-  // Leaving the previous note: send its last keystrokes first.
+  // Leaving the previous note: send its last keystrokes (and where it was) first.
   flushNow();
+  if (viewTimer) sendViewState();
+  if (lastLink !== "" && lastLink !== "null" && noteId) post({ type: "link", noteId, link: null });
+  lastLink = "";
+  lastView = "";
   const old = editor;
   editor = null;
   noteId = null;
@@ -225,6 +305,8 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
     .use(listener)
     .use(history)
     .use(markdownPaste)
+    .use(keyboardMarkdownInsert)
+    .use(capsLockHint((show) => post({ type: "capsHint", show })))
     .use(clipboard)
     .use(trailing)
     .use(indent)
@@ -245,6 +327,10 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
   noteId = id;
   post({ type: "loaded", noteId: id });
   scheduleRects();
+  if (msg.view && !msg.focus) {
+    const v = view();
+    if (v) restoreView(v, msg.view);
+  }
   if (msg.focus && !readOnly) focusEnd();
 }
 
@@ -439,6 +525,39 @@ window.addEventListener("resize", () => {
   }, 60);
 });
 
+function replaceContent(content: string, contentFormat: "markdown" | "html" = "markdown"): void {
+  const markdown = toEditorMarkdown(content, contentFormat);
+  const v = view();
+  if (!v || !editor || readOnly) return;
+  inputSeen();
+  try {
+    const doc = editor.action((ctx) => ctx.get(parserCtx)(markdown));
+    if (!doc) return;
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, doc.content).scrollIntoView());
+  } catch (e) {
+    post({ type: "error", message: `replaceContent: ${String(e)}` });
+    return;
+  }
+  flushNow();
+}
+
+// Going to the background (Home, app switcher, screen off): Android pauses the
+// WebView soon after, and a `flush` from the app may not be answered until
+// the app is back. Hand over the last keystrokes now, on our own.
+function onHidden(): void {
+  flushNow();
+  if (viewTimer) sendViewState();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") onHidden();
+});
+window.addEventListener("pagehide", onHidden);
+window.addEventListener("blur", onHidden);
+window.addEventListener("scroll", () => {
+  scheduleViewState();
+  if (lastLink !== "" && lastLink !== "null") reportLink();
+}, { passive: true });
+
 function receive(raw: ToEditor | string): void {
   let msg: ToEditor;
   try {
@@ -474,6 +593,22 @@ function receive(raw: ToEditor | string): void {
       return;
     case "focus":
       focusEnd();
+      return;
+    case "linkEdit":
+    case "unlink": {
+      if (msg.noteId !== noteId || readOnly) return;
+      const v = view();
+      const link = v ? linkAtSelection(v.state) : null;
+      if (!v || !link) return;
+      const tr = msg.type === "unlink" ? unlinkTr(v.state, link) : updateLinkTr(v.state, link, msg.href, msg.text);
+      if (!tr) return;
+      inputSeen();
+      v.dispatch(tr);
+      reportLink(v);
+      return;
+    }
+    case "replaceContent":
+      if (msg.noteId === noteId) replaceContent(msg.markdown, msg.contentFormat);
       return;
     case "url": {
       const w = urlWaiters.get(msg.requestId);

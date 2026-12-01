@@ -2,13 +2,14 @@
 // notes signed-out accounts left parked here. PLAN.md §4, §3.
 import { router } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { confirmSignOut, statusLine, switchAccount } from "@/components/account-actions";
 import { IconAlertTriangle, IconCheck } from "@/components/icons";
 import { MAX_ACCOUNTS } from "@/lib/accounts";
 import { useAuth } from "@/lib/auth";
 import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
+import { showAlert } from "@/components/dialog";
 
 export default function Accounts() {
   const auth = useAuth();
@@ -121,7 +122,7 @@ export default function Accounts() {
                     </Pressable>
                     <Pressable
                       onPress={() =>
-                        Alert.alert(
+                        showAlert(
                           "Discard these notes from this phone?",
                           n
                             ? `${n} ${n === 1 ? "note has" : "notes have"} changes that never reached the server. They will be lost. Notes already synced stay in the account.`

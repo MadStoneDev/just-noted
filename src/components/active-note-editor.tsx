@@ -1,5 +1,6 @@
 "use client";
 
+import { readNoteScroll, writeNoteScroll } from "@/utils/note-scroll";
 import React, { useCallback, useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useShortcut } from "@/utils/shortcut-label";
@@ -1473,6 +1474,43 @@ export function NoteEditor({
     requestAnimationFrame(tryFocus);
     return () => { cancelled = true; };
   }, [note.id, newNoteId, focusRequest, isHydrating, viewMode, scrollRef, editorRemountKey]);
+
+  // Reopen a note where it was scrolled to (this device; utils/note-scroll.ts).
+  // Restored once the editor has content tall enough, saved as the reader scrolls.
+  useEffect(() => {
+    const host = scrollRef?.current;
+    if (!host || isHydrating) return;
+    const id = note.id;
+    let cancelled = false;
+    const target = readNoteScroll(id);
+    let tries = 0;
+    let restoring = target !== null;
+    const restore = () => {
+      if (cancelled || target === null) return;
+      if (host.scrollHeight - host.clientHeight >= target || tries++ > 40) {
+        host.scrollTop = target;
+        restoring = false;
+        return;
+      }
+      requestAnimationFrame(restore);
+    };
+    if (target !== null) requestAnimationFrame(restore);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onScroll = () => {
+      if (restoring) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => writeNoteScroll(id, host.scrollTop), 300);
+    };
+    host.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      cancelled = true;
+      host.removeEventListener("scroll", onScroll);
+      if (timer) {
+        clearTimeout(timer);
+        writeNoteScroll(id, host.scrollTop);
+      }
+    };
+  }, [note.id, isHydrating, scrollRef]);
 
   const handleTitleBlur = useCallback(() => {
     if (title !== note.title) {

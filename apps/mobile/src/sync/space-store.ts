@@ -18,7 +18,7 @@
 // Pure TypeScript over a tiny synchronous SQL interface, so the tests run it
 // against node:sqlite and the app against expo-sqlite.
 
-import type { CombinedNote, NoteSource, Notebook } from "@justnoted/core";
+import type { CombinedNote, NoteSource, Notebook, Tag } from "@justnoted/core";
 import { conflictStamp, type ConflictCopySpec } from "@justnoted/core/background-conflict";
 import {
   QUEUE_PROBLEM_RETRIES,
@@ -47,6 +47,8 @@ export interface FieldsPatch {
   isPrivate?: boolean;
   isCollapsed?: boolean;
   order?: number;
+  /** Move to a notebook (null: loose). */
+  notebookId?: string | null;
 }
 
 export interface OutboxOp {
@@ -314,6 +316,28 @@ export class SpaceStore {
     );
   }
 
+  /** This note's queued writes: how many, the most failed attempts, and the latest error. */
+  noteOpsInfo(noteId: string): { count: number; attempts: number; lastError: string | null } {
+    const rows = this.db.getAllSync<{ attempts: number; last_error: string | null }>(
+      "SELECT attempts, last_error FROM outbox WHERE note_id = ? ORDER BY seq",
+      noteId,
+    );
+    let attempts = 0;
+    let lastError: string | null = null;
+    for (const r of rows) {
+      if (r.attempts >= attempts) {
+        attempts = r.attempts;
+        if (r.last_error) lastError = r.last_error;
+      }
+    }
+    return { count: rows.length, attempts, lastError };
+  }
+
+  /** How many writes are queued in this space. */
+  outboxCount(): number {
+    return this.db.getFirstSync<{ n: number }>("SELECT COUNT(*) AS n FROM outbox")?.n ?? 0;
+  }
+
   /** The whole outbox as one state: synced, waiting, or "Sync problem". */
   status(): SyncStatus {
     return queueStatus(this.db.getAllSync<{ attempts: number }>("SELECT attempts FROM outbox").map((r) => r.attempts));
@@ -393,6 +417,7 @@ export class SpaceStore {
       if (patch.isPrivate !== undefined) next.isPrivate = patch.isPrivate;
       if (patch.isCollapsed !== undefined) next.isCollapsed = patch.isCollapsed;
       if (patch.order !== undefined) next.order = patch.order;
+      if (patch.notebookId !== undefined) next.notebookId = patch.notebookId;
       next.updatedAt = now;
       this.putNote(next, note.localEdit ?? null);
       if (this.localOnly) return;
@@ -568,6 +593,7 @@ export class SpaceStore {
           ...(p.isPrivate !== undefined ? { isPrivate: p.isPrivate } : {}),
           ...(p.isCollapsed !== undefined ? { isCollapsed: p.isCollapsed } : {}),
           ...(p.order !== undefined ? { order: p.order } : {}),
+          ...(p.notebookId !== undefined ? { notebookId: p.notebookId } : {}),
         };
       };
       for (const raw of list) {
@@ -653,6 +679,22 @@ export class SpaceStore {
       this.db.runSync("DELETE FROM notebooks");
       for (const nb of list) this.db.runSync("INSERT INTO notebooks (id, data) VALUES (?, ?)", nb.id, JSON.stringify(nb));
     });
+  }
+
+  /** The account's tags and which notes carry them (cached server lists). */
+  tags(): { tags: Tag[]; noteTags: Record<string, string[]> } {
+    try {
+      const raw = this.getMeta("tags");
+      if (raw) {
+        const v = JSON.parse(raw) as { tags?: Tag[]; noteTags?: Record<string, string[]> };
+        return { tags: v.tags ?? [], noteTags: v.noteTags ?? {} };
+      }
+    } catch {}
+    return { tags: [], noteTags: {} };
+  }
+
+  replaceTags(tags: Tag[], noteTags: Record<string, string[]>): void {
+    this.setMeta("tags", JSON.stringify({ tags, noteTags }));
   }
 
   getMeta(key: string): string | null {

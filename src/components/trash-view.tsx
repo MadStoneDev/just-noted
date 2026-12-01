@@ -14,7 +14,7 @@ import { useNotesStore } from "@/stores/notes-store";
 import { broadcastNoteDeleted, broadcastNotesChanged } from "@/utils/cross-tab";
 import { countWordsInContent } from "@/utils/word-count";
 import { getCoverPreviewStyle } from "@/lib/notebook-covers";
-import { DEFAULT_SCRIBE_RETENTION_DAYS, recoverableUntilMs } from "@/lib/retention";
+import { DEFAULT_SCRIBE_RETENTION_DAYS, recoverableTrash, recoverableUntilMs } from "@/lib/retention";
 import { IconX, IconTrash } from "@tabler/icons-react";
 import { ConfirmModal } from "@/components/ds/modal";
 import { formatWhen } from "@/utils/format-date";
@@ -80,11 +80,9 @@ export default function TrashView({ onClose }: TrashViewProps) {
   // Retention is enforced at the display layer: notes older than the window are
   // treated as gone (a cron hard-deletes them past the physical cutoff).
   const notes = useMemo(() => {
-    const now = Date.now();
-    // Grace: measure the window from max(deletedAt, downgrade date).
-    return allNotes.filter(
-      (n) => recoverableUntilMs(n.deletedAt ?? 0, graceAnchor, retentionDays) > now,
-    );
+    // Grace: measure the window from max(deletedAt, downgrade date). Shared
+    // with the mobile API's Trash (lib/retention.ts).
+    return recoverableTrash(allNotes, retentionDays, graceAnchor);
   }, [allNotes, retentionDays, graceAnchor]);
 
   const totalWords = useMemo(
