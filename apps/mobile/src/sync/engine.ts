@@ -364,8 +364,13 @@ export class SyncEngine {
           return await this.sendCreate(op);
         case "save":
           return await this.sendSave(op);
-        case "fields":
-          return this.finish(op, await this.api.notes.fields(op.noteId, op.payload), { gone: "drop" });
+        case "fields": {
+          const r = await this.api.notes.fields(op.noteId, op.payload);
+          const out = this.finish(op, r, { gone: "drop" });
+          // Landed: a server list read before now mustn't undo it.
+          if (r.ok) this.store.recordLanded(op.noteId, op.payload as FieldsPatch, this.now());
+          return out;
+        }
         case "delete":
           return this.finish(op, await this.api.notes.trash(op.noteId), { gone: "drop" });
         case "restore": {
@@ -442,6 +447,12 @@ export class SyncEngine {
     const r = await this.api.notes.create({ ...note, source: "supabase" });
     if (r.ok) {
       this.store.createLanded(op.seq, op.noteId, content);
+      this.store.recordLanded(
+        op.noteId,
+        { title: note.title, isPinned: note.isPinned, isPrivate: note.isPrivate, isCollapsed: note.isCollapsed, order: note.order, notebookId: note.notebookId ?? null },
+        this.now(),
+        true,
+      );
       this.offline = false;
       this.serverNotReady = false;
       return "next";
@@ -600,9 +611,11 @@ export class SyncEngine {
     if (this.refreshing) return this.refreshing;
     this.refreshing = (async () => {
       try {
+        // When the read started: anything that lands after this isn't in it.
+        const readAt = this.now();
         const list = await this.deps.fetchList();
         if (!list || this.stopped) return;
-        this.applyList(list);
+        this.applyList(list, readAt);
         this.lastRefreshOk = this.now();
         this.offline = false;
       } finally {
@@ -613,7 +626,7 @@ export class SyncEngine {
   }
 
   /** Fold a fresh server list into the store (rules at the top of the file). */
-  applyList(list: ServerList): void {
+  applyList(list: ServerList, readAt?: number): void {
     const before = new Map(this.store.allNotes().map((n) => [n.id, n]));
     const pending = this.store.pendingDeletes().map((p) => ({
       id: p.id,
@@ -633,7 +646,7 @@ export class SyncEngine {
     this.store.clearPendingDeletes(confirmed);
     if (resend.length) this.wake();
 
-    this.store.replaceNotes(list.notes.map((n) => ({ ...n, source: this.store.source })));
+    this.store.replaceNotes(list.notes.map((n) => ({ ...n, source: this.store.source })), readAt ?? this.now());
     if (list.notebooks) this.store.replaceNotebooks(list.notebooks);
     if (list.tags) this.store.replaceTags(list.tags, list.noteTags ?? {}, list.sharedTagIds ?? []);
 

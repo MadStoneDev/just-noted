@@ -573,13 +573,40 @@ export class SpaceStore {
    * waiting for their create are kept; anything else not in the list is gone
    * from the server and goes here too.
    */
-  replaceNotes(list: CombinedNote[]): void {
+  /**
+   * Field changes (and creates) the server has confirmed, with when: a server
+   * list READ BEFORE one landed doesn't have it yet, and must not undo it
+   * (pin, then the launch-time fetch, started earlier, puts "unpinned" back).
+   * In memory: only reads already on their way matter.
+   */
+  private landed = new Map<string, { fields: FieldsPatch; at: number; created: boolean }>();
+
+  /** A queued field change (or a create) reached the server at `at`. */
+  recordLanded(noteId: string, fields: FieldsPatch, at: number, created = false): void {
+    const prev = this.landed.get(noteId);
+    this.landed.set(noteId, { fields: { ...prev?.fields, ...fields }, at, created: created || !!prev?.created });
+  }
+
+  /**
+   * Store the server list. `readAt`: when the read started (the engine
+   * passes it); changes that landed after that are laid over the list, and
+   * notes created after it are kept, as for anything still queued.
+   */
+  replaceNotes(list: CombinedNote[], readAt?: number): void {
+    const fresh = new Map<string, { fields: FieldsPatch; created: boolean }>();
+    if (readAt !== undefined) {
+      for (const [id, l] of this.landed) {
+        if (l.at >= readAt) fresh.set(id, l);
+        else this.landed.delete(id); // this list has it
+      }
+    }
     this.db.withTransactionSync(() => {
       const unsynced = this.unsyncedIds();
       const keep = new Set(list.map((n) => n.id));
       // Renames, pins … still queued: the server's copy doesn't have them yet,
       // so lay them over it rather than show the old values until they land.
       const pendingFields = new Map<string, FieldsPatch>();
+      for (const [id, l] of fresh) pendingFields.set(id, { ...l.fields });
       for (const op of this.outbox()) {
         if (op.kind === "fields") pendingFields.set(op.noteId, { ...pendingFields.get(op.noteId), ...(op.payload as FieldsPatch) });
       }
@@ -622,6 +649,7 @@ export class SpaceStore {
       }
       for (const n of this.allNotes()) {
         if (keep.has(n.id) || unsynced.has(n.id) || this.isPendingDelete(n.id)) continue;
+        if (fresh.get(n.id)?.created) continue; // created after this list was read
         this.removeNoteRow(n.id);
       }
     });

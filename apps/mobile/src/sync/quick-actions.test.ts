@@ -144,3 +144,108 @@ describe("the empty-body guard (editor)", () => {
     expect(isBlankingWithoutInput("x", LONG, false)).toBe(false);
   });
 });
+
+describe("a server read that started before a change landed never undoes it (launch fetch)", () => {
+  /** An engine whose next list read waits until we release it, returning the server as it was when the read STARTED. */
+  function delayed(initial: CombinedNote[]) {
+    const store = new SpaceStore(memoryDb(), "supabase", "u", uuid);
+    const ok = { ok: true, status: 200, success: true };
+    let server = initial.map((x) => ({ ...x }));
+    const apiNotes = {
+      fields: vi.fn(async (id: string, patch: Partial<CombinedNote>) => {
+        server = server.map((x) => (x.id === id ? { ...x, ...patch } : x));
+        return ok;
+      }),
+      create: vi.fn(async ({ note: c }: { note: CombinedNote }) => {
+        server = [...server, { ...c }];
+        return { ...ok, note: c };
+      }),
+      save: vi.fn(async () => ok),
+      trash: vi.fn(),
+      restore: vi.fn(),
+      purge: vi.fn(),
+      listTrash: vi.fn(),
+    };
+    let release: (() => void) | null = null;
+    let clock = 1_000;
+    const engine = new SyncEngine({
+      kind: "account",
+      store,
+      now: () => (clock += 5), // time moves on between steps, as on a phone
+      api: { notes: apiNotes } as unknown as ApiClient,
+      uuid,
+      saveDelayMs: 0,
+      fetchList: async () => {
+        const snapshot = server.map((x) => ({ ...x })); // what the read sees when it starts
+        await new Promise<void>((r) => (release = r));
+        return { notes: snapshot };
+      },
+    });
+    store.replaceNotes(initial);
+    return { store, engine, apiNotes, release: () => release?.(), server: () => server };
+  }
+
+  it("pin within the first second, the launch fetch arriving after: stays pinned", async () => {
+    const t = delayed([note("a"), note("b", { content: "other note" })]);
+    const launch = t.engine.refresh(); // the launch-time read, slow
+    t.engine.setFields("a", { isPinned: true });
+    await t.engine.drain(); // the pin lands on the server
+    t.release(); // the stale list (unpinned) arrives
+    await launch;
+    expect(t.store.getNote("a")).toMatchObject({ isPinned: true, content: LONG });
+    // A later read (started after the pin landed) agrees and clears the guard.
+    const next = t.engine.refresh();
+    t.release();
+    await next;
+    expect(t.store.getNote("a")!.isPinned).toBe(true);
+  });
+
+  it("unpin, rename, move to a notebook, private: each sticks through a stale read", async () => {
+    const t = delayed([note("a", { isPinned: true }), note("b", { content: "other note" })]);
+    const launch = t.engine.refresh();
+    t.engine.setFields("a", { isPinned: false });
+    t.engine.setFields("a", { title: "Renamed" });
+    t.engine.setFields("a", { notebookId: "nb-1" });
+    t.engine.setFields("b", { isPrivate: false });
+    await t.engine.drain();
+    t.release();
+    await launch;
+    expect(t.store.getNote("a")).toMatchObject({ isPinned: false, title: "Renamed", notebookId: "nb-1", content: LONG });
+    expect(t.store.getNote("b")).toMatchObject({ isPrivate: false, content: "other note" });
+  });
+
+  it("the change still on its way (not landed yet) is also kept", async () => {
+    const t = delayed([note("a")]);
+    const launch = t.engine.refresh();
+    t.engine.setFields("a", { isPinned: true }); // queued, not sent yet
+    t.release();
+    await launch;
+    expect(t.store.getNote("a")!.isPinned).toBe(true);
+  });
+
+  it("a note created in that window isn't dropped by the stale list", async () => {
+    const t = delayed([note("a")]);
+    const launch = t.engine.refresh();
+    t.engine.create(note("new1", { content: "fresh", version: 1 }));
+    await t.engine.drain();
+    t.release();
+    await launch;
+    expect(t.store.getNote("new1")).toMatchObject({ content: "fresh" });
+  });
+
+  it("a change made on the web AFTER the read is not blocked: the next read brings it", async () => {
+    const t = delayed([note("a")]);
+    t.engine.setFields("a", { isPinned: true });
+    await t.engine.drain();
+    const r = t.engine.refresh(); // started after the pin landed
+    t.release();
+    await r;
+    expect(t.store.getNote("a")!.isPinned).toBe(true);
+    // The web unpins; the next read shows it (nothing local holds it).
+    t.server().forEach((x) => (x.isPinned = false));
+    const r2 = t.engine.refresh();
+    t.release();
+    await r2;
+    expect(t.store.getNote("a")!.isPinned).toBe(false);
+  });
+});
