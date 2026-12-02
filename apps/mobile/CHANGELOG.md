@@ -5,6 +5,14 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.4.1 (2026-12-02)
+
+- Opening a Can edit link adds you to the note's share list as an editor, so you edit live.
+- Voice messages recorded on the web play on iPhones.
+- Notebook changes refresh your sign-in and try again once, and say plainly when the server can't confirm it.
+- When the server rejects every sign-in, the app no longer refreshes its token every few seconds.
+- Settings › About shows the version, build and commit.
+
 ## 0.4.0 (2026-12-03)
 
 Milestone (e): sharing and live collaboration.
