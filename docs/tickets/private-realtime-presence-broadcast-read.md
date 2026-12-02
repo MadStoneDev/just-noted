@@ -74,3 +74,18 @@ script there with two accounts (`RT_PUBLIC_NOTE_ID` and `RT_TRASHED_NOTE_ID`
 set too), then set `NEXT_PUBLIC_PRIVATE_REALTIME=1` in Coolify and redeploy.
 The `yjs:` channels are still public: that's the separate yjs private-channel
 migration (`docs/mobile-readiness.md` §b).
+
+## Production check (2026-12-03)
+
+`scripts/verify-realtime-presence.mjs` against production refused the owner
+too, with the presence policies and `can_see_note_presence` in place and the
+rule returning true for the participant in SQL. Simulating Realtime's join
+check in Studio found the cause outside the policies: in production the
+`authenticated` role had **no USAGE on schema `realtime`** and **no SELECT on
+`realtime.messages`** ("permission denied for schema realtime"), so the read
+Realtime does as the user failed before RLS ran. Supabase normally grants
+both (with INSERT/UPDATE) to anon, authenticated and service_role; the local
+stack has them.
+
+Fix: `20261203000000_realtime_role_grants.sql` restores those grants (RLS
+still decides every row). Apply it in production, then re-run the check.
