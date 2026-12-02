@@ -8,7 +8,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "app.justnoted",
+      "bundleIdentifier": "com.madstonedev.justnoted",
       "supportsTablet": false,
       "config": {
         "usesNonExemptEncryption": false

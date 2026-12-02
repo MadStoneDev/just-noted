@@ -1,6 +1,5 @@
 // app.json plus the build variant (APP_VARIANT, set by scripts/build-apk.mjs):
-//   (unset)  the dev build: com.madstonedev.justnoted (Android; iOS stays
-//            app.justnoted)
+//   (unset)  the dev build: com.madstonedev.justnoted
 //   lan      a standalone APK for the local stack on the PC over Wi-Fi:
 //            com.madstonedev.justnoted.lan ("JustNoted LAN"), so it installs
 //            alongside the dev build and the store app; allows cleartext http
@@ -16,7 +15,7 @@ module.exports = ({ config }) => {
       ...config,
       name: "JustNoted LAN",
       android: { ...config.android, package: "com.madstonedev.justnoted.lan" },
-      ios: { ...config.ios, bundleIdentifier: "app.justnoted.lan" },
+      ios: { ...config.ios, bundleIdentifier: "com.madstonedev.justnoted.lan" },
       plugins,
       extra: { ...config.extra, variant },
     };

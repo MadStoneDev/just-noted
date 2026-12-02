@@ -3,7 +3,7 @@
 Milestones (a) to (e) of `docs/mobile/PLAN.md`. **The app is standalone and offline-first** (PLAN.md "Standalone", 2026-12-01, the final design): it works on the phone alone, with no PC, network or server. Every note is saved on the phone the moment it changes. Without an account, notes stay on the device only ("Notes without an account are saved only on this phone. Sign in to sync and back them up."). Signing in (email code) is optional, offers to move local notes into the account, and only adds sync: account notes are read from Supabase and written through `/api/v1`; with no network, or a server without `/api/v1` yet, everything keeps working and the account's changes wait queued. The web's Milkdown editor runs in a WebView with a native formatting bar; navigation is a two-stage drawer (side panel, then the rail).
 
 - Expo SDK 58, React Native 0.88, React 19.3, Expo Router (`src/app/`)
-- Android package: `com.madstonedev.justnoted` · iOS bundle ID: `app.justnoted`
+- Bundle ID / package: `com.madstonedev.justnoted`
 - Shared code: `@justnoted/core` (types, list and sync rules), `@justnoted/editor-web` (the editor, its bridge and the WebView bundle), `@justnoted/api-client` (typed `/api/v1` client)
 
 ## Layout
@@ -324,7 +324,7 @@ There's no Mac here, so every iOS binary other than Expo Go is an EAS cloud buil
 | (c) offline, conflicts | **No** | Nothing new native. The WebView-death test uses the hidden dev action (the Xcode route needs a Mac anyway) |
 | (d) notebooks, tags, history | **No** | image picker, file system, sharing are in Expo Go |
 | (e) sharing, live collab | **No** | Collab runs in the WebView; chat audio/images use expo-audio / image picker |
-| (f) in-app purchase | **Yes: first iOS dev build** | RevenueCat isn't in Expo Go (there it only runs a mock "preview" mode, good for building the paywall UI), and StoreKit sandbox purchases need a signed app with the `app.justnoted` ID and the In-App Purchase capability |
+| (f) in-app purchase | **Yes: first iOS dev build** | RevenueCat isn't in Expo Go (there it only runs a mock "preview" mode, good for building the paywall UI), and StoreKit sandbox purchases need a signed app with the `com.madstonedev.justnoted` ID and the In-App Purchase capability |
 | v1 native features (§6) | **Same build as (f)** | Share extension + App Group, universal links (Associated Domains), Sentry native crash reports, and checking Face ID with the real app name all need your own binary |
 | (g) TestFlight | **Yes: production build** | App Store builds must be signed for distribution |
 | (h) submission | **Usually no** | Submit the (g) build if nothing native changed since; otherwise one more |
