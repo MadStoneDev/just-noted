@@ -6,6 +6,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { NotesProvider } from "@/sync/notes-provider";
+import { SharedNotesProvider } from "@/collab/shared-notes";
 import { DialogHost } from "@/components/dialog";
 import { useTheme } from "@/theme";
 
@@ -28,6 +29,7 @@ function RootStack() {
 
   return (
     <NotesProvider>
+      <SharedNotesProvider>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       <Stack
         screenOptions={{
@@ -49,6 +51,7 @@ function RootStack() {
         <Stack.Screen name="tags" options={{ title: "Tags" }} />
       </Stack>
       <DialogHost />
+      </SharedNotesProvider>
     </NotesProvider>
   );
 }

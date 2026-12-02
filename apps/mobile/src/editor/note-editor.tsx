@@ -13,7 +13,13 @@
 //    SQLite, so at most the last ~200 ms of typing can be lost (recovery.ts).
 //  - A newer server copy of the open note (realtime, poll) replaces the
 //    editor's text only when this device has nothing unsynced for it and the
-//    user isn't mid-typing. Live co-editing is milestone (e).
+//    user isn't mid-typing, and the note isn't collaborative.
+//  - Live collaboration (milestone e, `collab`): the editor joins the note's
+//    Yjs room (the web's); its doc is loaded and saved through CollabHost
+//    (SQLite first, then /api/v1/collab). Peers' edits arrive as `change`
+//    with origin "remote": kept on the phone, never saved from here.
+//  - `adapter`: what the editor shows and where edits go. Default: the
+//    phone's own notes; a note shared with me brings its own (shared-notes).
 
 import { EMPTY_ACTIVE, type ActiveState } from "@justnoted/editor-web/active-state";
 import {
@@ -45,6 +51,22 @@ import { FORMAT_BAR_HEIGHT, FormatBar } from "./format-bar";
 import { UrlPrompt } from "./url-prompt";
 import { LinkPopover } from "./link-popover";
 import { onRestoreRequest, takeRestore } from "./restore-bus";
+import NetInfo from "@react-native-community/netinfo";
+import type { EditorCollab } from "@/collab/use-collab";
+import type { NoteViewState } from "@justnoted/editor-web/bridge";
+import { registerHtmlExport } from "./html-bus";
+
+/** What the editor shows and where its edits go. */
+export interface EditorAdapter {
+  kind: "own" | "shared";
+  getNote: (id: string) => CombinedNote | null;
+  edit: (note: CombinedNote, markdown: string) => boolean;
+  /** Peers' edits (live collaboration): kept, not saved. */
+  adoptPeerText: (note: CombinedNote, markdown: string) => void;
+  readOnly: boolean;
+  getViewState: (note: CombinedNote) => NoteViewState | null;
+  setViewState: (note: CombinedNote, view: NoteViewState) => void;
+}
 
 /** How long "Caps Lock looks to be on" stays before fading, even while typing goes on. */
 export const CAPS_HINT_MS = 3500;
@@ -83,9 +105,44 @@ function editorTheme(theme: Theme, bottomInset: number, reduceMotion: boolean): 
   };
 }
 
-export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | null; focusOnOpen?: boolean; onFocusChange?: (focused: boolean) => void }>(
-  function NoteEditor({ note, focusOnOpen = false, onFocusChange }, ref) {
+export type CollabStatus = "off" | "connecting" | "ready" | "unavailable";
+
+export const NoteEditor = forwardRef<
+  NoteEditorHandle,
+  {
+    note: CombinedNote | null;
+    focusOnOpen?: boolean;
+    onFocusChange?: (focused: boolean) => void;
+    adapter?: EditorAdapter;
+    collab?: EditorCollab | null;
+    onCollabStatus?: (status: CollabStatus) => void;
+    /** The person typed (presence: "editing now"). */
+    onUserInput?: () => void;
+  }
+>(
+  function NoteEditor({ note, focusOnOpen = false, onFocusChange, adapter: adapterProp, collab = null, onCollabStatus, onUserInput }, ref) {
+    const onUserInputRef = useRef(onUserInput);
+    onUserInputRef.current = onUserInput;
     const notes = useNotes();
+    const ownAdapter = useMemo<EditorAdapter>(
+      () => ({
+        kind: "own",
+        getNote: (id) => notes.getNote(id),
+        edit: (n, md) => notes.edit(n, md),
+        adoptPeerText: (n, md) => notes.adoptPeerText(n, md),
+        readOnly: false,
+        getViewState: (n) => notes.getViewState(n),
+        setViewState: (n, v) => notes.setViewState(n, v),
+      }),
+      [notes],
+    );
+    const adapter = adapterProp ?? ownAdapter;
+    const adapterRef = useRef(adapter);
+    adapterRef.current = adapter;
+    const collabRef = useRef(collab);
+    collabRef.current = collab;
+    const onCollabStatusRef = useRef(onCollabStatus);
+    onCollabStatusRef.current = onCollabStatus;
     const theme = useTheme();
     const web = useRef<ComponentRef<typeof WebView>>(null);
     const [webKey, setWebKey] = useState(0);
@@ -195,20 +252,46 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
         loadedNote.current = n;
         setActive(EMPTY_ACTIVE);
         setLink(null);
+        const c = collabRef.current;
+        const collabConfig = c && c.config.roomKey === n.id ? c.config : null;
+        loadedRoom.current = collabConfig?.roomKey ?? null;
+        onCollabStatusRef.current?.(collabConfig ? "connecting" : "off");
+        const readOnly = adapterRef.current.readOnly;
         send({
           type: "load",
           noteId: n.id,
           markdown: n.content ?? "",
           contentFormat: n.contentFormat === "html" ? "html" : "markdown",
-          readOnly: false,
-          placeholder: "Start writing…",
-          focus,
+          readOnly,
+          placeholder: readOnly ? "" : "Start writing…",
+          focus: focus && !readOnly,
           // Where the reader was (scroll and caret), restored without the keyboard.
-          view: focus ? null : notesRef.current.getViewState(n),
+          view: focus ? null : adapterRef.current.getViewState(n),
+          collab: collabConfig,
         });
       },
       [send],
     );
+    /** The Yjs room the loaded note joined (null: not collaborative). */
+    const loadedRoom = useRef<string | null>(null);
+    /** Where each note that joined a room saves its doc (a closing note's last save arrives after the switch). */
+    const collabFor = useRef(new Map<string, EditorCollab>());
+    if (collab) collabFor.current.set(collab.config.roomKey, collab);
+
+    // PDF and print: the open note as the editor renders it.
+    const htmlWaiters = useRef(new Map<string, (html: string | null) => void>());
+    useEffect(() => {
+      registerHtmlExport((id) => {
+        if (!ready || loadedNote.current?.id !== id) return Promise.resolve(null);
+        const requestId = `h${++flushSeq.current}`;
+        return new Promise((resolve) => {
+          const t = setTimeout(() => (htmlWaiters.current.delete(requestId), resolve(null)), 3000);
+          htmlWaiters.current.set(requestId, (html) => (clearTimeout(t), htmlWaiters.current.delete(requestId), resolve(html)));
+          send({ type: "exportHtml", noteId: id, requestId });
+        });
+      });
+      return () => registerHtmlExport(null);
+    }, [ready, send]);
 
     // Sign-out and account switches flush the editor first.
     useEffect(() => {
@@ -219,15 +302,19 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
     // Load the note when it changes (flushing the previous one first), and
     // again from SQLite when a new WebView is ready after a renderer crash.
     const noteId = note?.id ?? null;
+    // The note becoming (or ceasing to be) collaborative while open reloads it
+    // into (out of) its Yjs room, after handing over what was typed.
+    const roomKey = collab && collab.config.roomKey === noteId ? collab.config.roomKey : null;
+    const adapterKind = adapter.kind;
     useEffect(() => {
       if (!ready) return;
       const prev = loadedNote.current;
       const crashed = crashedNoteId.current;
       crashedNoteId.current = null;
-      const fresh =
-        crashed && crashed === noteId ? noteAfterRendererGone(crashed, notesRef.current.getNote) : noteId ? notesRef.current.getNote(noteId) : null;
+      const get = adapterRef.current.getNote;
+      const fresh = crashed && crashed === noteId ? noteAfterRendererGone(crashed, get) : noteId ? get(noteId) : null;
       void (async () => {
-        if (prev && prev.id !== noteId) await flush();
+        if (prev) await flush();
         if (fresh) load(fresh, focusOnOpen);
         else {
           // Nothing to show (signed out, deleted elsewhere): clear the editor
@@ -237,15 +324,42 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
           send({ type: "load", noteId: "", markdown: "", contentFormat: "markdown", readOnly: true, placeholder: "", focus: false });
         }
       })();
-      notesRef.current.setForegroundNote(fresh);
+      notesRef.current.setForegroundNote(adapterRef.current.kind === "own" ? fresh : null);
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [noteId, ready]);
+    }, [noteId, ready, roomKey, adapterKind]);
+
+    // Read-only changed for the open note (a recipient's edit access changed).
+    const readOnly = adapter.readOnly;
+    useEffect(() => {
+      const n = loadedNote.current;
+      if (ready && n) send({ type: "readOnly", noteId: n.id, readOnly });
+    }, [readOnly, ready, send]);
+
+    // A refreshed access token for the Realtime socket.
+    const token = collab?.config.realtime.accessToken ?? null;
+    useEffect(() => {
+      if (ready && token) send({ type: "setToken", accessToken: token });
+    }, [token, ready, send]);
+
+    // Back online: the editor re-exchanges its doc and saves; unsent doc states go up.
+    useEffect(
+      () =>
+        NetInfo.addEventListener((st) => {
+          if (st.isConnected === false) return;
+          send({ type: "wake" });
+          void collabRef.current?.host.flushPending().catch(() => {});
+        }),
+      [send],
+    );
 
     // Foreground note: off while the app is in the background (replays use background writes).
     useEffect(() => {
       const sub = AppState.addEventListener("change", (s) => {
         if (s === "active") {
-          notesRef.current.setForegroundNote(loadedNote.current);
+          notesRef.current.setForegroundNote(adapterRef.current.kind === "own" ? loadedNote.current : null);
+          // Realtime dropped while in the background: rejoin and re-exchange the doc.
+          send({ type: "wake" });
+          void collabRef.current?.host.flushPending().catch(() => {});
         } else {
           // Flush first, then the provider sends the outbox.
           void flush().then(() => notesRef.current.flushOutbox());
@@ -253,7 +367,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
         }
       });
       return () => sub.remove();
-    }, [flush]);
+    }, [flush, send]);
 
     useEffect(() => () => notesRef.current.setForegroundNote(null), []);
 
@@ -263,6 +377,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
         notes.onRemoteNote((remote) => {
           const cur = loadedNote.current;
           if (!cur || remote.id !== cur.id) return;
+          // Collaborative: the shared doc is the truth, and it's live already.
+          if (loadedRoom.current === cur.id) return;
           if (notesRef.current.syncState(remote) !== "synced") return;
           if (Date.now() - lastInputAt.current < TYPING_QUIET_MS) return;
           if ((remote.content ?? "") === (cur.content ?? "")) return;
@@ -308,13 +424,67 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
             if (s?.noteId === m.noteId) {
               s.inputSeen();
               lastInputAt.current = Date.now();
+              onUserInputRef.current?.();
             }
             return;
           case "change": {
-            const next = applyEditorChange(s, loadedNote.current, m.noteId, m.markdown, notesRef.current.edit);
+            const cur = loadedNote.current;
+            if (!cur || cur.id !== m.noteId) return;
+            if (m.origin === "remote") {
+              // Only other people's edits: kept on the phone, not saved from here.
+              s?.adopt(m.markdown);
+              adapterRef.current.adoptPeerText(cur, m.markdown);
+              loadedNote.current = { ...cur, content: m.markdown };
+              return;
+            }
+            if (m.origin === "reproject") {
+              // The doc held text the note's content didn't: save it (as the web's editor does).
+              s?.adopt(m.markdown);
+              if ((cur.content ?? "") !== m.markdown && adapterRef.current.edit(cur, m.markdown)) loadedNote.current = { ...cur, content: m.markdown };
+              return;
+            }
+            const next = applyEditorChange(s, cur, m.noteId, m.markdown, adapterRef.current.edit);
             if (next) loadedNote.current = next;
             return;
           }
+          case "collabLoad": {
+            const c = collabRef.current;
+            if (!c || c.config.roomKey !== m.noteId) {
+              send({ type: "collabLoaded", noteId: m.noteId, requestId: m.requestId, ok: false, state: null, localStates: [] });
+              return;
+            }
+            void c.host
+              .load(m.noteId, c.target)
+              .catch(() => ({ ok: false as const }))
+              .then((r) =>
+                send(
+                  r.ok
+                    ? { type: "collabLoaded", noteId: m.noteId, requestId: m.requestId, ok: true, state: r.state, localStates: r.localStates }
+                    : { type: "collabLoaded", noteId: m.noteId, requestId: m.requestId, ok: false, state: null, localStates: [] },
+                ),
+              );
+            return;
+          }
+          case "collabSave": {
+            // The open note's, or the last state of a note just closed (kept for it).
+            const cur = collabRef.current;
+            const c = cur && cur.config.roomKey === m.noteId ? cur : collabFor.current.get(m.noteId);
+            if (!c) {
+              send({ type: "collabSaved", noteId: m.noteId, requestId: m.requestId, state: null });
+              return;
+            }
+            void c.host
+              .save(m.noteId, c.target, m.state)
+              .catch(() => null)
+              .then((merged) => send({ type: "collabSaved", noteId: m.noteId, requestId: m.requestId, state: merged }));
+            return;
+          }
+          case "html":
+            htmlWaiters.current.get(m.requestId)?.(m.html);
+            return;
+          case "collabState":
+            if (loadedNote.current?.id === m.noteId) onCollabStatusRef.current?.(m.state);
+            return;
           case "flushed":
             flushWaiters.current.get(m.requestId)?.();
             return;
@@ -350,7 +520,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
             return;
           case "viewState": {
             const n = loadedNote.current;
-            if (n && n.id === m.noteId) notesRef.current.setViewState(n, m.view);
+            if (n && n.id === m.noteId) adapterRef.current.setViewState(n, m.view);
             return;
           }
           case "error":
@@ -358,7 +528,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, { note: CombinedNote | nu
             return;
         }
       },
-      [onFocusChange, onScrollableRects],
+      [onFocusChange, onScrollableRects, send],
     );
 
     // Restoring a version (History screen): through the editor, as an edit.

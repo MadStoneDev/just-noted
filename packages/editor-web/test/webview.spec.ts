@@ -51,7 +51,7 @@ const SAMPLE = [
 
 test("reports ready with the bridge version", async ({ page }) => {
   await open(page);
-  expect((await msgs(page)).find((m) => m.type === "ready")).toEqual({ type: "ready", version: 3 });
+  expect((await msgs(page)).find((m) => m.type === "ready")).toEqual({ type: "ready", version: 4 });
 });
 
 test("opening a note sends no change, and flush reports nothing new", async ({ page }) => {
@@ -567,4 +567,18 @@ test("going to the background hands over unsent keystrokes on its own", async ({
   // Straight away: no flush message from the app, just the page being hidden.
   await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   expect(await lastChange(page)).toBe("AB");
+});
+
+test("exportHtml: the note as HTML for PDF and print (only for the open note)", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "# Title\n\nSome **bold**.\n\n- [x] done\n");
+  await send(page, { type: "exportHtml", noteId: "n1", requestId: "h1" });
+  await send(page, { type: "exportHtml", noteId: "other", requestId: "h2" });
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "html").length).toBe(2);
+  const [a, b] = (await msgs(page)).filter((m) => m.type === "html");
+  expect(a).toMatchObject({ noteId: "n1", requestId: "h1" });
+  expect(a.html).toContain("<h1");
+  expect(a.html).toContain("<strong>bold</strong>");
+  expect(a.html).toContain('data-checked="true"');
+  expect(b).toEqual({ type: "html", noteId: "other", requestId: "h2", html: null });
 });

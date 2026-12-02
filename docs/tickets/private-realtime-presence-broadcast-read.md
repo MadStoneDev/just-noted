@@ -1,6 +1,9 @@
 # Private presence: add a broadcast-read policy before NEXT_PUBLIC_PRIVATE_REALTIME goes on
 
-- **Status:** open. Blocks turning on `NEXT_PUBLIC_PRIVATE_REALTIME`.
+- **Status:** fixed 2026-12-02 (migration `20261202000000_presence_broadcast_read.sql`),
+  verified locally on Realtime v2.129.3. **Left for you:** run
+  `scripts/verify-realtime-presence.mjs` against production with two test
+  accounts, then turn on `NEXT_PUBLIC_PRIVATE_REALTIME` (see "Done" below).
 - **Severity:** blocker for the private-realtime rollout. Inert while the flag is off.
 - **Area:** realtime authorisation. `supabase/migrations/20261003000000_realtime_presence_authz.sql`, `src/hooks/use-presence.ts`, `e2e/realtime-sync.spec.ts`
 
@@ -46,3 +49,28 @@ all users.
 - `scripts/verify-realtime-presence.mjs` passes with two test accounts.
 - Only after all of the above: turn on `NEXT_PUBLIC_PRIVATE_REALTIME` (the
   `docs/mobile-readiness.md` checklist item).
+
+## Done (2026-12-02)
+
+- `public.can_see_note_presence(p_note_id)` (security definer): the note
+  exists and isn't trashed, and the caller is its author or a
+  `shared_notes_readers` row. No `is_public` branch.
+- New `presence_broadcast_read` policy (SELECT, `extension = 'broadcast'`,
+  `presence:<noteId>` topics) on that check; `presence_receive` /
+  `presence_send` moved onto it too. No broadcast INSERT policy (the presence
+  client never broadcasts there).
+- `e2e/realtime-sync.spec.ts`: the fixme is now a test and passes (owner and
+  share recipient admitted); new test: an outsider is refused on a note with a
+  public link, and a trashed note refuses its owner. The "outsider refused"
+  test still passes.
+- `scripts/verify-realtime-presence.mjs`: prerequisites updated; optional
+  `RT_PUBLIC_NOTE_ID` check.
+- The app (milestone e) joins `presence:<noteId>` exactly as the web does and
+  reads whether it's private from `GET /api/v1/config`
+  (`NEXT_PUBLIC_PRIVATE_REALTIME`), so the two always meet in the same channel.
+
+**To finish the rollout:** apply the migration in production, run the verify
+script there with two accounts (`RT_PUBLIC_NOTE_ID` and `RT_TRASHED_NOTE_ID`
+set too), then set `NEXT_PUBLIC_PRIVATE_REALTIME=1` in Coolify and redeploy.
+The `yjs:` channels are still public: that's the separate yjs private-channel
+migration (`docs/mobile-readiness.md` §b).

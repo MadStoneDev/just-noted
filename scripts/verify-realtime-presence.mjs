@@ -2,7 +2,9 @@
 // Realtime (step 1 of the rollout). Proves a participant can join
 // presence:<noteId> while a non-participant is denied.
 //
-// Prereqs: apply supabase/migrations/20261003_realtime_presence_authz.sql first.
+// Prereqs: apply supabase/migrations/20261003000000_realtime_presence_authz.sql
+// AND 20261202000000_presence_broadcast_read.sql (Realtime v2.1xx authorises a
+// private join on broadcast read; without the second one everyone is refused).
 // Creds come ONLY from env vars (never paste them). Needs @supabase/supabase-js
 // (already a dependency).
 //
@@ -16,6 +18,8 @@
 //   RT_NOTE_ID                a note id the participant can access
 // Optional:
 //   RT_TRASHED_NOTE_ID        a note the participant owns but has trashed
+//   RT_PUBLIC_NOTE_ID         a note with a public link that the OUTSIDER is not
+//                             shared with: presence must still refuse them
 //
 // Run:  node scripts/verify-realtime-presence.mjs
 
@@ -68,13 +72,20 @@ const expect = (label, actual, wanted) => {
 
 (async () => {
   let allOk = true;
-  console.log("Private presence authorization check (Realtime v2.76.5)\n");
+  console.log("Private presence authorization check\n");
 
   const pEmail = need("RT_PARTICIPANT_EMAIL"), pPass = need("RT_PARTICIPANT_PASSWORD");
   const oEmail = need("RT_OUTSIDER_EMAIL"), oPass = need("RT_OUTSIDER_PASSWORD");
 
   allOk &= expect("participant can join their note", await tryJoin(pEmail, pPass, NOTE_ID), "SUBSCRIBED");
   allOk &= expect("non-participant is denied", await tryJoin(oEmail, oPass, NOTE_ID), "CHANNEL_ERROR");
+
+  const PUBLIC_NOTE_ID = process.env.RT_PUBLIC_NOTE_ID || null;
+  if (PUBLIC_NOTE_ID) {
+    allOk &= expect("a public link doesn't admit an outsider to presence", await tryJoin(oEmail, oPass, PUBLIC_NOTE_ID), "CHANNEL_ERROR");
+  } else {
+    console.log("· (set RT_PUBLIC_NOTE_ID to also check a public-link note)");
+  }
 
   if (TRASHED_NOTE_ID) {
     allOk &= expect("trashed note blocks the owner too", await tryJoin(pEmail, pPass, TRASHED_NOTE_ID), "CHANNEL_ERROR");

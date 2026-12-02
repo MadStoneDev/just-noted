@@ -14,7 +14,7 @@
 import type { ActiveState } from "./active-state";
 
 /** Bump when a message changes shape. The app refuses a bundle with another version. */
-export const BRIDGE_VERSION = 3;
+export const BRIDGE_VERSION = 4;
 
 export interface EditorTheme {
   scheme: "light" | "dark";
@@ -71,6 +71,24 @@ export interface CaretLink {
   rect: HScrollRect;
 }
 
+/**
+ * Live collaboration for a load (milestone e): the note's Yjs room on
+ * Supabase Realtime, the same as the website's. The doc is loaded and saved
+ * through the app (`collabLoad` / `collabSave`).
+ */
+export interface CollabConfig {
+  /** The note id: the web's room key (`yjs:<id>`). */
+  roomKey: string;
+  /** Shown on this person's caret to others: the web's handle and colour (colorForUser). */
+  user: { name: string; color: string };
+  realtime: { url: string; apiKey: string; accessToken: string | null };
+  /**
+   * While the doc can't be loaded: stay editable (the owner: its saves are
+   * conflict-checked) or lock (a recipient).
+   */
+  editableWhileUnavailable: boolean;
+}
+
 /** App → editor. */
 export type ToEditor =
   | {
@@ -85,7 +103,19 @@ export type ToEditor =
       focus: boolean;
       /** Where the reader was last time (scroll and caret), without the keyboard. */
       view?: NoteViewState | null;
+      /** Live collaboration (the note is shared for editing). */
+      collab?: CollabConfig | null;
     }
+  /** The answer to `collabLoad`: the stored doc (null: none yet) and this device's unsynced doc states. */
+  | { type: "collabLoaded"; noteId: string; requestId: string; ok: boolean; state: string | null; localStates: string[] }
+  /** The answer to `collabSave`: the server's merged state, or null (offline: kept on the phone for later). */
+  | { type: "collabSaved"; noteId: string; requestId: string; state: string | null }
+  /** A refreshed access token for Realtime. */
+  | { type: "setToken"; accessToken: string | null }
+  /** Back online / in the foreground: re-exchange the doc with peers and save. */
+  | { type: "wake" }
+  /** The note as HTML (PDF and print): answered with `html`. */
+  | { type: "exportHtml"; noteId: string; requestId: string }
   | { type: "command"; noteId: string; command: FormatCommand }
   | { type: "flush"; noteId: string; requestId: string }
   | { type: "theme"; theme: EditorTheme }
@@ -116,8 +146,21 @@ export type FromEditor =
    * command, a task checkbox). Sent before the `change` it causes.
    */
   | { type: "inputSeen"; noteId: string }
-  /** The note's Markdown after a change (sent within ~200 ms of the edit). */
-  | { type: "change"; noteId: string; markdown: string }
+  /**
+   * The note's Markdown after a change (sent within ~200 ms of the edit).
+   * origin "remote": only other people's edits arrived (live collaboration),
+   * so this device has nothing of its own to save. "reproject": the doc held
+   * text the note's content doesn't yet; save it. Absent: a local edit.
+   */
+  | { type: "change"; noteId: string; markdown: string; origin?: "local" | "remote" | "reproject" }
+  /** Load the note's Yjs doc (answer with `collabLoaded`). */
+  | { type: "collabLoad"; noteId: string; requestId: string }
+  /** Save the doc's full state (answer with `collabSaved`). */
+  | { type: "collabSave"; noteId: string; requestId: string; state: string }
+  /** The answer to `exportHtml`: the note's body as HTML (null: not that note). */
+  | { type: "html"; noteId: string; requestId: string; html: string | null }
+  /** Collaboration status: binding, bound (live), or the doc can't be loaded (retrying). */
+  | { type: "collabState"; noteId: string; state: "connecting" | "ready" | "unavailable" }
   /**
    * The answer to `flush`: any change not yet sent has been sent (as a
    * `change` before this message); markdown is the current text.
@@ -157,6 +200,10 @@ const FROM_TYPES = new Set([
   "link",
   "capsHint",
   "viewState",
+  "collabLoad",
+  "collabSave",
+  "collabState",
+  "html",
   "error",
 ]);
 

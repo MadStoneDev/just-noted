@@ -4,9 +4,11 @@
 // notebook shows its sub-notebooks and its notes; Back (header or Android)
 // returns to the level before, at the same scroll position (every level on
 // the way stays mounted, only the top one shows). Tapping a note opens it in
-// the editor. At a notebook, the header's stats button opens its stats from
-// the right. Private notebooks follow the panel's show-private toggle.
+// the editor. The header's stats button opens the level's stats from the
+// right: the notebook's (with its sub-notebooks), or at the top level all
+// the account's notes. Private notebooks follow the panel's show-private toggle.
 import {
+  allNotesStats,
   formatWhen,
   isPrivateNotebook,
   notebookDotColour,
@@ -92,19 +94,17 @@ export default function NotebooksGridScreen() {
       <Stack.Screen
         options={{
           title: current?.name ?? "Notebooks",
-          headerRight: current
-            ? () => (
-                <Pressable
-                  onPress={() => setShowStats(true)}
-                  hitSlop={8}
-                  style={s.headBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Stats for ${current.name}`}
-                >
-                  <IconChartBar size={22} color={theme.colors.accentText} strokeWidth={1.8} />
-                </Pressable>
-              )
-            : undefined,
+          headerRight: () => (
+            <Pressable
+              onPress={() => setShowStats(true)}
+              hitSlop={8}
+              style={s.headBtn}
+              accessibilityRole="button"
+              accessibilityLabel={current ? `Stats for ${current.name}` : "Stats for all notes"}
+            >
+              <IconChartBar size={22} color={theme.colors.accentText} strokeWidth={1.8} />
+            </Pressable>
+          ),
         }}
       />
       {levels.map((id, i) => {
@@ -130,7 +130,7 @@ export default function NotebooksGridScreen() {
         );
       })}
       <NotebookActionsSheet notebook={actionsFor} showPrivate={showPrivate} onClose={() => setActionsFor(null)} />
-      <StatsSheet notebook={current} visible={showStats && !!current} showPrivate={showPrivate} onClose={() => setShowStats(false)} />
+      <StatsSheet notebook={current} visible={showStats} showPrivate={showPrivate} onClose={() => setShowStats(false)} />
     </View>
   );
 }
@@ -314,16 +314,17 @@ function StatsSheet({ notebook, visible, showPrivate, onClose }: { notebook: Not
   const theme = useTheme();
   const s = styles(theme);
   const rows = useMemo(() => {
-    if (!notebook || !visible) return [];
+    if (!visible) return [];
     const now = Date.now();
+    if (!notebook) return notebookStatsRows(allNotesStats(notes.notes, notes.notebooks, { now, showPrivate }), now, { topLevel: true });
     return notebookStatsRows(notebookStats(notebook, notes.notes, notes.notebooks, { now, showPrivate }), now);
   }, [notebook, visible, notes.notes, notes.notebooks, showPrivate]);
   return (
-    <SideSheet visible={visible} onClose={onClose} accessibilityLabel="Notebook stats">
+    <SideSheet visible={visible} onClose={onClose} accessibilityLabel={notebook ? "Notebook stats" : "All notes stats"}>
       <Text style={s.statsTitle} numberOfLines={2} accessibilityRole="header">
-        {notebook?.name ?? ""}
+        {notebook?.name ?? "All notes"}
       </Text>
-      <Text style={s.meta}>Including its sub-notebooks</Text>
+      <Text style={s.meta}>{notebook ? "Including its sub-notebooks" : "Every note in your account, not in Trash"}</Text>
       <ScrollView style={{ marginTop: theme.space.md }}>
         {rows.map((r) => (
           <View key={r.label} style={s.statRow} accessible accessibilityLabel={`${r.label}: ${r.value}`}>

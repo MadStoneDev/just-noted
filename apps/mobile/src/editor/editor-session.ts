@@ -35,6 +35,12 @@ export class EditorSession {
     return this.userInput;
   }
 
+  /** Text that arrived from elsewhere (peers' edits in a shared doc): the new baseline, not an edit. */
+  adopt(markdown: string): void {
+    this.baseline = markdown;
+    this.awaitingLoadEmission = false;
+  }
+
   /** A `change` from the editor: persist it, adopt it as the baseline, or nothing. */
   change(markdown: string): ChangeOutcome {
     const d = decideEditorChange({

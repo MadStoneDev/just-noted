@@ -154,7 +154,7 @@ Because entitlement is one server-side row read by one resolver, cross-platform 
 - [ ] **Playwright** E2E harness for core flows (create-note appears; keyboard switch → type at once; rail nav closes overlays; account-switch "Switching…"; two-context collab). Ongoing process change.
 
 ### b) Realtime authz
-- [ ] Run the presence verify script (`scripts/verify-realtime-presence.mjs`) with 2 test accounts, then flip `NEXT_PUBLIC_PRIVATE_REALTIME` on. _(User-run.)_
+- [ ] Run the presence verify script (`scripts/verify-realtime-presence.mjs`) with 2 test accounts, then flip `NEXT_PUBLIC_PRIVATE_REALTIME` on. _(User-run.)_ The broadcast-read policy it needed is in `20261202000000_presence_broadcast_read.sql` (2026-12-02, verified locally).
 - [ ] yjs two-topic private-channel migration (`yjs:<id>` doc updates + `yjsctl:<id>` control/awareness); add `can_edit_note_live` + policies; gate client behind the flag. **Do this before mobile opens these channels.**
 
 ### c) Tier enforcement into RLS/DB

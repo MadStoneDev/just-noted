@@ -28,6 +28,7 @@
 
 import { sameNoteContent, type CombinedNote, type Notebook, type Tag } from "@justnoted/core";
 import { conflictCopyTitle, conflictStamp } from "@justnoted/core/background-conflict";
+import { latestDocState } from "../collab/collab-store";
 import { settlePendingDeletes, hidePendingDeletes, RESEND_GRACE_MS } from "@justnoted/core/pending-deletes";
 import { API_UNAVAILABLE, isRetryable, type ApiClient, type ApiResult, type TrashList } from "@justnoted/api-client";
 import type { SyncStatus } from "@justnoted/core/outbox-rules";
@@ -463,6 +464,33 @@ export class SyncEngine {
   private async sendSave(op: OutboxOp): Promise<"next" | "stop"> {
     const p = op.payload as { content: string; goal?: number; goalType?: string };
     let baseVersion = op.baseVersion ?? this.store.getNote(op.noteId)?.version ?? 1;
+
+    // A collaborative note (shared for editing): the save carries the editor's
+    // Yjs doc, which the server merges into everyone's doc (the web's queued
+    // collab save, backgroundCollabWrite). Its content is applied only if the
+    // server's hasn't moved on (otherwise the doc has our text and the next
+    // projection carries it): no conflicted copy, as on the web.
+    const collabState = this.kind !== "local" ? latestDocState(this.store, op.noteId) : null;
+    if (collabState && op.copy) {
+      const r = await this.api.notes.save(op.noteId, {
+        content: p.content,
+        goal: p.goal,
+        goalType: p.goalType,
+        baseVersion,
+        conflictCopy: op.copy,
+        collabState,
+      });
+      if (r.ok) {
+        this.store.saveLanded(op.seq, p.content, r.version);
+        this.offline = false;
+        this.serverNotReady = false;
+        if (r.conflicted) void this.refresh();
+        else this.maybeSnapshot(op.noteId, p.content, r.version);
+        return "next";
+      }
+      if (r.status === 404) return this.salvage(op, p.content);
+      return this.finish(op, r, { gone: "keep" });
+    }
 
     // At most one conflict resolution and one retry per send.
     for (let attempt = 0; attempt < 2; attempt++) {

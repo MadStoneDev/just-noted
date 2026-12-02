@@ -19,9 +19,17 @@ import { router } from "expo-router";
 import { firstNoteToOpen } from "@/sync/account-place";
 import { useTheme, type Theme } from "@/theme";
 import { showAlert } from "@/components/dialog";
+import { useSharedNotes } from "@/collab/shared-notes";
+import { accessLabel, sharedNoteAsCombined } from "@/collab/shared-rules";
+import { useCollabFor, useMe } from "@/collab/use-collab";
+import { usePresence } from "@/collab/presence";
+import { PresenceStack } from "@/components/presence-stack";
+import { SharedNoteMenu } from "@/components/shared-note-menu";
+import type { CollabStatus } from "@/editor/note-editor";
 
 export default function Main() {
   const notes = useNotes();
+  const shared = useSharedNotes();
   const [panel, setPanel] = useState<PanelId>("notes");
   const [notebookId, setNotebookId] = useState<NotebookFilter>(null);
   const [focusNew, setFocusNew] = useState(false);
@@ -75,8 +83,9 @@ export default function Main() {
   const newNote = useCallback(() => {
     const id = notes.newNote();
     setFocusNew(true);
+    shared.close();
     notes.setActiveNoteId(id);
-  }, [notes]);
+  }, [notes, shared]);
 
   return (
     <TwoStageDrawer
@@ -92,7 +101,12 @@ export default function Main() {
           setPanel={setPanel}
           onOpen={(n) => {
             setFocusNew(false);
+            shared.close();
             notes.setActiveNoteId(n.id);
+          }}
+          onOpenShared={(shortcode) => {
+            setFocusNew(false);
+            shared.open(shortcode);
           }}
           onNewNote={newNote}
         />
@@ -125,6 +139,7 @@ function PanelContainer(props: {
   setNotebookId: (id: NotebookFilter) => void;
   setPanel: (p: PanelId) => void;
   onOpen: (n: CombinedNote) => void;
+  onOpenShared: (shortcode: string) => void;
   onNewNote: () => void;
 }) {
   const drawer = useDrawer();
@@ -146,6 +161,7 @@ function ActivePanel(props: {
   setNotebookId: (id: NotebookFilter) => void;
   setPanel: (p: PanelId) => void;
   onOpen: (n: CombinedNote) => void;
+  onOpenShared: (shortcode: string) => void;
   onNewNote: () => void;
 }) {
   const drawer = useDrawer();
@@ -160,7 +176,16 @@ function ActivePanel(props: {
       />
     );
   }
-  if (props.panel === "shared") return <SharedPanel />;
+  if (props.panel === "shared") {
+    return (
+      <SharedPanel
+        onOpen={(shortcode) => {
+          props.onOpenShared(shortcode);
+          drawer.close();
+        }}
+      />
+    );
+  }
   return (
     <NotesPanel
       notebookId={props.notebookId}
@@ -198,6 +223,7 @@ function EditorScreen({
   onShowNotes: () => void;
 }) {
   const notes = useNotes();
+  const shared = useSharedNotes();
   const drawer = useDrawer();
   const theme = useTheme();
   const s = styles(theme);
@@ -205,6 +231,21 @@ function EditorScreen({
   const [title, setTitle] = useState(note?.title ?? "");
   const [menuOpen, setMenuOpen] = useState(false);
   const editingTitle = useRef(false);
+  const [collabStatus, setCollabStatus] = useState<CollabStatus>("off");
+  const lastInput = useRef(0);
+
+  // A note shared with me is open instead of one of mine.
+  const sharedOpen = !!shared.active;
+  const sharedNote = sharedOpen ? shared.note : null;
+  const editorNote = sharedOpen ? (sharedNote ? sharedNoteAsCombined(sharedNote) : null) : note;
+  const collab = useCollabFor(
+    sharedOpen ? null : note,
+    sharedNote && shared.active ? { noteId: sharedNote.id, shortcode: shared.active, canEdit: sharedNote.canEdit } : null,
+  );
+  const me = useMe(notes.accountId);
+  // Who's in the note (the web's presence): a shared note, or my note while it's collaborative.
+  const presenceNoteId = sharedNote ? sharedNote.id : collab ? collab.config.roomKey : null;
+  const presence = usePresence(presenceNoteId, notes.accountId, me, () => lastInput.current);
 
   useEffect(() => {
     if (!editingTitle.current) setTitle(note?.title ?? "");
@@ -218,21 +259,36 @@ function EditorScreen({
     setTitle(t);
   };
 
+  const menuButton = (
+    <Pressable onPress={() => drawer.open(1)} accessibilityRole="button" accessibilityLabel="Open menu" hitSlop={8} style={s.iconBtn}>
+      <IconMenu2 size={24} color={theme.colors.ink2} strokeWidth={1.8} />
+    </Pressable>
+  );
+
+  const collabLine =
+    collabStatus === "connecting"
+      ? "Connecting…"
+      : collabStatus === "unavailable"
+        ? notes.online
+          ? "Can't reach the shared note: retrying"
+          : "Offline: your edits merge when you're back online"
+        : collabStatus === "ready"
+          ? notes.online
+            ? "Live"
+            : "Offline: your edits merge when you're back online"
+          : null;
+
   return (
     <View style={[s.screen, { paddingTop: insets.top }]}>
       <HeaderGesture>
         <View style={s.header}>
-          <Pressable
-            onPress={() => drawer.open(1)}
-            accessibilityRole="button"
-            accessibilityLabel="Open menu"
-            hitSlop={8}
-            style={s.iconBtn}
-          >
-            <IconMenu2 size={24} color={theme.colors.ink2} strokeWidth={1.8} />
-          </Pressable>
+          {menuButton}
           <BackendBadge />
-          {note ? (
+          {sharedOpen ? (
+            <Text style={[s.title, !sharedNote && s.titleEmpty]} numberOfLines={1} accessibilityRole="header">
+              {sharedNote ? sharedNote.title || "Untitled" : "Shared note"}
+            </Text>
+          ) : note ? (
             <TextInput
               value={title}
               onChangeText={setTitle}
@@ -249,7 +305,14 @@ function EditorScreen({
           ) : (
             <Text style={[s.title, s.titleEmpty]}>JustNoted</Text>
           )}
-          {note ? (
+          <PresenceStack users={presence} />
+          {sharedOpen ? (
+            sharedNote ? (
+              <Pressable onPress={() => setMenuOpen(true)} accessibilityRole="button" accessibilityLabel="More actions" hitSlop={8} style={s.iconBtn}>
+                <IconDots size={20} color={theme.colors.ink3} />
+              </Pressable>
+            ) : null
+          ) : note ? (
             <>
               <SyncStatusButton note={note} />
               <Pressable
@@ -282,17 +345,53 @@ function EditorScreen({
           ) : null}
         </View>
       </HeaderGesture>
-      {note ? <NoteMenu note={note} visible={menuOpen} onClose={() => setMenuOpen(false)} /> : null}
+      {sharedNote ? (
+        <View style={s.subHeader} accessibilityLiveRegion="polite">
+          <Text style={s.subText} numberOfLines={1}>
+            Shared by {sharedNote.authorUsername === "Anonymous" ? "someone" : `@${sharedNote.authorUsername}`} · {accessLabel(sharedNote.canEdit)}
+            {collabLine ? ` · ${collabLine}` : ""}
+          </Text>
+          {sharedNote.editBlockedByOwnerPlan ? <Text style={s.subText}>Editing is paused: the owner's plan doesn't include editing together.</Text> : null}
+        </View>
+      ) : !sharedOpen && note && collab && collabLine ? (
+        <View style={s.subHeader} accessibilityLiveRegion="polite">
+          <Text style={s.subText} numberOfLines={1}>
+            Shared for editing · {collabLine}
+          </Text>
+        </View>
+      ) : null}
+      {!sharedOpen && note ? <NoteMenu note={note} visible={menuOpen} onClose={() => setMenuOpen(false)} /> : null}
+      {sharedOpen && sharedNote && shared.active ? (
+        <SharedNoteMenu shortcode={shared.active} note={sharedNote} visible={menuOpen} onClose={() => setMenuOpen(false)} />
+      ) : null}
       {notes.switchingTo ? (
         <View style={[StyleSheet.absoluteFill, s.loading, { zIndex: 10 }]} accessibilityLabel={`Switching to ${notes.switchingTo}`} accessibilityLiveRegion="polite">
           <ActivityIndicator color={theme.colors.accentText} />
           <Text style={s.emptyText}>Switching to {notes.switchingTo}…</Text>
         </View>
       ) : null}
-      {note || notes.loading ? (
+      {sharedOpen && !sharedNote ? (
+        <View style={s.empty}>
+          {shared.status === "loading" ? <ActivityIndicator color={theme.colors.accentText} /> : null}
+          <Text style={[s.emptyText, { textAlign: "center" }]}>{shared.status === "loading" ? "Opening the shared note…" : (shared.message ?? "This note can't be opened.")}</Text>
+          {shared.status !== "loading" ? (
+            <Pressable onPress={() => (shared.close(), onShowNotes())} style={s.emptyBtn} accessibilityRole="button">
+              <Text style={s.emptyBtnText}>Back to my notes</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : editorNote || notes.loading ? (
         <View style={{ flex: 1 }}>
-          <NoteEditor ref={editorRef} note={note} focusOnOpen={focusOnOpen} />
-          {notes.loading || (notes.accountLoading && !note) ? (
+          <NoteEditor
+            ref={editorRef}
+            note={editorNote}
+            focusOnOpen={focusOnOpen && !sharedOpen}
+            adapter={sharedOpen ? (shared.adapter ?? undefined) : undefined}
+            collab={collab}
+            onCollabStatus={setCollabStatus}
+            onUserInput={() => (lastInput.current = Date.now())}
+          />
+          {!sharedOpen && (notes.loading || (notes.accountLoading && !note)) ? (
             <View style={[StyleSheet.absoluteFill, s.loading]} accessibilityLabel="Loading your notes">
               <ActivityIndicator color={theme.colors.accentText} />
               <Text style={s.emptyText}>Loading your notes…</Text>
@@ -353,6 +452,8 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     inlineBtn: { padding: 4, borderRadius: radius.sm, backgroundColor: colors.accentTint },
     loading: { alignItems: "center", justifyContent: "center", gap: space.sm, backgroundColor: colors.canvas },
     emptyText: { color: colors.ink4, fontSize: type.body },
+    subHeader: { paddingHorizontal: space.lg, paddingVertical: 6, backgroundColor: colors.accentTint, gap: 2 },
+    subText: { color: colors.accentText, fontSize: type.meta },
     emptyBtn: { backgroundColor: colors.accentFill, paddingHorizontal: space.xl, paddingVertical: space.md, borderRadius: radius.md },
     emptyBtnText: { color: colors.accentOnFill, fontSize: type.body, fontWeight: "600" },
   });

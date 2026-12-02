@@ -296,7 +296,7 @@ export function NotebookActionsSheet({
         <Row
           icon={priv ? <IconLockOpen size={20} color={theme.colors.ink3} /> : <IconLock size={20} color={theme.colors.ink3} />}
           label={priv ? "Make public" : "Make private"}
-          // A legacy hidden notebook (isHidden) stays private: /api/v1 can't clear that flag yet.
+          // The web's "Private notebook" toggle sets the legacy isHidden flag; both count as private (core isPrivateNotebook), so "Make public" clears both.
           onPress={() => void update(priv ? { isPrivate: false, isHidden: false } : { isPrivate: true })}
         />
         <Row

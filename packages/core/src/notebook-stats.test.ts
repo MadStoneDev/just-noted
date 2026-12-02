@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityStreaks, countWordsInContent, formatShare, localDayNumber, notebookScopeIds, notebookStats } from "./notebook-stats";
+import { activityStreaks, allNotesStats, countWordsInContent, formatShare, localDayNumber, notebookScopeIds, notebookStats } from "./notebook-stats";
 import { note, notebook } from "./test-helpers";
 
 // Local-time dates, so the tests pass in any time zone.
@@ -45,6 +45,15 @@ describe("notebook stats", () => {
     expect(s.notes).toBe(2);
     expect(s.subNotebooks).toBe(1);
     expect(notebookScopeIds("a", NBS, { showPrivate: false })).toEqual(["a", "a1"]);
+  });
+
+  it("the top level counts every account note, private ones only while shown", () => {
+    const all = allNotesStats(NOTES, NBS, { now: NOW, showPrivate: true });
+    expect(all).toMatchObject({ notes: 5, subNotebooks: 4, share: 1, words: 3 + 3 + 3 + 1 + 1 });
+    expect(all.created).toBe(0); // the helper notebooks a1, a2 and b are created at 0
+    const shown = allNotesStats(NOTES, NBS, { now: NOW, showPrivate: false });
+    expect(shown).toMatchObject({ notes: 4, subNotebooks: 3 });
+    expect(allNotesStats([], [], { now: NOW })).toMatchObject({ notes: 0, share: 0, created: NOW, lastEdited: null });
   });
 
   it("an empty notebook has no activity", () => {

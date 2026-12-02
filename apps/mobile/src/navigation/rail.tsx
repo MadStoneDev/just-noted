@@ -18,6 +18,7 @@ import { useAuth } from "@/lib/auth";
 import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 import { AccountSheet } from "@/components/account-sheet";
+import { onNotificationsChanged, useUnreadNotifications } from "@/collab/notifications";
 
 export type PanelId = "notes" | "notebooks" | "shared";
 
@@ -31,9 +32,12 @@ function RailButton({
   active,
   onPress,
   onShowName,
+  badge,
 }: {
   icon: Icon;
   label: string;
+  /** A dot (unread notifications). */
+  badge?: boolean;
   active?: boolean;
   onPress: () => void;
   onShowName: (label: string, y: number) => void;
@@ -53,11 +57,12 @@ function RailButton({
         y.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height / 2;
       }}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={badge ? `${label}, unread` : label}
       accessibilityState={{ selected: !!active }}
       style={({ pressed }) => [s.btn, active && s.btnActive, pressed && s.btnPressed]}
     >
       <I size={24} strokeWidth={1.8} color={active ? theme.colors.accentText : theme.colors.ink3} />
+      {badge ? <View style={s.badge} /> : null}
     </Pressable>
   );
 }
@@ -74,6 +79,9 @@ export function Rail({
   /** Called before leaving for another screen (closes the drawer). */
   onNavigate: () => void;
 }) {
+  const notesForBadge = useNotes();
+  const unread = useUnreadNotifications(notesForBadge.accountId);
+  useEffect(() => onNotificationsChanged(unread.refresh), [unread.refresh]);
   const theme = useTheme();
   const s = styles(theme);
   const { activeId, activeEmail } = useAuth();
@@ -110,7 +118,7 @@ export function Rail({
       </View>
       <View style={s.group} onLayout={(e) => (groupTop.current.bottom = e.nativeEvent.layout.y)}>
         <RailButton icon={IconPlus} label="New note" onPress={onNewNote} onShowName={showName("bottom")} />
-        <RailButton icon={IconBell} label="Notifications" onPress={() => (onNavigate(), router.push("/notifications"))} onShowName={showName("bottom")} />
+        <RailButton icon={IconBell} label="Notifications" badge={unread.count > 0} onPress={() => (onNavigate(), router.push("/notifications"))} onShowName={showName("bottom")} />
         <RailButton icon={IconRoute} label="Roadmap" onPress={() => (onNavigate(), router.push("/roadmap"))} onShowName={showName("bottom")} />
         <RailButton icon={IconSettings} label="Settings" onPress={() => (onNavigate(), router.push("/settings"))} onShowName={showName("bottom")} />
         <Pressable
@@ -149,6 +157,7 @@ export function Rail({
 
 const styles = ({ colors, space, type, radius }: Theme) =>
   StyleSheet.create({
+    badge: { position: "absolute", top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accentFill },
     rail: {
       flex: 1,
       // Background and edge line: the drawer's rail column (navigation/drawer.tsx), full height.

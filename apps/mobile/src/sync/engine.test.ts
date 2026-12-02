@@ -4,6 +4,7 @@ import type { ApiClient } from "@justnoted/api-client";
 import { SpaceStore } from "./space-store";
 import { SyncEngine } from "./engine";
 import { memoryDb } from "./test-db";
+import { recordLocalState } from "../collab/collab-store";
 
 let n = 0;
 const uuid = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
@@ -51,6 +52,38 @@ describe("SyncEngine (account)", () => {
     expect(saves[0].body.conflictCopy).toBeUndefined();
     expect(store.outbox()).toEqual([]);
     expect(store.getNote("a")).toMatchObject({ version: 4, content: "x!" });
+  });
+
+  it("a collaborative note's save carries its Yjs doc (merged by the server: no conflicted copy here)", async () => {
+    const { store, engine, saves } = setup("account", () => ({ ok: true, status: 200, version: 7, merged: true }));
+    store.replaceNotes([note("a", { content: "x", version: 3 })]);
+    recordLocalState(store, "a", { noteId: "a" }, "DOCSTATE");
+    engine.foregroundNoteId = "a";
+    engine.edit("a", "x and more");
+    await engine.drain();
+    expect(saves).toHaveLength(1);
+    expect(saves[0].body).toMatchObject({ content: "x and more", baseVersion: 3, collabState: "DOCSTATE" });
+    // The copy id fixed at enqueue: if the server has no doc any more, a conflict makes one copy, as on the web.
+    expect(saves[0].body.conflictCopy).toMatchObject({ id: expect.any(String), stamp: expect.any(String) });
+    expect(store.outbox()).toEqual([]);
+    expect(store.allNotes()).toHaveLength(1);
+    expect(store.getNote("a")).toMatchObject({ version: 7, content: "x and more" });
+  });
+
+  it("a collaborative note's save offline stays queued and goes with the doc on reconnect", async () => {
+    let online = false;
+    const { store, engine, saves } = setup("account", () => (online ? { ok: true, status: 200, version: 4, merged: true } : { ok: false, status: 0, error: "Network request failed" }));
+    store.replaceNotes([note("a", { content: "x", version: 3 })]);
+    recordLocalState(store, "a", { noteId: "a" }, "S1");
+    engine.edit("a", "offline 1");
+    await engine.drain();
+    recordLocalState(store, "a", { noteId: "a" }, "S2");
+    engine.edit("a", "offline 2");
+    online = true;
+    store.wakeOutbox();
+    await engine.drain();
+    expect(saves.at(-1)!.body).toMatchObject({ content: "offline 2", collabState: "S2" });
+    expect(store.outbox()).toEqual([]);
   });
 
   it("foreground conflict: server text saved as a copy, ours retried on the server's version", async () => {

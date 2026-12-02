@@ -41,6 +41,7 @@ import { DEFAULT_LIST } from "@/lib/notes";
 import { notebookCapLabel, pruneTagFilter, tagsOfNote } from "@/lib/notebook-rules";
 import { useDrawer } from "@/navigation/drawer";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
+import { useSharedNotes } from "@/collab/shared-notes";
 import { useTheme, type Theme } from "@/theme";
 import { showAlert } from "@/components/dialog";
 import { NoteStatusDot } from "@/components/note-status-dot";
@@ -641,9 +642,34 @@ export function NotebooksPanel({ current, onPick }: { current: NotebookFilter; o
   );
 }
 
-export function SharedPanel() {
+/**
+ * Notes shared with me (milestone e): the web's Shared view. Each shows its
+ * owner; my own tags on them show here only (as on the web), with a tag
+ * filter. Tapping one opens it in the editor (live when I can edit it).
+ */
+export function SharedPanel({ onOpen }: { onOpen: (shortcode: string) => void }) {
   const theme = useTheme();
   const s = styles(theme);
+  const notes = useNotes();
+  const shared = useSharedNotes();
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const usedTagIds = useMemo(() => new Set(shared.items.flatMap((i) => i.tagIds ?? [])), [shared.items]);
+  const usedTags = notes.allTags.filter((t) => usedTagIds.has(t.id));
+  const list = tagFilter ? shared.items.filter((i) => (i.tagIds ?? []).includes(tagFilter)) : shared.items;
+
+  if (!notes.signedIn) {
+    return (
+      <View style={s.panel}>
+        <View style={s.head}>
+          <Text style={s.heading} accessibilityRole="header">
+            Shared
+          </Text>
+        </View>
+        <Text style={s.empty}>Sign in to see notes shared with you, and to share yours.</Text>
+      </View>
+    );
+  }
+
   return (
     <View style={s.panel}>
       <View style={s.head}>
@@ -651,13 +677,72 @@ export function SharedPanel() {
           Shared
         </Text>
       </View>
-      <Text style={s.empty}>Notes shared with you, and live editing together, come to the app with milestone (e). Open them on the website for now.</Text>
+      {usedTags.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.sharedTags} style={{ flexGrow: 0 }}>
+          {usedTags.map((t) => (
+            <Pressable
+              key={t.id}
+              onPress={() => (haptics.select(), setTagFilter((cur) => (cur === t.id ? null : t.id)))}
+              accessibilityRole="button"
+              accessibilityState={{ selected: tagFilter === t.id }}
+              accessibilityLabel={`Tag ${t.name}`}
+            >
+              <TagChip tag={t} active={tagFilter === t.id} />
+            </Pressable>
+          ))}
+        </ScrollView>
+      ) : null}
+      {shared.stale && shared.items.length ? <Text style={s.sharedStale}>Offline: showing the list from your last connection.</Text> : null}
+      <FlatList
+        data={list}
+        keyExtractor={(i) => i.shortcode}
+        refreshControl={<RefreshControl refreshing={shared.loading} onRefresh={() => void shared.refresh()} tintColor={theme.colors.accentText} />}
+        ListEmptyComponent={
+          <Text style={s.empty}>
+            {shared.loading ? "Loading…" : shared.stale ? "Notes shared with you show here once you're online." : tagFilter ? "No shared notes with this tag." : "Nothing shared with you yet. When someone shares a note with you, it shows here."}
+          </Text>
+        }
+        renderItem={({ item }) => {
+          const tags = (item.tagIds ?? []).map((id) => notes.allTags.find((t) => t.id === id)).filter((t): t is NonNullable<typeof t> => !!t);
+          const on = shared.active === item.shortcode;
+          return (
+            <Pressable
+              onPress={() => onOpen(item.shortcode)}
+              style={({ pressed }) => [s.sharedRow, on && s.sharedRowOn, pressed && { opacity: 0.7 }]}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.title || "Untitled"}, shared by ${item.owner ?? "someone"}`}
+            >
+              <Text style={s.sharedTitle} numberOfLines={1}>
+                {item.title || "Untitled"}
+              </Text>
+              <Text style={s.sharedMeta} numberOfLines={1}>
+                {item.owner && item.owner !== "Anonymous" ? `@${item.owner}` : "Anonymous"}
+                {item.updatedAt ? ` · ${formatWhen(Date.parse(item.updatedAt))}` : ""}
+              </Text>
+              {tags.length ? (
+                <View style={s.sharedRowTags}>
+                  {tags.slice(0, 3).map((t) => (
+                    <TagChip key={t.id} tag={t} />
+                  ))}
+                </View>
+              ) : null}
+            </Pressable>
+          );
+        }}
+      />
     </View>
   );
 }
 
 const styles = ({ colors, space, type, radius }: Theme) =>
   StyleSheet.create({
+    sharedTags: { gap: space.xs, paddingHorizontal: space.lg, paddingBottom: space.sm },
+    sharedStale: { color: colors.ink4, fontSize: type.meta, paddingHorizontal: space.lg, paddingBottom: space.sm },
+    sharedRow: { paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
+    sharedRowOn: { backgroundColor: colors.accentTint },
+    sharedTitle: { color: colors.ink, fontSize: type.body, fontWeight: "600" },
+    sharedMeta: { color: colors.ink4, fontSize: type.meta, marginTop: 2 },
+    sharedRowTags: { flexDirection: "row", gap: space.xs, marginTop: space.xs },
     panel: { flex: 1, backgroundColor: colors.panel },
     head: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm },
     heading: { flex: 1, color: colors.ink, fontSize: type.heading, fontWeight: "700" },

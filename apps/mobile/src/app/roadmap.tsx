@@ -48,7 +48,7 @@ export default function Roadmap() {
   const offline = !notes.online;
 
   // ── Board state: the cached board first, then the server's ──────────────────
-  const initialCache = useMemo(() => parseBoard(notes.getPref(roadmapCacheKey(activeId))), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const initialCache = useMemo(() => parseBoard(notes.getSpaceMeta(activeId, roadmapCacheKey(activeId))), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [state, setState] = useState<VoteState>({ items: initialCache?.items ?? [], pending: {} });
   const stateRef = useRef(state);
   const apply = useCallback((action: VoteAction) => {
@@ -66,7 +66,7 @@ export default function Roadmap() {
   const [refreshing, setRefreshing] = useState(false);
 
   const persist = useCallback(
-    (items: RoadmapItem[], at: number) => notes.setPref(roadmapCacheKey(ownerRef.current), serializeBoard(items, at)),
+    (items: RoadmapItem[], at: number) => notes.setSpaceMeta(ownerRef.current, roadmapCacheKey(ownerRef.current), serializeBoard(items, at)),
     [notes],
   );
 
@@ -97,7 +97,7 @@ export default function Roadmap() {
   useEffect(() => {
     if (ownerRef.current !== activeId) {
       ownerRef.current = activeId;
-      const cache = parseBoard(notes.getPref(roadmapCacheKey(activeId)));
+      const cache = parseBoard(notes.getSpaceMeta(activeId, roadmapCacheKey(activeId)));
       apply({ type: "reset", items: cache?.items ?? [] });
       setHasBoard(!!cache);
       setSavedAt(cache?.savedAt ?? null);

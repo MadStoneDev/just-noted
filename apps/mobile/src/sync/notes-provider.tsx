@@ -72,6 +72,13 @@ export interface NotesApi {
   /** Create a note (in the account when signed in, else a local note). Returns its id. */
   newNote: (opts?: { title?: string; content?: string }) => string;
   edit: (note: CombinedNote, markdown: string) => boolean;
+  /**
+   * Live collaboration: other people's edits arrived in the open note (this
+   * phone typed nothing). Kept on the phone so the list shows them, not sent:
+   * the device that typed saves its own. With an edit of ours still queued,
+   * the merged text replaces the queued one instead (it carries both).
+   */
+  adoptPeerText: (note: CombinedNote, markdown: string) => void;
   setFields: (note: CombinedNote, patch: FieldsPatch) => void;
   remove: (note: CombinedNote) => void;
   restore: (note: CombinedNote) => void;
@@ -123,6 +130,13 @@ export interface NotesApi {
   /** Small per-device settings kept with the local notes (e.g. show private notebooks). */
   getPref: (key: string) => string | null;
   setPref: (key: string, value: string | null) => void;
+  /**
+   * A value kept in a space's own SQLite `meta` (the roadmap board cache):
+   * the account's file for an account id (only while it's the active one;
+   * otherwise null / not written), `guest.db` for null.
+   */
+  getSpaceMeta: (accountId: string | null, key: string) => string | null;
+  setSpaceMeta: (accountId: string | null, key: string, value: string | null) => void;
   /** The header's sync icon and sheet for a note; null for local notes (they never show it). */
   noteSync: (note: CombinedNote) => NoteSyncView | null;
   /** Where the reader was in a note (scroll, caret), kept on this phone. */
@@ -439,6 +453,17 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         if (target.kind === "nowhere") return false;
         return eng(n)?.edit(n.id, md) ?? false;
       },
+      adoptPeerText: (n, md) => {
+        const e = eng(n);
+        if (!e || n.source !== "supabase" || editTarget(n, accountId).kind !== "active") return;
+        const cur = e.store.getNote(n.id);
+        if (!cur || cur.content === md) return;
+        if (e.store.noteOpsInfo(n.id).count > 0) e.edit(n.id, md);
+        else {
+          e.store.adoptServerNote({ ...cur, content: md, contentFormat: "markdown" });
+          bump();
+        }
+      },
       setFields: (n, patch) => eng(n)?.setFields(n.id, patch),
       remove: (n) => eng(n)?.remove(n.id),
       restore: (n) => account?.restore(n),
@@ -530,6 +555,14 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       setViewState: (n, v) => eng(n)?.store.setMeta(`view:${n.id}`, JSON.stringify(v)),
       getPref: (key) => guest.store.getMeta(`pref:${key}`),
       setPref: (key, v) => guest.store.setMeta(`pref:${key}`, v),
+      getSpaceMeta: (id, key) => {
+        if (id === null) return guest.store.getMeta(`space:${key}`);
+        return account && id === accountId ? account.store.getMeta(`space:${key}`) : null;
+      },
+      setSpaceMeta: (id, key, v) => {
+        if (id === null) guest.store.setMeta(`space:${key}`, v);
+        else if (account && id === accountId) account.store.setMeta(`space:${key}`, v);
+      },
       createNotebook: async (input) => {
         if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
         const r = await accountApi(accountId).notebooks.create(input);

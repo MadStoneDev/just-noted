@@ -161,16 +161,16 @@ export function moveTree(notebooks: readonly Notebook[], { showPrivate, current 
 const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
 /** The stats sheet's rows, label and value, in order. */
-export function notebookStatsRows(st: NotebookStats, now: number): { label: string; value: string }[] {
+export function notebookStatsRows(st: NotebookStats, now: number, { topLevel = false }: { topLevel?: boolean } = {}): { label: string; value: string }[] {
   return [
     { label: "Words", value: st.words.toLocaleString("en") },
     { label: "Notes", value: String(st.notes) },
-    { label: "Sub-notebooks", value: String(st.subNotebooks) },
-    { label: "Share of all notes", value: formatShare(st.share) },
+    topLevel ? { label: "Notebooks", value: String(st.subNotebooks) } : { label: "Sub-notebooks", value: String(st.subNotebooks) },
+    ...(topLevel ? [] : [{ label: "Share of all notes", value: formatShare(st.share) }]),
     { label: "Most active day", value: st.mostActiveWeekday === null ? "—" : WEEKDAY_NAMES[st.mostActiveWeekday] },
     { label: "Current streak", value: days(st.currentStreak) },
     { label: "Longest streak", value: days(st.longestStreak) },
     { label: "Last edited", value: st.lastEdited === null ? "—" : formatWhen(st.lastEdited, { time: true, now }) },
-    { label: "Created", value: formatDate(st.created) },
+    { label: topLevel ? "First note" : "Created", value: formatDate(st.created) },
   ];
 }

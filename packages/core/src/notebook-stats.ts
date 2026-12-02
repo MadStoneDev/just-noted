@@ -88,7 +88,42 @@ export function notebookStats(
   const inScope = new Set(scope);
   const account = notes.filter((n) => n.source === "supabase" && !n.deletedAt);
   const mine = account.filter((n) => !!n.notebookId && inScope.has(n.notebookId));
+  return {
+    ...activityOf(mine, now),
+    subNotebooks: scope.length - 1,
+    share: account.length ? mine.length / account.length : 0,
+    created: notebook.createdAt,
+  };
+}
 
+/**
+ * The grid's top level: every account note not in Trash (a note in a private
+ * notebook only while private notebooks are shown), with `subNotebooks` = the
+ * visible notebooks, `share` = 1 and `created` = the earliest note or notebook.
+ */
+export function allNotesStats(
+  notes: readonly CombinedNote[],
+  notebooks: Notebook[],
+  { now, showPrivate = true }: { now: number; showPrivate?: boolean },
+): NotebookStats {
+  const hidden = new Set<string>();
+  if (!showPrivate) {
+    for (const nb of notebooks) {
+      if (isPrivateNotebook(nb)) for (const id of [nb.id, ...getDescendantNotebookIds(nb.id, notebooks)]) hidden.add(id);
+    }
+  }
+  const visibleNotebooks = notebooks.filter((nb) => !hidden.has(nb.id));
+  const mine = notes.filter((n) => n.source === "supabase" && !n.deletedAt && !(n.notebookId && hidden.has(n.notebookId)));
+  const times = [...mine.map((n) => n.createdAt), ...visibleNotebooks.map((nb) => nb.createdAt)];
+  return {
+    ...activityOf(mine, now),
+    subNotebooks: visibleNotebooks.length,
+    share: mine.length ? 1 : 0,
+    created: times.length ? Math.min(...times) : now,
+  };
+}
+
+function activityOf(mine: readonly CombinedNote[], now: number) {
   let words = 0;
   let lastEdited: number | null = null;
   const weekdays = [0, 0, 0, 0, 0, 0, 0];
@@ -109,18 +144,7 @@ export function notebookStats(
     if (weekdays[d] > 0 && (mostActiveWeekday === null || weekdays[d] > weekdays[mostActiveWeekday])) mostActiveWeekday = d;
   }
   const { current, longest } = activityStreaks(days, localDayNumber(now));
-
-  return {
-    words,
-    notes: mine.length,
-    subNotebooks: scope.length - 1,
-    share: account.length ? mine.length / account.length : 0,
-    mostActiveWeekday,
-    currentStreak: current,
-    longestStreak: longest,
-    lastEdited,
-    created: notebook.createdAt,
-  };
+  return { words, notes: mine.length, mostActiveWeekday, currentStreak: current, longestStreak: longest, lastEdited };
 }
 
 /** "12%", "<1%" for a small non-zero share, "0%". */

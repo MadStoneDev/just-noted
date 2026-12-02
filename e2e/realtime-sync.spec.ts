@@ -247,24 +247,67 @@ test.describe("(2) realtime authz", () => {
   });
 });
 
-// Realtime v2.1xx authorizes a private join on BROADCAST read; the presence
-// migration (20261003000000) grants presence only (written for v2.76.5), so the
-// owner and share recipients are refused too. Inert while
-// NEXT_PUBLIC_PRIVATE_REALTIME is off; fix with a broadcast-read policy on
-// presence:<noteId> topics before flipping it on.
-test.fixme("private presence admits the owner and the share recipient", async () => {
-  const [accA, accB] = seededAccounts();
-  const shared = seedState()?.sharedNote;
-  const a = await clientFor(accA);
-  const b = await clientFor(accB);
-  try {
-    expect(shared).toBeTruthy();
-    const ch = (c: typeof a, key: string) =>
-      c.channel(`presence:${shared!.noteId}`, { config: { private: true, presence: { key } } });
-    expect(await joinStatus(ch(a, accA.id)), "owner admitted").toBe("SUBSCRIBED");
-    expect(await joinStatus(ch(b, accB.id)), "share recipient admitted").toBe("SUBSCRIBED");
-  } finally {
-    await a.removeAllChannels();
-    await b.removeAllChannels();
-  }
+// Realtime v2.1xx authorizes a private join on BROADCAST read. Migration
+// 20261202000000 adds that policy for presence:<noteId>, gated (like presence
+// itself) by can_see_note_presence: the owner and share recipients only.
+test.describe("(3) private presence", () => {
+  test.skip(seededAccounts().length < 2, "needs both seeded accounts (service-role key)");
+
+  test("private presence admits the owner and the share recipient", async () => {
+    const [accA, accB] = seededAccounts();
+    const shared = seedState()?.sharedNote;
+    const a = await clientFor(accA);
+    const b = await clientFor(accB);
+    try {
+      expect(shared).toBeTruthy();
+      const ch = (c: typeof a, key: string) =>
+        c.channel(`presence:${shared!.noteId}`, { config: { private: true, presence: { key } } });
+      expect(await joinStatus(ch(a, accA.id)), "owner admitted").toBe("SUBSCRIBED");
+      expect(await joinStatus(ch(b, accB.id)), "share recipient admitted").toBe("SUBSCRIBED");
+    } finally {
+      await a.removeAllChannels();
+      await b.removeAllChannels();
+    }
+  });
+
+  test("a public link doesn't admit an outsider to presence; a trashed note admits nobody", async () => {
+    test.setTimeout(60_000);
+    const [accA, accB] = seededAccounts();
+    const db = adminClient();
+    const { data: note, error } = await db
+      .from("notes")
+      .insert({ author: accA.id, title: "presence public probe", content: "public link" })
+      .select("id")
+      .single();
+    expect(error).toBeNull();
+    const noteId = (note as { id: string }).id;
+    const shortcode = `pp${Math.random().toString(36).slice(2, 10)}`;
+    const { error: shareErr } = await db.from("shared_notes").insert({
+      note_id: noteId,
+      note_owner_id: accA.id,
+      shortcode,
+      is_public: true,
+      is_anonymous: false,
+      storage: "supabase",
+      link_permission: "view",
+    });
+    expect(shareErr).toBeNull();
+
+    const a = await clientFor(accA);
+    const b = await clientFor(accB);
+    const ch = (c: typeof a, key: string) => c.channel(`presence:${noteId}`, { config: { private: true, presence: { key } } });
+    try {
+      expect(await joinStatus(ch(a, accA.id)), "owner admitted").toBe("SUBSCRIBED");
+      expect(await joinStatus(ch(b, accB.id)), "public-link outsider refused").not.toBe("SUBSCRIBED");
+      await a.removeAllChannels();
+
+      await db.from("notes").update({ deleted_at: new Date().toISOString() }).eq("id", noteId);
+      expect(await joinStatus(ch(a, accA.id)), "trashed note refuses the owner").not.toBe("SUBSCRIBED");
+    } finally {
+      await a.removeAllChannels();
+      await b.removeAllChannels();
+      await db.from("shared_notes").delete().eq("note_id", noteId);
+      await db.from("notes").delete().eq("id", noteId);
+    }
+  });
 });

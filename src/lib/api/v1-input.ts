@@ -146,3 +146,55 @@ export function parseVersionRange(url: string): Parsed<{ from: string | null; to
   }
   return { ok: true, value: { from, to } };
 }
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const HANDLE_RE = /^[A-Za-z0-9_.-]{1,50}$/;
+
+/**
+ * POST /api/v1/notes/:id/share {email | username, role}: add a person by
+ * email, or change the role of someone already there (by email or handle,
+ * as the web's share sheet does).
+ */
+export function parseSharePerson(b: Body | undefined): Parsed<{ person: string; role: "view" | "edit" }> {
+  if (!b) return { ok: false, error: "Invalid body" };
+  if (b.role !== "view" && b.role !== "edit") return { ok: false, error: "Invalid role" };
+  if (typeof b.email === "string") {
+    const email = b.email.trim();
+    if (!email || email.length > 254 || !EMAIL_RE.test(email)) return { ok: false, error: "Invalid email" };
+    return { ok: true, value: { person: email, role: b.role } };
+  }
+  if (typeof b.username === "string") {
+    const handle = b.username.trim().replace(/^@/, "");
+    if (!HANDLE_RE.test(handle)) return { ok: false, error: "Invalid username" };
+    return { ok: true, value: { person: handle, role: b.role } };
+  }
+  return { ok: false, error: "Invalid email" };
+}
+
+const SHORTCODE_RE = /^[A-Za-z0-9]{6,20}$/;
+export function isShortcode(v: unknown): v is string {
+  return typeof v === "string" && SHORTCODE_RE.test(v);
+}
+
+/** PATCH /api/v1/shared/:shortcode {title, content, contentFormat?}: an editor's save. */
+export function parseSharedSave(b: Body | undefined): Parsed<{ title: string; content: string; contentFormat: "markdown" | "html" }> {
+  if (!b || typeof b.content !== "string") return { ok: false, error: "Invalid content: Content must be a string" };
+  const title = typeof b.title === "string" ? b.title : "";
+  const t = validateNoteTitleLength(title);
+  if (!t.valid) return { ok: false, error: t.error || "Title too long" };
+  const len = validateNoteContentLength(b.content);
+  if (!len.valid) return { ok: false, error: len.error || "Content too long" };
+  return { ok: true, value: { title, content: b.content, contentFormat: b.contentFormat === "html" ? "html" : "markdown" } };
+}
+
+/** The collab doc's target: the owner's note id, or a recipient's share shortcode. */
+export function parseCollabTarget(v: { noteId?: unknown; shortcode?: unknown }): Parsed<{ noteId?: string; shortcode?: string }> {
+  if (v.noteId !== undefined && v.noteId !== null) {
+    return isNoteId(v.noteId) ? { ok: true, value: { noteId: v.noteId } } : { ok: false, error: "Invalid note id" };
+  }
+  if (v.shortcode !== undefined && v.shortcode !== null) {
+    return isShortcode(v.shortcode) ? { ok: true, value: { shortcode: v.shortcode } } : { ok: false, error: "Invalid shortcode" };
+  }
+  return { ok: false, error: "noteId or shortcode required" };
+}

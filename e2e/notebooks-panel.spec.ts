@@ -29,7 +29,7 @@ test.describe("notebooks panel and excerpts (web)", () => {
     const handle = `e2enb${tag}`;
     await db.from("authors").upsert({ id: data.user.id, username: handle });
     acc = { label: "NB", id: data.user.id, email, handle };
-    const nbs = [
+    const nbs: Record<string, unknown>[] = [
       { id: ids.work, owner: acc.id, name: "Work e2e", colour: "pink", display_order: 1 },
       { id: ids.meetings, owner: acc.id, name: "Meetings e2e", parent_id: ids.work, display_order: 1 },
       { id: ids.diary, owner: acc.id, name: "Diary e2e", is_private: true, display_order: 2 },

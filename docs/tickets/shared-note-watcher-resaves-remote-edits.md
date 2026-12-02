@@ -63,7 +63,24 @@ instead of only from whoever typed.
 The label is the user-visible part: a phone left open on a shared note
 flickers "Saving…" while someone else types.
 
-## Likely cause (unverified)
+## Finding (2026-12-02, milestone e)
+
+The "likely cause" below is ruled out: Milkdown's listener does **not** fire
+for y-prosemirror's remote changes (they carry `addToHistory: false`).
+Checked in the app's WebView editor (same plugins): a device that only
+receives a peer's edit gets no `markdownUpdated` at all
+(`packages/editor-web/test/collab.spec.ts`). So the watcher's saves on the
+web come from the editor's own collab code in `milkdown-editor.tsx`:
+`scheduleReproject` (a peer's edit → after 1.5 s quiet, `onChange` with the
+doc's text → `handleContentChange` → a projection save, plus `saveVersion`),
+and the doc's `persistHandler`, which schedules `saveCollabDoc` for any update
+that isn't the server's, peers' included.
+
+The app avoids both: peers' edits are reported to it as `origin: "remote"`
+and only kept on the phone, never saved; it reprojects only when its doc held
+text the note's content didn't when it bound. The web is unchanged.
+
+## Likely cause (unverified, superseded by the finding above)
 
 The editor treats a remote Yjs change as a local edit. The comment above
 `flushRef` in `milkdown-editor.tsx` says remote updates are applied with

@@ -195,4 +195,11 @@ describe("stats rows", () => {
     const empty = notebookStatsRows({ words: 0, notes: 0, subNotebooks: 0, share: 0, mostActiveWeekday: null, currentStreak: 0, longestStreak: 0, lastEdited: null, created: now }, now);
     expect(empty.find((r) => r.label === "Most active day")?.value).toBe("—");
   });
+
+  it("the grid's top level: notebooks instead of sub-notebooks, no share, first note", () => {
+    const now = new Date(2026, 11, 2, 12).getTime();
+    const st = { words: 10, notes: 2, subNotebooks: 3, share: 1, mostActiveWeekday: null, currentStreak: 0, longestStreak: 0, lastEdited: null, created: now };
+    const labels = notebookStatsRows(st, now, { topLevel: true }).map((r) => r.label);
+    expect(labels).toEqual(["Words", "Notes", "Notebooks", "Most active day", "Current streak", "Longest streak", "Last edited", "First note"]);
+  });
 });

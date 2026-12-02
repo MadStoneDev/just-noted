@@ -2,7 +2,8 @@
 //   Version history · Move to notebook · Tags · Pin / Unpin
 //   View Markdown source · Note info · Export (Markdown / text, share sheet)
 //   Move to my account (a local note, signed in) · Delete / Move to Trash
-// Sharing joins in milestone (e); PDF and print later (Q14).
+//   Share… (account notes, milestone e: people by email, roles, remove)
+//   Export as PDF · Print (milestone e: the editor's rendering, expo-print)
 import type { CombinedNote } from "@justnoted/core";
 import * as Clipboard from "expo-clipboard";
 import * as haptics from "@/lib/haptics";
@@ -18,19 +19,23 @@ import {
   IconInfoCircle,
   IconMarkdown,
   IconPin,
+  IconPrinter,
+  IconShare,
   IconTag,
   IconTrash,
 } from "@/components/icons";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { MoveToNotebookSheet } from "@/components/move-to-notebook";
 import { TagPickerSheet } from "@/components/tag-picker";
+import { ShareSheet } from "@/components/share-sheet";
 import { exportNote, noteInfo, type ExportFormat } from "@/lib/note-info";
 import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 import { showAlert } from "@/components/dialog";
+import { printNote, shareNotePdf } from "@/lib/print";
 
 type Icon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
-type Sheet = null | "menu" | "info" | "source" | "export" | "move" | "tags";
+type Sheet = null | "menu" | "info" | "source" | "export" | "move" | "tags" | "share";
 
 export function NoteMenu({ note, visible, onClose }: { note: CombinedNote; visible: boolean; onClose: () => void }) {
   const notes = useNotes();
@@ -64,6 +69,17 @@ export function NoteMenu({ note, visible, onClose }: { note: CombinedNote; visib
     } catch {}
   };
 
+  const pdf = async () => {
+    closeAll();
+    const r = await shareNotePdf(note.id, note.title);
+    if (!r.ok) showAlert("Couldn't make the PDF", r.error);
+  };
+  const print = async () => {
+    closeAll();
+    const r = await printNote(note.id, note.title);
+    if (!r.ok) showAlert("Couldn't print", r.error);
+  };
+
   const remove = () => {
     closeAll();
     showAlert(
@@ -86,6 +102,7 @@ export function NoteMenu({ note, visible, onClose }: { note: CombinedNote; visib
           {note.title || "Untitled"}
         </Text>
         <ScrollView>
+          {account && notes.signedIn ? <Item icon={IconShare} label="Share…" onPress={() => openSub("share")} /> : null}
           {account ? (
             <Item icon={IconHistory} label="Version history" onPress={() => (closeAll(), router.push({ pathname: "/history", params: { noteId: note.id } }))} />
           ) : null}
@@ -103,6 +120,8 @@ export function NoteMenu({ note, visible, onClose }: { note: CombinedNote; visib
           <Item icon={IconMarkdown} label="View Markdown source" onPress={() => openSub("source")} />
           <Item icon={IconInfoCircle} label="Note info" onPress={() => openSub("info")} />
           <Item icon={IconDownload} label="Export" onPress={() => openSub("export")} />
+          <Item icon={IconFileText} label="Export as PDF" onPress={() => void pdf()} />
+          <Item icon={IconPrinter} label="Print" onPress={() => void print()} />
           {notes.signedIn && note.source === "redis" ? (
             <Item icon={IconCloudUpload} label="Move to my account" onPress={() => (closeAll(), notes.moveLocalToAccount([note.id]))} />
           ) : null}
@@ -156,6 +175,7 @@ export function NoteMenu({ note, visible, onClose }: { note: CombinedNote; visib
 
       {account ? <MoveToNotebookSheet note={note} visible={sheet === "move"} onClose={closeAll} /> : null}
       {account ? <TagPickerSheet note={note} visible={sheet === "tags"} onClose={closeAll} /> : null}
+      {account ? <ShareSheet note={note} visible={sheet === "share"} onClose={closeAll} /> : null}
     </>
   );
 }

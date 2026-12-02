@@ -12,6 +12,7 @@
 
 import { createClient as createSupabaseJsClient } from "@supabase/supabase-js";
 import { checkRateLimit } from "@/utils/rate-limit";
+import { runAsBearer } from "@/utils/supabase/server";
 import type { NoteDb } from "@/lib/notes-service";
 
 export const API_VERSION = 1;
@@ -100,7 +101,23 @@ export async function bearerUser(req: Request): Promise<NoteDb | null> {
   });
   const { data, error } = await supabase.auth.getUser(token);
   if (error || !data.user?.id) return null;
-  return { supabase, userId: data.user.id };
+  // The web's server-action code asks its client for the user (no argument):
+  // answer with the one this token was verified as (runAsBearer).
+  const user = data.user;
+  supabase.auth.getUser = (async () => ({ data: { user }, error: null })) as typeof supabase.auth.getUser;
+  return { supabase, userId: user.id };
+}
+
+/**
+ * Like withUser, with the web's cookie-based server code (createClient in
+ * utils/supabase/server) acting as this bearer caller for the duration of fn.
+ */
+export async function withUserScope(
+  req: Request,
+  feature: string,
+  fn: (db: NoteDb) => Promise<Response>,
+): Promise<Response> {
+  return withUser(req, feature, (db) => runAsBearer(db.supabase, () => fn(db)));
 }
 
 // Per-caller budgets. Saves while typing are ~1 every 1–2 s per open note;
@@ -122,4 +139,19 @@ export async function withUser(
   if (!db) return fail(401, "User not authenticated");
   if (await rateLimited(db.userId, feature)) return fail(429, "Too many requests");
   return fn(db);
+}
+
+/**
+ * HTTP status for a sharing result (the web's sharingOperation answers):
+ * a plan limit 403 (UPGRADE_REQUIRED / COLLAB_LIMIT), no session 401, an
+ * unknown person or note 404, an access refusal 403; else 500.
+ */
+export function shareStatus(r: { success?: boolean; error?: string }): number {
+  if (r.success) return 200;
+  const e = r.error ?? "";
+  if (e === "UPGRADE_REQUIRED" || e === "COLLAB_LIMIT") return 403;
+  if (/sign(ed)? in|not signed/i.test(e)) return 401;
+  if (/don't have|edit access|expired/i.test(e)) return 403;
+  if (/not found|no .*account|permission/i.test(e)) return 404;
+  return 500;
 }

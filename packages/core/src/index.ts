@@ -26,3 +26,4 @@ export * from "./outbox-rules";
 export * from "./roadmap-tabs";
 export * from "./notebook-stats";
 export * from "./list-options";
+export * from "./collab-people";

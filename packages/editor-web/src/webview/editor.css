@@ -195,3 +195,38 @@ html, body {
 .ProseMirror-gapcursor:after { content: ""; display: block; position: absolute; top: -2px; width: 20px; border-top: 1px solid var(--ink); }
 .ProseMirror-focused .ProseMirror-gapcursor { display: block; }
 .ProseMirror .ProseMirror-selectednode { outline: 2px solid var(--accentTint); }
+
+/* Collaboration carets (the web's design surface 05, src/app/globals.css):
+   y-prosemirror draws a remote caret with the person's colour inline; the
+   flag with their name shows for 2 s after a move, then fades. */
+.ProseMirror-yjs-cursor {
+  position: absolute;
+  height: 1em;
+  margin-left: -1px;
+  margin-right: -1px;
+  border-left: 2px solid;
+  border-right: none;
+  box-sizing: border-box;
+  word-break: normal;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ProseMirror-yjs-cursor > div {
+  position: relative;
+  top: -1.45em;
+  left: -1px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 3px;
+  color: #04100f;
+  white-space: nowrap;
+  user-select: none;
+  animation: jn-caret-flag 0.3s ease 2s forwards;
+}
+@keyframes jn-caret-flag {
+  to { opacity: 0; }
+}
+:root[data-reduce-motion] .ProseMirror-yjs-cursor > div { animation: none; opacity: 0; }

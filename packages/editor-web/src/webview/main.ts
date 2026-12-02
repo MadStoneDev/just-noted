@@ -7,7 +7,8 @@
 // as on the web), the same paste / input-rule / code-block plugins and the
 // same format commands. What's web-only stays out: the note-switch shortcuts,
 // slash menu, link popover and docked toolbar (the app has a native bar).
-// Collaboration (Yjs) joins in milestone (e).
+// Live collaboration (Yjs over Supabase Realtime, the web's room) runs here
+// too (./collab.ts); the app loads and saves the doc.
 //
 // Protocol: ../bridge.ts. Every message about a note carries its noteId, and
 // the app ignores messages for a note it's no longer showing.
@@ -29,9 +30,13 @@ import { clipboard } from "@milkdown/plugin-clipboard";
 import { trailing } from "@milkdown/plugin-trailing";
 import { indent, indentConfig } from "@milkdown/plugin-indent";
 import { cursor } from "@milkdown/plugin-cursor";
+import { collab } from "@milkdown/plugin-collab";
+import { ySyncPluginKey } from "y-prosemirror";
+import { CollabBinding, setRealtimeToken, type CollabLoadAnswer } from "./collab";
 import { $prose, callCommand } from "@milkdown/utils";
 import { parserCtx } from "@milkdown/core";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/prose/state";
+import { DOMSerializer } from "@milkdown/prose/model";
 import type { Node as ProseNode } from "@milkdown/prose/model";
 import type { EditorView } from "@milkdown/prose/view";
 import { EDITING_INPUT_EVENTS, isEditingInputEvent } from "@justnoted/core/editor-save-decision";
@@ -55,7 +60,7 @@ import { htmlToMarkdown } from "../html-to-markdown";
 import { computeActive, createFormatActions, type ActiveState } from "../format-commands";
 import { capsLockHint } from "../caps-hint";
 import { linkAtSelection, unlinkTr, updateLinkTr } from "../link-at-caret";
-import { BRIDGE_VERSION, type CaretLink, type NoteViewState, type EditorTheme, type FormatCommand, type FromEditor, type HScrollRect, type ToEditor } from "../bridge";
+import { BRIDGE_VERSION, type CollabConfig, type CaretLink, type NoteViewState, type EditorTheme, type FormatCommand, type FromEditor, type HScrollRect, type ToEditor } from "../bridge";
 
 declare global {
   interface Window {
@@ -100,6 +105,61 @@ let readOnly = false;
 let emittedDoc: ProseNode | null = null;
 let lastActive = "";
 let loadSeq = 0;
+/** Live collaboration for the open note, when it's shared for editing. */
+let binding: CollabBinding | null = null;
+/** Locked while a recipient's doc can't be loaded (collab.ts). */
+let collabLocked = false;
+// Since the last `change`: did this device edit, or did only peers' edits arrive?
+let localDirty = false;
+let remoteDirty = false;
+function takeOrigin(): "local" | "remote" {
+  const o = localDirty || !remoteDirty ? "local" : "remote";
+  localDirty = false;
+  remoteDirty = false;
+  return o;
+}
+
+// Requests to the app (collab load / save), answered by id.
+const collabWaiters = new Map<string, (m: Extract<ToEditor, { type: "collabLoaded" | "collabSaved" }>) => void>();
+let collabSeq = 0;
+function ask<T extends "collabLoaded" | "collabSaved">(
+  msg: { type: "collabLoad" | "collabSave"; noteId: string; state?: string },
+  timeoutMs: number,
+): Promise<Extract<ToEditor, { type: T }> | null> {
+  const requestId = `c${++collabSeq}`;
+  return new Promise((resolve) => {
+    const t = setTimeout(() => {
+      collabWaiters.delete(requestId);
+      resolve(null);
+    }, timeoutMs);
+    collabWaiters.set(requestId, (m) => {
+      clearTimeout(t);
+      collabWaiters.delete(requestId);
+      resolve(m as Extract<ToEditor, { type: T }>);
+    });
+    post(msg.type === "collabLoad" ? { type: "collabLoad", noteId: msg.noteId, requestId } : { type: "collabSave", noteId: msg.noteId, requestId, state: msg.state! });
+  });
+}
+
+// Classifies each doc change: y-prosemirror marks the ones it applies from the
+// shared doc (peers' edits, the seed, binding) with isChangeOrigin.
+const changeOrigin = $prose(
+  () =>
+    new Plugin({
+      key: new PluginKey("JN_CHANGE_ORIGIN"),
+      appendTransaction: (trs) => {
+        for (const tr of trs) {
+          if (!tr.docChanged) continue;
+          // A plugin's follow-up (trailing paragraph, …) belongs to the transaction it answers.
+          const root = (tr.getMeta("appendedTransaction") as typeof tr | undefined) ?? tr;
+          const y = root.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean } | undefined;
+          if (y?.isChangeOrigin) remoteDirty = true;
+          else localDirty = true;
+        }
+        return null;
+      },
+    }),
+);
 
 const urlWaiters = new Map<string, (url: string | null) => void>();
 let urlSeq = 0;
@@ -240,7 +300,7 @@ function flushNow(): string | null {
       const markdown = ctx.get(serializerCtx)(doc);
       if (emittedDoc && !emittedDoc.eq(doc)) {
         emittedDoc = doc;
-        post({ type: "change", noteId: noteId!, markdown });
+        post({ type: "change", noteId: noteId!, markdown, origin: takeOrigin() });
       }
       return markdown;
     });
@@ -258,6 +318,12 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
   lastLink = "";
   lastView = "";
   const old = editor;
+  const oldBinding = binding;
+  binding = null;
+  collabLocked = false;
+  localDirty = false;
+  remoteDirty = false;
+  oldBinding?.destroy();
   editor = null;
   noteId = null;
   emittedDoc = null;
@@ -274,7 +340,7 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
     .config((ctx) => {
       ctx.set(rootCtx, host);
       ctx.set(editorViewOptionsCtx, {
-        editable: () => !readOnly,
+        editable: () => !readOnly && !collabLocked,
         attributes: { spellcheck: "true", autocapitalize: "sentences", autocorrect: "on" },
         // A small, fixed margin between the caret line and the bottom of the
         // WebView (which ends at the formatting bar).
@@ -293,7 +359,7 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
             if (emittedDoc?.eq(doc)) return;
             emittedDoc = doc;
           } catch {}
-          post({ type: "change", noteId: id, markdown });
+          post({ type: "change", noteId: id, markdown, origin: takeOrigin() });
         })
         .focus(() => post({ type: "focus", noteId: id }))
         .blur(() => post({ type: "blur", noteId: id }));
@@ -316,6 +382,8 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
     .use(listKeys)
     .use(softBreak)
     .use(taskCheckbox(taskOpts))
+    .use(collab)
+    .use(changeOrigin)
     .use(seedEmittedDoc);
 
   const created = await made.create();
@@ -326,12 +394,63 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
   editor = created;
   noteId = id;
   post({ type: "loaded", noteId: id });
+  if (msg.collab) startCollab(created, id, msg.collab, initial);
   scheduleRects();
   if (msg.view && !msg.focus) {
     const v = view();
     if (v) restoreView(v, msg.view);
   }
   if (msg.focus && !readOnly) focusEnd();
+}
+
+function startCollab(ed: Editor, id: string, cfg: CollabConfig, initial: string): void {
+  const current = () => editor === ed && noteId === id;
+  binding = new CollabBinding(ed, cfg, initial, {
+    load: async (): Promise<CollabLoadAnswer> => {
+      const r = await ask<"collabLoaded">({ type: "collabLoad", noteId: id }, 20_000);
+      if (!r || !r.ok) return { ok: false };
+      return { ok: true, state: r.state, localStates: r.localStates ?? [] };
+    },
+    // Always sent, even after another note opened: it's the closing note's last doc state.
+    save: async (state) => {
+      const r = await ask<"collabSaved">({ type: "collabSave", noteId: id, state }, 20_000);
+      return r?.state ?? null;
+    },
+    onState: (state) => {
+      if (current()) post({ type: "collabState", noteId: id, state });
+    },
+    setLocked: (locked) => {
+      if (!current()) return;
+      collabLocked = locked;
+      view()?.setProps({ editable: () => !readOnly && !collabLocked });
+    },
+    remoteSettled: () => {
+      if (!current()) return;
+      try {
+        ed.action((ctx) => {
+          const doc = ctx.get(editorViewCtx).state.doc;
+          if (emittedDoc?.eq(doc)) return;
+          emittedDoc = doc;
+          // Typing of our own since the last change: send it as local (it's an edit).
+          const localWasDirty = localDirty;
+          const origin = takeOrigin();
+          post({ type: "change", noteId: id, markdown: ctx.get(serializerCtx)(doc), origin: origin === "local" && !localWasDirty ? "remote" : origin });
+        });
+      } catch {}
+    },
+    reproject: () => {
+      if (!current()) return;
+      try {
+        ed.action((ctx) => {
+          const doc = ctx.get(editorViewCtx).state.doc;
+          emittedDoc = doc;
+          localDirty = false;
+          remoteDirty = false;
+          post({ type: "change", noteId: id, markdown: ctx.get(serializerCtx)(doc), origin: "reproject" });
+        });
+      } catch {}
+    },
+  });
 }
 
 function focusEnd(): void {
@@ -343,7 +462,7 @@ function focusEnd(): void {
 function setReadOnly(value: boolean): void {
   readOnly = value;
   const v = view();
-  v?.setProps({ editable: () => !readOnly });
+  v?.setProps({ editable: () => !readOnly && !collabLocked });
 }
 
 const actions = createFormatActions(() => editor ?? undefined, {
@@ -546,6 +665,8 @@ function replaceContent(content: string, contentFormat: "markdown" | "html" = "m
 // the app is back. Hand over the last keystrokes now, on our own.
 function onHidden(): void {
   flushNow();
+  // The doc's latest state to the app (kept in SQLite) before the WebView pauses.
+  binding?.persistNow();
   if (viewTimer) sendViewState();
 }
 document.addEventListener("visibilitychange", () => {
@@ -610,6 +731,29 @@ function receive(raw: ToEditor | string): void {
     case "replaceContent":
       if (msg.noteId === noteId) replaceContent(msg.markdown, msg.contentFormat);
       return;
+    case "collabLoaded":
+    case "collabSaved":
+      collabWaiters.get(msg.requestId)?.(msg);
+      return;
+    case "setToken":
+      setRealtimeToken(msg.accessToken);
+      return;
+    case "wake":
+      binding?.wake();
+      return;
+    case "exportHtml": {
+      let html: string | null = null;
+      const v = msg.noteId === noteId ? view() : null;
+      if (v) {
+        try {
+          const box = document.createElement("div");
+          box.appendChild(DOMSerializer.fromSchema(v.state.schema).serializeFragment(v.state.doc.content));
+          html = box.innerHTML;
+        } catch {}
+      }
+      post({ type: "html", noteId: msg.noteId, requestId: msg.requestId, html });
+      return;
+    }
     case "url": {
       const w = urlWaiters.get(msg.requestId);
       urlWaiters.delete(msg.requestId);

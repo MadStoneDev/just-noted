@@ -160,6 +160,57 @@ export interface RoadmapSuggestionInput {
   category: "fix" | "feature";
 }
 
+export type ShareRole = "view" | "edit";
+
+/** A note's sharing, as the owner's share sheet shows it (the web's getUsers). */
+export interface ShareState {
+  shortcode: string | null;
+  users: { username: string; role: ShareRole }[];
+  linkPermission: "off" | "view" | "edit" | "published";
+  /** The owner's plan allows editors (Scribe). */
+  canCollaborate: boolean;
+  /** Named editors allowed on one note; -1 = unlimited. */
+  maxCollaborators: number;
+}
+
+/** A note shared with me (the web's SharedListItem, "granted" / "saved"). */
+export interface SharedItem {
+  shortcode: string;
+  title: string;
+  source: "owned" | "granted" | "saved";
+  noteId?: string;
+  /** The owner's handle ("Anonymous" when the share hides it). */
+  owner?: string;
+  ownerAvatar?: string | null;
+  linkPermission?: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  pinned?: boolean;
+  hidden?: boolean;
+  sortOrder?: number;
+  /** My own tags on it (they show only in Shared). */
+  tagIds?: string[];
+}
+
+/** A note shared with me, opened (the web's getByShortcode). */
+export interface SharedNote {
+  id: string;
+  title: string;
+  content: string;
+  content_format?: string;
+  updated_at?: string;
+  created_at?: string;
+  authorUsername: string;
+  authorAvatar: string | null;
+  canEdit: boolean;
+  /** I'd be an editor, but the owner's plan doesn't include shared editing now. */
+  editBlockedByOwnerPlan?: boolean;
+  shareInfo?: { shortcode: string; linkPermission: string; isAnonymous: boolean };
+}
+
+/** The collab doc's target: the owner's note id, or a recipient's shortcode. */
+export type CollabTarget = { noteId: string } | { shortcode: string };
+
 export function createApiClient(cfg: ClientConfig) {
   const timeoutMs = cfg.timeoutMs ?? 20_000;
 
@@ -251,6 +302,42 @@ export function createApiClient(cfg: ClientConfig) {
     },
     me: {
       plan: () => call<PlanInfo>("GET", "/me/plan"),
+    },
+    /** Server settings the app follows (whether presence channels are private, as on the web). */
+    config: () => call<{ realtime: { privatePresence: boolean } }>("GET", "/config"),
+    sharing: {
+      /** Who has access to my note. */
+      get: (noteId: string) => call<ShareState>("GET", `/notes/${id(noteId)}/share`),
+      /**
+       * Share with a person by email, or change their role. Refusals the web
+       * gives too: 403 UPGRADE_REQUIRED (editors need Scribe), 403
+       * COLLAB_LIMIT (body.limit editors), 404 "No JustNoted account uses that email".
+       */
+      add: (noteId: string, email: string, role: ShareRole) =>
+        call<{ shortcode: string }>("POST", `/notes/${id(noteId)}/share`, { email, role }),
+      /** Change the role of someone who already has access (by handle). */
+      setRole: (noteId: string, username: string, role: ShareRole) =>
+        call<{ shortcode: string }>("POST", `/notes/${id(noteId)}/share`, { username, role }),
+      remove: (noteId: string, username: string) =>
+        call<object>("DELETE", `/notes/${id(noteId)}/share/people?username=${encodeURIComponent(username)}`),
+      /** Everyone and the link. */
+      stop: (noteId: string) => call<object>("DELETE", `/notes/${id(noteId)}/share`),
+    },
+    shared: {
+      list: () => call<{ notes: SharedItem[] }>("GET", "/shared"),
+      get: (shortcode: string) => call<{ note: SharedNote }>("GET", `/shared/${encodeURIComponent(shortcode)}`),
+      /** An editor's save (a projection of the shared doc). */
+      save: (shortcode: string, input: { title: string; content: string; contentFormat?: "markdown" | "html" }) =>
+        call<object>("PATCH", `/shared/${encodeURIComponent(shortcode)}`, input),
+    },
+    collab: {
+      /** state null: the note has no doc yet. A failure is never "no doc". */
+      load: (target: CollabTarget) => {
+        const q = "noteId" in target ? `noteId=${id(target.noteId)}` : `shortcode=${encodeURIComponent(target.shortcode)}`;
+        return call<{ state: string | null }>("GET", `/collab?${q}`);
+      },
+      /** Merged into the stored doc; the answer is the merged state. */
+      save: (target: CollabTarget, state: string) => call<{ state?: string }>("POST", "/collab", { ...target, state }),
     },
     roadmap: {
       /** The caller's voted item ids (the items themselves are read from Supabase under RLS). */
