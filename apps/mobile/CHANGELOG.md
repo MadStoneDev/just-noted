@@ -12,6 +12,7 @@ adds a heading here; each APK build adds its line.
 - Notebook changes refresh your sign-in and try again once, and say plainly when the server can't confirm it.
 - When the server rejects every sign-in, the app no longer refreshes its token every few seconds.
 - Settings › About shows the version, build and commit.
+- Android APK build 2 (prod) from 75527d7, 2026-12-03.
 
 ## 0.4.0 (2026-12-03)
 
