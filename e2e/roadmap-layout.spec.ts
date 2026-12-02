@@ -1,8 +1,44 @@
 import { test, expect, type Page } from "@playwright/test";
+import { seedingEnabled } from "./fixtures/admin";
+import { deleteRoadmapItems, seedRoadmapItems, type SeededRoadmap, type SeedRoadmapItem } from "./fixtures/roadmap";
 
 // Roadmap layout: the page fits the viewport and each list scrolls on its own
-// (lg+ / 1024px: four columns; below: a tab bar over a scroll-snap strip). Guest visitor;
-// relies on the local DB's published roadmap items (Shipped must overflow).
+// (lg+ / 1024px: four columns; below: a tab bar over a scroll-snap strip). Guest visitor.
+//
+// Data: this file seeds its own published items (one per list, plus enough in
+// Shipped to overflow) and deletes them afterwards. The board shows every
+// published row, so other rows (real ones, or a parallel worker's seed) may be
+// on it too: assertions only rely on what we seeded being there — extra rows
+// can only make lists longer, never empty one we filled.
+
+const SHIPPED_COUNT = 24; // well past what fits at 1440x900 or in a full-height tab
+const SEED: SeedRoadmapItem[] = [
+  { status: "under_review", title: "Under review item", body: "Seeded for the roadmap layout spec." },
+  { status: "planned", title: "Planned item", body: "Seeded for the roadmap layout spec.", category: "feature" },
+  { status: "in_progress", title: "In progress item", body: "Seeded for the roadmap layout spec.", category: "fix" },
+  ...Array.from({ length: SHIPPED_COUNT }, (_, i) => ({
+    status: "shipped" as const,
+    title: `Shipped item ${i + 1}`,
+    body: "Seeded so the Shipped list holds more than fits and has to scroll on its own.",
+  })),
+];
+
+let seeded: SeededRoadmap | null = null;
+const titleOf = (status: string) => seeded!.titles[SEED.findIndex((s) => s.status === status)];
+
+test.skip(!seedingEnabled(), "needs the service-role env in .env.e2e to seed roadmap items");
+
+// Runs once per worker that picks up tests from this file (fullyParallel): each
+// worker seeds its own run-scoped items and deletes only those ids.
+test.beforeAll(async () => {
+  if (!seedingEnabled()) return;
+  seeded = await seedRoadmapItems(SEED);
+});
+
+test.afterAll(async () => {
+  if (seeded) await deleteRoadmapItems(seeded.ids);
+  seeded = null;
+});
 
 const LIST = (status: string) => `[data-testid="roadmap-list-${status}"]`;
 const STRIP = '[data-testid="roadmap"] [role="tablist"] + div';
@@ -39,9 +75,13 @@ test.describe("roadmap — desktop", () => {
     );
     expect(new Set(tops).size).toBe(1);
 
+    // Our seeded items are in their lists.
+    for (const s of ALL) await expect(page.locator(LIST(s)).getByText(titleOf(s), { exact: true })).toBeVisible();
+
     const shipped = page.locator(LIST("shipped"));
+    await expect(shipped.getByText(seeded!.titles[SEED.length - 1], { exact: true })).toBeAttached();
     const overflows = await shipped.evaluate((el) => el.scrollHeight > el.clientHeight);
-    expect(overflows, "Shipped should hold more items than fit (seeded data)").toBe(true);
+    expect(overflows, `Shipped should hold more items than fit (${SHIPPED_COUNT} seeded)`).toBe(true);
     const header = page.locator("section#roadmap-panel-shipped").getByText("Shipped", { exact: true });
     const before = (await header.boundingBox())!.y;
     await shipped.hover();
@@ -84,7 +124,10 @@ test.describe("roadmap — tablet (768)", () => {
     await openRoadmap(page);
     expect(await pageScrolls(page)).toEqual({ doc: false, root: false });
     await expect(page.getByRole("tab")).toHaveCount(4);
+    // Opens on In progress: it's the preferred list whenever it has items, and we
+    // seeded one there (other rows can only add to it), so this is deterministic.
     await expect(page.getByRole("tab", { name: /In progress/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(LIST("in_progress")).getByText(titleOf("in_progress"), { exact: true })).toBeInViewport();
 
     const width = await page.locator(STRIP).evaluate((el) => el.clientWidth);
     const panel = page.getByRole("tabpanel", { name: /In progress/ });
@@ -115,10 +158,12 @@ test.describe("roadmap — phone", () => {
     for (const t of await tabs.all()) await expect(t).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("tab", { name: /Shipped\s*\d+/ })).toBeVisible();
 
-    // Opens on In progress (seeded data has items there), panel in view.
+    // Opens on In progress (preferred whenever non-empty; we seeded an item
+    // there), panel in view with our item on it.
     const inProgress = page.getByRole("tab", { name: /In progress/ });
     await expect(inProgress).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tabpanel", { name: /In progress/ })).toBeInViewport({ ratio: 0.9 });
+    await expect(page.locator(LIST("in_progress")).getByText(titleOf("in_progress"), { exact: true })).toBeInViewport();
 
     const barBefore = await page.getByRole("tablist").boundingBox();
 
@@ -126,6 +171,7 @@ test.describe("roadmap — phone", () => {
     await page.getByRole("tab", { name: /Shipped/ }).click();
     await expect(page.getByRole("tab", { name: /Shipped/ })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tabpanel", { name: /Shipped/ })).toBeInViewport({ ratio: 0.9 });
+    await expect(page.locator(LIST("shipped")).getByText(titleOf("shipped"), { exact: true })).toBeAttached();
     expect(await page.getByRole("tablist").boundingBox()).toEqual(barBefore); // no layout shift
 
     // The list scrolls vertically on its own; the tab bar stays put.
@@ -138,7 +184,9 @@ test.describe("roadmap — phone", () => {
     await page.locator(STRIP).evaluate((el) => el.scrollTo({ left: 0 }));
     await expect(page.getByRole("tab", { name: /Under review/ })).toHaveAttribute("aria-selected", "true");
     // The strip may still be settling (snap / smooth scroll): wait for it.
-    await expect.poll(() => scrollLeft(page)).toBe(0);
+    // Chromium's mobile emulation sometimes leaves a snapped strip 1–2 px off
+    // its snap point (sub-pixel layout); the first list is in view either way.
+    await expect.poll(() => scrollLeft(page)).toBeLessThanOrEqual(2);
 
     // Keyboard: arrows move focus + selection (roving tabindex), End/Home jump.
     await page.getByRole("tab", { name: /Under review/ }).focus();

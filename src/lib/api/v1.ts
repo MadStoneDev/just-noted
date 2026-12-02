@@ -155,3 +155,18 @@ export function shareStatus(r: { success?: boolean; error?: string }): number {
   if (/not found|no .*account|permission/i.test(e)) return 404;
   return 500;
 }
+
+/**
+ * HTTP status for a chat result (the web's chatActions answers): no session
+ * 401; no access or a read-only chat 403; sending too fast 429; a bad
+ * message or file 400; else 500.
+ */
+export function chatStatus(r: { success?: boolean; ok?: boolean; error?: string }): number {
+  if (r.success || r.ok) return 200;
+  const e = r.error ?? "";
+  if (/^sign in/i.test(e)) return 401;
+  if (/access|read-only|can't edit/i.test(e)) return 403;
+  if (/too fast/i.test(e)) return 429;
+  if (/empty|too long|too large|supported|invalid|didn't complete/i.test(e)) return 400;
+  return 500;
+}

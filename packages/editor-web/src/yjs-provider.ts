@@ -12,6 +12,20 @@ import {
 } from "y-protocols/awareness";
 import type { RealtimeChannel } from "@supabase/realtime-js";
 
+/**
+ * How to join the note's channel. `private`: join `yjs:<noteId>` as a private
+ * channel (Realtime RLS decides who gets in: migration 20261203000001; the
+ * owner and share recipients listen, editors send). Both clients take it from
+ * the same server setting (NEXT_PUBLIC_PRIVATE_REALTIME, GET /api/v1/config),
+ * so a phone and a browser always meet in the same channel. `beforeJoin`: runs
+ * before the join (e.g. putting the user's access token on the socket, which
+ * a private join needs).
+ */
+export interface YjsJoinOptions {
+  private?: boolean;
+  beforeJoin?: () => Promise<unknown>;
+}
+
 /** What the provider needs from a Supabase client or a RealtimeClient. */
 export interface RealtimeLike {
   channel(name: string, opts?: { config?: Record<string, unknown> }): RealtimeChannel;
@@ -52,14 +66,16 @@ export class YjsRealtimeProvider {
   private othersResolve: ((n: number) => void) | null = null;
   private othersPromise: Promise<number>;
 
-  constructor(roomKey: string, doc: Y.Doc, awareness: Awareness, client: RealtimeLike) {
+  private destroyed = false;
+
+  constructor(roomKey: string, doc: Y.Doc, awareness: Awareness, client: RealtimeLike, join: YjsJoinOptions = {}) {
     this.supabase = client;
     this.doc = doc;
     this.awareness = awareness;
     this.presenceKey = `${doc.clientID}`;
     this.othersPromise = new Promise((r) => (this.othersResolve = r));
     this.channel = this.supabase.channel(`yjs:${roomKey}`, {
-      config: { broadcast: { self: false }, presence: { key: this.presenceKey } },
+      config: { broadcast: { self: false }, presence: { key: this.presenceKey }, private: !!join.private },
     });
 
     // Local doc changes → broadcast. Skip updates we applied from a peer
@@ -94,14 +110,19 @@ export class YjsRealtimeProvider {
         const others = Object.keys(this.channel.presenceState()).filter((k) => k !== this.presenceKey).length;
         this.othersResolve(others);
         this.othersResolve = null;
-      })
-      .subscribe((status: string) => {
+      });
+    const subscribe = () => {
+      if (this.destroyed) return;
+      this.channel.subscribe((status: string) => {
         if (status === "SUBSCRIBED") {
           this.onSubscribed?.();
           this.syncState();
           void this.channel.track({ at: Date.now() }).catch(() => {});
         }
       });
+    };
+    if (join.beforeJoin) void join.beforeJoin().catch(() => {}).then(subscribe);
+    else subscribe();
 
     // Broadcast (broadcast!) has no replay: a backgrounded/throttled tab misses
     // updates while it's asleep. On revival, re-exchange full state so the CRDT
@@ -170,6 +191,7 @@ export class YjsRealtimeProvider {
   }
 
   destroy() {
+    this.destroyed = true;
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onRevive);
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", this.onRevive);

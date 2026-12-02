@@ -198,3 +198,102 @@ export function parseCollabTarget(v: { noteId?: unknown; shortcode?: unknown }):
   }
   return { ok: false, error: "noteId or shortcode required" };
 }
+
+/**
+ * PUT /api/v1/notes/:id/share/link: the link's settings, as the web's share
+ * sheet saves them. `password`: absent keeps the current one, null removes
+ * it, text sets it. `expiresAt`: an ISO time, or null for never.
+ */
+export interface ShareLinkInput {
+  linkPermission: "off" | "view" | "edit";
+  isAnonymous: boolean;
+  password?: string | null;
+  expiresAt: string | null;
+}
+export function parseShareLink(b: Body | undefined): Parsed<ShareLinkInput> {
+  if (!b) return { ok: false, error: "Invalid body" };
+  if (b.linkPermission !== "off" && b.linkPermission !== "view" && b.linkPermission !== "edit") {
+    return { ok: false, error: "Invalid linkPermission" };
+  }
+  if (b.isAnonymous !== undefined && typeof b.isAnonymous !== "boolean") return { ok: false, error: "Invalid isAnonymous" };
+  const out: ShareLinkInput = { linkPermission: b.linkPermission, isAnonymous: b.isAnonymous === true, expiresAt: null };
+  if (b.password !== undefined) {
+    if (b.password !== null && typeof b.password !== "string") return { ok: false, error: "Invalid password" };
+    if (typeof b.password === "string" && b.password.length > 200) return { ok: false, error: "Invalid password" };
+    out.password = b.password === "" ? null : (b.password as string | null);
+  }
+  if (b.expiresAt !== undefined && b.expiresAt !== null) {
+    if (typeof b.expiresAt !== "string" || Number.isNaN(Date.parse(b.expiresAt))) return { ok: false, error: "Invalid expiresAt" };
+    out.expiresAt = new Date(b.expiresAt).toISOString();
+  }
+  return { ok: true, value: out };
+}
+
+/** PATCH /api/v1/shared/:shortcode/prefs {source, pinned?, hidden?}: my own view of a shared note. */
+export function parseSharedPrefs(
+  b: Body | undefined,
+): Parsed<{ source: "granted" | "saved"; pinned?: boolean; hidden?: boolean }> {
+  if (!b) return { ok: false, error: "Invalid body" };
+  if (b.source !== "granted" && b.source !== "saved") return { ok: false, error: "Invalid source" };
+  if (b.pinned !== undefined && typeof b.pinned !== "boolean") return { ok: false, error: "Invalid pinned" };
+  if (b.hidden !== undefined && typeof b.hidden !== "boolean") return { ok: false, error: "Invalid hidden" };
+  if (b.pinned === undefined && b.hidden === undefined) return { ok: false, error: "Nothing to change" };
+  // Saved notes are removed, never hidden (the web's rule).
+  if (b.hidden !== undefined && b.source === "saved") return { ok: false, error: "Saved notes can't be hidden" };
+  return { ok: true, value: { source: b.source, pinned: b.pinned as boolean | undefined, hidden: b.hidden as boolean | undefined } };
+}
+
+/** PUT /api/v1/shared/order {source, shortcodes}: my manual order for one list. */
+export function parseSharedOrder(b: Body | undefined): Parsed<{ source: "granted" | "saved"; shortcodes: string[] }> {
+  if (!b) return { ok: false, error: "Invalid body" };
+  if (b.source !== "granted" && b.source !== "saved") return { ok: false, error: "Invalid source" };
+  if (!Array.isArray(b.shortcodes) || b.shortcodes.length > 500 || !b.shortcodes.every(isShortcode)) {
+    return { ok: false, error: "Invalid shortcodes" };
+  }
+  return { ok: true, value: { source: b.source, shortcodes: b.shortcodes as string[] } };
+}
+
+/** A chat message's quote of the note (Yjs relative positions + the quoted text). */
+export interface ChatAnchorInput {
+  relStart: string;
+  relEnd: string;
+  quote: string;
+}
+function parseAnchor(v: unknown): Parsed<ChatAnchorInput | null> {
+  if (v === undefined || v === null) return { ok: true, value: null };
+  if (typeof v !== "object" || Array.isArray(v)) return { ok: false, error: "Invalid anchor" };
+  const a = v as Body;
+  const ok = (x: unknown, max: number) => typeof x === "string" && x.length > 0 && x.length <= max;
+  if (!ok(a.relStart, 2000) || !ok(a.relEnd, 2000) || !ok(a.quote, 2000)) return { ok: false, error: "Invalid anchor" };
+  return { ok: true, value: { relStart: a.relStart as string, relEnd: a.relEnd as string, quote: a.quote as string } };
+}
+
+/**
+ * POST /api/v1/notes/:id/chat: a text message {body, anchor?}, or an
+ * uploaded attachment {key, kind, mime, size?, body?} (after POST …/chat/media).
+ * Lengths and the media allowlist are the web's (chatActions, lib/chat-media).
+ */
+export type ChatSendInput =
+  | { type: "text"; body: string; anchor: ChatAnchorInput | null }
+  | { type: "media"; key: string; kind: string; mime: string; size: number | null; body: string | null };
+export function parseChatSend(b: Body | undefined): Parsed<ChatSendInput> {
+  if (!b) return { ok: false, error: "Invalid body" };
+  if (b.key !== undefined) {
+    if (typeof b.key !== "string" || typeof b.kind !== "string" || typeof b.mime !== "string") return { ok: false, error: "Invalid upload" };
+    if (b.body !== undefined && b.body !== null && typeof b.body !== "string") return { ok: false, error: "Invalid body" };
+    const size = typeof b.size === "number" && Number.isFinite(b.size) ? b.size : null;
+    return { ok: true, value: { type: "media", key: b.key, kind: b.kind, mime: b.mime, size, body: (b.body as string | null | undefined) ?? null } };
+  }
+  if (typeof b.body !== "string") return { ok: false, error: "Message is empty" };
+  const anchor = parseAnchor(b.anchor);
+  if (!anchor.ok) return anchor;
+  return { ok: true, value: { type: "text", body: b.body, anchor: anchor.value } };
+}
+
+/** POST /api/v1/notes/:id/chat/media {kind, mime, size}: ask for an upload URL. */
+export function parseChatMediaRequest(b: Body | undefined): Parsed<{ kind: string; mime: string; size: number }> {
+  if (!b || typeof b.kind !== "string" || typeof b.mime !== "string" || typeof b.size !== "number") {
+    return { ok: false, error: "Invalid upload" };
+  }
+  return { ok: true, value: { kind: b.kind, mime: b.mime, size: b.size } };
+}

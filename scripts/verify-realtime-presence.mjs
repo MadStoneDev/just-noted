@@ -1,10 +1,12 @@
-// Verify private-channel authorization for presence against our self-hosted
-// Realtime (step 1 of the rollout). Proves a participant can join
-// presence:<noteId> while a non-participant is denied.
+// Verify private-channel authorization against our self-hosted Realtime:
+// presence:<noteId> (who's in the note) and yjs:<noteId> (live editing).
+// Proves a participant can join both while a non-participant is denied.
 //
-// Prereqs: apply supabase/migrations/20261003000000_realtime_presence_authz.sql
-// AND 20261202000000_presence_broadcast_read.sql (Realtime v2.1xx authorises a
-// private join on broadcast read; without the second one everyone is refused).
+// Prereqs: apply supabase/migrations/20261003000000_realtime_presence_authz.sql,
+// 20261202000000_presence_broadcast_read.sql (Realtime v2.1xx authorises a
+// private join on broadcast read; without it everyone is refused),
+// 20261203000000_realtime_role_grants.sql and, for the yjs checks,
+// 20261203000001_yjs_private_channels.sql.
 // Creds come ONLY from env vars (never paste them). Needs @supabase/supabase-js
 // (already a dependency).
 //
@@ -15,7 +17,9 @@
 //   RT_PARTICIPANT_PASSWORD
 //   RT_OUTSIDER_EMAIL         a user who CANNOT access RT_NOTE_ID
 //   RT_OUTSIDER_PASSWORD
-//   RT_NOTE_ID                a note id the participant can access
+//   RT_NOTE_ID                a note id the participant can access (owner,
+//                             or shared with them as Can edit, for the yjs
+//                             send check)
 // Optional:
 //   RT_TRASHED_NOTE_ID        a note the participant owns but has trashed
 //   RT_PUBLIC_NOTE_ID         a note with a public link that the OUTSIDER is not
@@ -38,13 +42,13 @@ const TRASHED_NOTE_ID = process.env.RT_TRASHED_NOTE_ID || null;
 
 // Try to join presence:<noteId> as a signed-in user. Resolves to the terminal
 // subscribe status: "SUBSCRIBED" (allowed) or "CHANNEL_ERROR"/"TIMED_OUT" (denied).
-async function tryJoin(email, password, noteId) {
+async function tryJoin(email, password, noteId, prefix = "presence") {
   const supabase = createClient(URL, ANON, { auth: { persistSession: false } });
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error || !data.session) throw new Error(`sign-in failed for ${email}: ${error?.message}`);
   await supabase.realtime.setAuth(data.session.access_token);
 
-  const channel = supabase.channel(`presence:${noteId}`, {
+  const channel = supabase.channel(`${prefix}:${noteId}`, {
     config: { presence: { key: data.user.id }, private: true },
   });
 
@@ -93,6 +97,16 @@ const expect = (label, actual, wanted) => {
     console.log("· (set RT_TRASHED_NOTE_ID to also check the trashed-note case)");
   }
 
-  console.log(`\n${allOk ? "PASS — private presence authorization works." : "FAIL — see above."}`);
+  // Live editing (yjs:<noteId>): the same people as presence.
+  allOk &= expect("participant can join the note's live-editing channel", await tryJoin(pEmail, pPass, NOTE_ID, "yjs"), "SUBSCRIBED");
+  allOk &= expect("non-participant is denied live editing", await tryJoin(oEmail, oPass, NOTE_ID, "yjs"), "CHANNEL_ERROR");
+  if (PUBLIC_NOTE_ID) {
+    allOk &= expect("a public link doesn't admit an outsider to live editing", await tryJoin(oEmail, oPass, PUBLIC_NOTE_ID, "yjs"), "CHANNEL_ERROR");
+  }
+  if (TRASHED_NOTE_ID) {
+    allOk &= expect("trashed note blocks live editing for the owner too", await tryJoin(pEmail, pPass, TRASHED_NOTE_ID, "yjs"), "CHANNEL_ERROR");
+  }
+
+  console.log(`\n${allOk ? "PASS — private presence and live-editing authorization work." : "FAIL — see above."}`);
   process.exit(allOk ? 0 : 1);
 })().catch((e) => { console.error("Error:", e.message); process.exit(2); });

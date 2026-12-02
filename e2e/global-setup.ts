@@ -4,12 +4,13 @@ import crypto from "node:crypto";
 import { request } from "@playwright/test";
 import {
   adminClient,
-  hasAdminEnv,
   purgeStaleTestUsers,
   purgeTestUser,
   SEED_FILE,
+  seedingEnabled,
   TEST_EMAIL_DOMAIN,
 } from "./fixtures/admin";
+import { purgeSeededRoadmapItems } from "./fixtures/roadmap";
 import type { SeedState, SeededAccount } from "./fixtures/auth";
 
 import { productionHosts, validateE2EEnv, hasE2EEnvFile, e2eFileEnv } from "./fixtures/env";
@@ -53,12 +54,6 @@ async function assertAppNotProduction(base: string): Promise<void> {
   }
 }
 
-function seedingEnabled(): boolean {
-  if (process.env.E2E_SEED === "0") return false;
-  if (process.env.CI && process.env.E2E_SEED !== "1") return false;
-  return hasAdminEnv();
-}
-
 async function seed(): Promise<void> {
   fs.rmSync(SEED_FILE, { force: true });
   if (!seedingEnabled()) {
@@ -68,6 +63,10 @@ async function seed(): Promise<void> {
   const db = adminClient();
   const stale = await purgeStaleTestUsers();
   if (stale) console.log(`[e2e seed] removed ${stale} stale test account(s)`);
+  // Roadmap specs seed their own items per spec (fixtures/roadmap.ts); this only
+  // clears leftovers from a crashed run.
+  const staleItems = await purgeSeededRoadmapItems();
+  if (staleItems) console.log(`[e2e seed] removed ${staleItems} stale roadmap item(s)`);
 
   const runId = crypto.randomBytes(3).toString("hex");
   const created: string[] = [];

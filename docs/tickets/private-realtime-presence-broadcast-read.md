@@ -93,3 +93,12 @@ still decides every row). Apply it in production, then re-run the check.
 After applying it, `scripts/verify-realtime-presence.mjs` passed against
 production (2026-12-03): participant admitted; outsider, public-link outsider
 and trashed note refused. Remaining: turn on `NEXT_PUBLIC_PRIVATE_REALTIME`.
+
+## Live-editing channels (2026-12-03)
+
+`yjs:<noteId>` is private too now, on the same flag: migration
+`20261203000001_yjs_private_channels.sql` (join/listen: the presence rule;
+send: `can_edit_note_live`, editors only). Apply it in production **before**
+deploying the web build that joins `yjs:` privately (with the flag already
+on, that build's live editing is refused until the policies exist). Then run
+`scripts/verify-realtime-presence.mjs` again: it now checks `yjs:` as well.

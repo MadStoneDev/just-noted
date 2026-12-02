@@ -14,7 +14,7 @@
 import type { ActiveState } from "./active-state";
 
 /** Bump when a message changes shape. The app refuses a bundle with another version. */
-export const BRIDGE_VERSION = 4;
+export const BRIDGE_VERSION = 5;
 
 export interface EditorTheme {
   scheme: "light" | "dark";
@@ -81,12 +81,23 @@ export interface CollabConfig {
   roomKey: string;
   /** Shown on this person's caret to others: the web's handle and colour (colorForUser). */
   user: { name: string; color: string };
-  realtime: { url: string; apiKey: string; accessToken: string | null };
+  /**
+   * `private`: join `yjs:<id>` as a private channel (the server's
+   * NEXT_PUBLIC_PRIVATE_REALTIME, read from GET /api/v1/config), as the web does.
+   */
+  realtime: { url: string; apiKey: string; accessToken: string | null; private?: boolean };
   /**
    * While the doc can't be loaded: stay editable (the owner: its saves are
    * conflict-checked) or lock (a recipient).
    */
   editableWhileUnavailable: boolean;
+}
+
+/** A chat message's quote of the note: Yjs relative positions (base64) and the quoted text (the web's NoteAnchor). */
+export interface ChatAnchor {
+  relStart: string;
+  relEnd: string;
+  quote: string;
 }
 
 /** App → editor. */
@@ -116,6 +127,10 @@ export type ToEditor =
   | { type: "wake" }
   /** The note as HTML (PDF and print): answered with `html`. */
   | { type: "exportHtml"; noteId: string; requestId: string }
+  /** Chat: the selection as a quote (answered with `anchor`; null when nothing's selected or the note isn't live). */
+  | { type: "captureAnchor"; noteId: string; requestId: string }
+  /** Chat: select and scroll to a quote (answered with `anchorShown`). */
+  | { type: "showAnchor"; noteId: string; requestId: string; anchor: ChatAnchor }
   | { type: "command"; noteId: string; command: FormatCommand }
   | { type: "flush"; noteId: string; requestId: string }
   | { type: "theme"; theme: EditorTheme }
@@ -157,6 +172,10 @@ export type FromEditor =
   | { type: "collabLoad"; noteId: string; requestId: string }
   /** Save the doc's full state (answer with `collabSaved`). */
   | { type: "collabSave"; noteId: string; requestId: string; state: string }
+  /** The answer to `captureAnchor`. */
+  | { type: "anchor"; noteId: string; requestId: string; anchor: ChatAnchor | null }
+  /** The answer to `showAnchor`: false when the quoted text can't be found any more. */
+  | { type: "anchorShown"; noteId: string; requestId: string; ok: boolean }
   /** The answer to `exportHtml`: the note's body as HTML (null: not that note). */
   | { type: "html"; noteId: string; requestId: string; html: string | null }
   /** Collaboration status: binding, bound (live), or the doc can't be loaded (retrying). */
@@ -204,6 +223,8 @@ const FROM_TYPES = new Set([
   "collabSave",
   "collabState",
   "html",
+  "anchor",
+  "anchorShown",
   "error",
 ]);
 

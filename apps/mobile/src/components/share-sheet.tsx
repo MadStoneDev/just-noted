@@ -5,8 +5,9 @@
 // rules and plan limits are the web's: editors need Scribe, and the plan caps
 // how many. Sharing needs a connection and says so.
 //
-// The link settings (public link, password, expiry) stay on the website; a
-// note shared with people has a link they can open, which "Copy link" copies.
+// Below the people: the link's settings (ShareLinkSettings, the web's "Anyone
+// with the link": access level, password, expiry, hide my name). A note shared
+// only with people still has a link they can open, which "Copy link" copies.
 import type { ShareRole, ShareState } from "@justnoted/api-client";
 import type { CombinedNote } from "@justnoted/core";
 import * as Clipboard from "expo-clipboard";
@@ -15,6 +16,8 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { BottomSheet } from "@/components/bottom-sheet";
 import { confirm, showAlert } from "@/components/dialog";
 import { IconCopy, IconUserPlus, IconX } from "@/components/icons";
+import { ShareLinkSettings } from "@/components/share-link-settings";
+import { linkSaveInput, viewsLabel, type LinkDraft } from "@/collab/link-rules";
 import { sharesChanged } from "@/collab/use-collab";
 import { shareErrorText, shareLink } from "@/collab/share-rules";
 import * as haptics from "@/lib/haptics";
@@ -103,6 +106,21 @@ export function ShareSheet({ note, visible, onClose }: { note: CombinedNote; vis
     await after(r);
   };
 
+  const saveLink = async (d: LinkDraft): Promise<boolean> => {
+    if (!accountId || busy) return false;
+    setBusy("link");
+    const r = await accountApi(accountId).sharing.setLink(note.id, linkSaveInput(d));
+    setBusy(null);
+    if (!r.ok) {
+      const offline = r.status === 0 || r.status >= 500;
+      showAlert("Couldn't change the link", offline ? "Sharing needs a connection. Try again when you're online." : shareErrorText(r.error ?? "", r.body));
+      return false;
+    }
+    sharesChanged(note.id);
+    setInfo(r);
+    return true;
+  };
+
   const copyLink = async () => {
     if (!info?.shortcode) return;
     await Clipboard.setStringAsync(shareLink(info.shortcode));
@@ -122,6 +140,7 @@ export function ShareSheet({ note, visible, onClose }: { note: CombinedNote; vis
           </Text>
           {busy || (!info && !loadError) ? <ActivityIndicator size="small" color={theme.colors.accentText} /> : null}
         </View>
+        {info?.shortcode ? <Text style={s.views}>{viewsLabel(info.viewCount)}</Text> : null}
 
         {loadError ? (
           <Text style={s.hint}>{loadError}</Text>
@@ -165,7 +184,7 @@ export function ShareSheet({ note, visible, onClose }: { note: CombinedNote; vis
             </View>
             {!canEditRole ? <Text style={s.hint}>Editing together is a Scribe feature. Upgrade in Settings › Plan & usage on the website.</Text> : null}
 
-            <ScrollView style={{ maxHeight: 300 }} keyboardShouldPersistTaps="handled">
+            <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled">
               {info && info.users.length === 0 ? <Text style={s.hint}>Not shared with anyone yet.</Text> : null}
               {info?.users.map((u) => (
                 <View key={u.username} style={s.person}>
@@ -186,6 +205,7 @@ export function ShareSheet({ note, visible, onClose }: { note: CombinedNote; vis
                   </Pressable>
                 </View>
               ))}
+              {info ? <ShareLinkSettings info={info} busy={!!busy} onSave={saveLink} /> : null}
             </ScrollView>
 
             {shared ? (
@@ -212,6 +232,7 @@ const styles = ({ colors, space, type, radius }: Theme) =>
   StyleSheet.create({
     head: { flexDirection: "row", alignItems: "center", gap: space.sm, marginBottom: space.md },
     title: { flex: 1, color: colors.ink, fontSize: type.title, fontWeight: "700" },
+    views: { color: colors.ink4, fontSize: type.meta, marginTop: -space.sm, marginBottom: space.sm },
     hint: { color: colors.ink3, fontSize: type.meta, marginVertical: space.sm },
     addRow: { flexDirection: "row", gap: space.sm, alignItems: "center" },
     input: {

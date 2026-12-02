@@ -25,8 +25,15 @@ import type { Node as ProseNode } from "@milkdown/prose/model";
 import { RealtimeClient } from "@supabase/realtime-js";
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
-import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from "y-prosemirror";
-import type { CollabConfig } from "../bridge";
+import { TextSelection } from "@milkdown/prose/state";
+import {
+  absolutePositionToRelativePosition,
+  relativePositionToAbsolutePosition,
+  updateYFragment,
+  yXmlFragmentToProseMirrorRootNode,
+  ySyncPluginKey,
+} from "y-prosemirror";
+import type { ChatAnchor, CollabConfig } from "../bridge";
 import { collabDocIsBlank, COLLAB_FRAGMENT } from "../collab-doc";
 import { seedCollabDoc } from "../collab-seed";
 import { YjsRealtimeProvider, type RealtimeLike } from "../yjs-provider";
@@ -60,6 +67,8 @@ export function unb64(s: string): Uint8Array {
 /** One Realtime socket for the WebView's lifetime (it outlives note switches). */
 let realtime: RealtimeClient | null = null;
 let realtimeKey = "";
+/** The last setAuth: a private join waits for it, so it carries the token. */
+let authDone: Promise<unknown> = Promise.resolve();
 export function realtimeFor(cfg: CollabConfig["realtime"]): RealtimeClient {
   const key = `${cfg.url}|${cfg.apiKey}`;
   if (!realtime || realtimeKey !== key) {
@@ -69,11 +78,11 @@ export function realtimeFor(cfg: CollabConfig["realtime"]): RealtimeClient {
     realtime = new RealtimeClient(`${cfg.url.replace(/\/$/, "")}/realtime/v1`, { params: { apikey: cfg.apiKey } });
     realtimeKey = key;
   }
-  if (cfg.accessToken) void Promise.resolve(realtime.setAuth(cfg.accessToken)).catch(() => {});
+  if (cfg.accessToken) authDone = Promise.resolve(realtime.setAuth(cfg.accessToken)).catch(() => {});
   return realtime;
 }
 export function setRealtimeToken(token: string | null): void {
-  if (realtime && token) void Promise.resolve(realtime.setAuth(token)).catch(() => {});
+  if (realtime && token) authDone = Promise.resolve(realtime.setAuth(token)).catch(() => {});
 }
 
 export class CollabBinding {
@@ -148,6 +157,70 @@ export class CollabBinding {
       .catch(() => {});
   }
 
+  /**
+   * The selection as a chat quote (the web's captureAnchor in
+   * milkdown-editor.tsx): Yjs relative positions, which survive everyone's
+   * edits, and the text (up to 300 characters) shown when they no longer
+   * resolve. Null: not live yet, or nothing selected.
+   */
+  captureAnchor(): ChatAnchor | null {
+    const doc = this.doc;
+    if (!doc || !this.ready) return null;
+    let out: ChatAnchor | null = null;
+    try {
+      this.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const st = view.state;
+        const { from, to } = st.selection;
+        if (from === to) return;
+        const ys = ySyncPluginKey.getState(st) as { type?: Y.XmlFragment; binding?: { mapping: unknown } } | undefined;
+        if (!ys?.type || !ys.binding?.mapping) return;
+        const mapping = ys.binding.mapping as Parameters<typeof absolutePositionToRelativePosition>[2];
+        const quote = (st.doc.textBetween(from, to, " ") || "").trim().slice(0, 300);
+        if (!quote) return;
+        out = {
+          relStart: b64(Y.encodeRelativePosition(absolutePositionToRelativePosition(from, ys.type, mapping))),
+          relEnd: b64(Y.encodeRelativePosition(absolutePositionToRelativePosition(to, ys.type, mapping))),
+          quote,
+        };
+      });
+    } catch {}
+    return out;
+  }
+
+  /** Select and scroll to a quote, with a brief highlight (the web's scrollToAnchor). False: it can't be found any more. */
+  scrollToAnchor(a: ChatAnchor): boolean {
+    const doc = this.doc;
+    if (!doc || !this.ready) return false;
+    let ok = false;
+    try {
+      this.editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const st = view.state;
+        const ys = ySyncPluginKey.getState(st) as { type?: Y.XmlFragment; binding?: { mapping: unknown } } | undefined;
+        if (!ys?.type || !ys.binding?.mapping) return;
+        const mapping = ys.binding.mapping as Parameters<typeof relativePositionToAbsolutePosition>[3];
+        const s = relativePositionToAbsolutePosition(doc, ys.type, Y.decodeRelativePosition(unb64(a.relStart)), mapping);
+        const e = relativePositionToAbsolutePosition(doc, ys.type, Y.decodeRelativePosition(unb64(a.relEnd)), mapping);
+        if (s == null || e == null) return;
+        const lo = Math.min(s, e);
+        const hi = Math.max(s, e);
+        view.dispatch(st.tr.setSelection(TextSelection.create(st.doc, lo, hi)).scrollIntoView());
+        try {
+          const at = view.domAtPos(lo);
+          const node = at?.node as Node | undefined;
+          const el = (node?.nodeType === 3 ? node.parentElement : node) as HTMLElement | null;
+          if (el) {
+            el.classList.add("anchor-flash");
+            setTimeout(() => el.classList.remove("anchor-flash"), 1600);
+          }
+        } catch {}
+        ok = true;
+      });
+    } catch {}
+    return ok;
+  }
+
   destroy(): void {
     if (this.cancelled) return;
     // Flush the final state (only if it was ever ready).
@@ -177,7 +250,11 @@ export class CollabBinding {
       const awareness = new Awareness(doc);
       awareness.setLocalStateField("user", { name: this.cfg.user.name, color: this.cfg.user.color });
       const client = realtimeFor(this.cfg.realtime) as unknown as RealtimeLike;
-      this.provider = new YjsRealtimeProvider(this.cfg.roomKey, doc, awareness, client);
+      const priv = !!this.cfg.realtime.private;
+      this.provider = new YjsRealtimeProvider(this.cfg.roomKey, doc, awareness, client, {
+        private: priv,
+        beforeJoin: priv ? () => authDone : undefined,
+      });
       editor.action((ctx) => {
         this.service = ctx.get(collabServiceCtx) as unknown as CollabBinding["service"];
         this.service!.bindDoc(doc).setAwareness(awareness); // connected only once ready

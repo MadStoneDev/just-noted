@@ -11,6 +11,9 @@
 //    back): edit taken away → read-only at once; access removed → closed.
 //  - My tags on shared notes live here only (shared_note_tags, mine under
 //    RLS), as on the web: they never show in the Notes list's tag filter.
+//  - Pin, hide and my manual order (the web's recipient organisation) change
+//    my own view only: optimistic, through /api/v1/shared/:shortcode/prefs and
+//    /api/v1/shared/order, rolled back if the server refuses (or I'm offline).
 
 import type { SharedItem, SharedNote } from "@justnoted/api-client";
 import type { CombinedNote } from "@justnoted/core";
@@ -20,7 +23,7 @@ import { accountClient } from "@/lib/supabase";
 import { accountApi } from "@/sync/api";
 import { useNotes } from "@/sync/notes-provider";
 import type { EditorAdapter } from "@/editor/note-editor";
-import { sharedNoteAsCombined, sharedOpenState, sortSharedItems } from "./shared-rules";
+import { patchShared, sharedNoteAsCombined, sharedOpenState, sharedWithMe } from "./shared-rules";
 import { CollabHost } from "./collab-host";
 import type { MetaStore } from "./collab-store";
 
@@ -50,6 +53,11 @@ export interface SharedNotesApi {
   /** My tags on a shared note (they show only in Shared). */
   tagIdsFor: (shortcode: string) => string[];
   setTag: (shortcode: string, tagId: string, on: boolean) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Pin / hide in my own view (hide: "With me" notes only). */
+  setPinned: (item: SharedItem, pinned: boolean) => Promise<{ ok: true } | { ok: false; error: string }>;
+  setHidden: (item: SharedItem, hidden: boolean) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** My manual order for one list: the new items (optimistic) and the order to save. */
+  reorder: (source: "granted" | "saved", order: string[], next: SharedItem[]) => Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 const Ctx = createContext<SharedNotesApi | null>(null);
@@ -100,7 +108,7 @@ export function SharedNotesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setActive(null);
     setNote(null);
-    setItems(sortSharedItems(readJson<SharedItem[]>(meta.get(LIST_KEY)) ?? []));
+    setItems(sharedWithMe(readJson<SharedItem[]>(meta.get(LIST_KEY)) ?? []));
   }, [accountId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refresh = useCallback(async () => {
@@ -112,7 +120,7 @@ export function SharedNotesProvider({ children }: { children: ReactNode }) {
       setStale(true);
       return;
     }
-    const list = sortSharedItems(r.notes ?? []);
+    const list = sharedWithMe(r.notes ?? []);
     setStale(false);
     setItems(list);
     meta.set(LIST_KEY, JSON.stringify(list));
@@ -288,9 +296,45 @@ export function SharedNotesProvider({ children }: { children: ReactNode }) {
     [accountId, items, meta],
   );
 
+  // ── Pin, hide, my order ────────────────────────────────────────────────
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const optimistic = useCallback(
+    async (next: SharedItem[], send: () => Promise<{ ok: boolean; status: number; error?: string }>): Promise<{ ok: true } | { ok: false; error: string }> => {
+      if (!accountId) return { ok: false, error: "Sign in first." };
+      const before = itemsRef.current;
+      setItems(next);
+      const r = await send();
+      if (!r.ok) {
+        setItems(before);
+        const offline = r.status === 0 || r.status >= 500;
+        return { ok: false, error: offline ? "This needs a connection. Try again when you're online." : r.error || "Couldn't change it." };
+      }
+      meta.set(LIST_KEY, JSON.stringify(next));
+      return { ok: true };
+    },
+    [accountId, meta],
+  );
+  const setPinned = useCallback(
+    (item: SharedItem, pinned: boolean) => {
+      const source = item.source === "saved" ? "saved" : "granted";
+      return optimistic(patchShared(itemsRef.current, item, { pinned }), () => accountApi(accountId!).shared.setPrefs(item.shortcode, { source, pinned }));
+    },
+    [optimistic, accountId],
+  );
+  const setHidden = useCallback(
+    (item: SharedItem, hidden: boolean) =>
+      optimistic(patchShared(itemsRef.current, item, { hidden }), () => accountApi(accountId!).shared.setPrefs(item.shortcode, { source: "granted", hidden })),
+    [optimistic, accountId],
+  );
+  const reorder = useCallback(
+    (source: "granted" | "saved", order: string[], next: SharedItem[]) => optimistic(next, () => accountApi(accountId!).shared.order(source, order)),
+    [optimistic, accountId],
+  );
+
   const value = useMemo<SharedNotesApi>(
-    () => ({ items, loading, stale, refresh, active, open, close, note, status, message, adapter, tagIdsFor, setTag }),
-    [items, loading, stale, refresh, active, open, close, note, status, message, adapter, tagIdsFor, setTag],
+    () => ({ items, loading, stale, refresh, active, open, close, note, status, message, adapter, tagIdsFor, setTag, setPinned, setHidden, reorder }),
+    [items, loading, stale, refresh, active, open, close, note, status, message, adapter, tagIdsFor, setTag, setPinned, setHidden, reorder],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

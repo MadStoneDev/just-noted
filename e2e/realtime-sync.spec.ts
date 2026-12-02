@@ -311,3 +311,145 @@ test.describe("(3) private presence", () => {
     }
   });
 });
+
+// ── (4) Private live editing: yjs:<noteId> ───────────────────────────────────
+// Migration 20261203000001: joining and listening on a note's Yjs channel is
+// for the same people as presence (the owner and share recipients; no public
+// link route; trashed refuses everyone); sending (edits, carets, sync
+// requests) is for those who can edit.
+test.describe("(4) private live editing", () => {
+  test.skip(seededAccounts().length < 2, "needs both seeded accounts (service-role key)");
+
+  type Share = { role?: "view" | "edit"; link?: "off" | "view" | "edit"; isPublic?: boolean };
+  async function probeNote(ownerId: string, share: Share | null, recipient?: SeededAccount) {
+    const db = adminClient();
+    const { data: note, error } = await db
+      .from("notes")
+      .insert({ author: ownerId, title: "yjs probe", content: "live" })
+      .select("id")
+      .single();
+    expect(error).toBeNull();
+    const noteId = (note as { id: string }).id;
+    if (share) {
+      const { data: s, error: shareErr } = await db
+        .from("shared_notes")
+        .insert({
+          note_id: noteId,
+          note_owner_id: ownerId,
+          shortcode: `yj${Math.random().toString(36).slice(2, 10)}`,
+          is_public: share.isPublic ?? false,
+          is_anonymous: false,
+          storage: "supabase",
+          link_permission: share.link ?? "off",
+        })
+        .select("id")
+        .single();
+      expect(shareErr).toBeNull();
+      if (share.role && recipient) {
+        const { error: rErr } = await db
+          .from("shared_notes_readers")
+          .insert({ shared_note: (s as { id: string }).id, reader_id: recipient.id, reader_username: recipient.handle, role: share.role });
+        expect(rErr).toBeNull();
+      }
+    }
+    return {
+      noteId,
+      cleanup: async () => {
+        await db.from("shared_notes").delete().eq("note_id", noteId);
+        await db.from("notes").delete().eq("id", noteId);
+      },
+    };
+  }
+
+  const yjs = (c: Awaited<ReturnType<typeof clientFor>>, noteId: string, key: string, priv = true) =>
+    c.channel(`yjs:${noteId}`, { config: { private: priv, broadcast: { self: false }, presence: { key } } });
+
+  function received(ch: RealtimeChannel): string[] {
+    const got: string[] = [];
+    ch.on("broadcast", { event: "yjs-update" }, ({ payload }) => got.push((payload as { u: string }).u));
+    return got;
+  }
+
+  test("an editor recipient joins with the owner and their edits reach each other", async () => {
+    test.setTimeout(60_000);
+    const [accA, accB] = seededAccounts();
+    const { noteId, cleanup } = await probeNote(accA.id, { role: "edit" }, accB);
+    const a = await clientFor(accA);
+    const b = await clientFor(accB);
+    try {
+      const chA = yjs(a, noteId, accA.id);
+      const chB = yjs(b, noteId, accB.id);
+      const gotA = received(chA);
+      const gotB = received(chB);
+      expect(await joinStatus(chA), "owner admitted").toBe("SUBSCRIBED");
+      expect(await joinStatus(chB), "editor admitted").toBe("SUBSCRIBED");
+      await chA.send({ type: "broadcast", event: "yjs-update", payload: { u: "from-owner" } });
+      await chB.send({ type: "broadcast", event: "yjs-update", payload: { u: "from-editor" } });
+      await expect.poll(() => gotB, { timeout: 10_000 }).toContain("from-owner");
+      await expect.poll(() => gotA, { timeout: 10_000 }).toContain("from-editor");
+    } finally {
+      await a.removeAllChannels();
+      await b.removeAllChannels();
+      await cleanup();
+    }
+  });
+
+  test("a view-only recipient may listen but can't send edits", async () => {
+    test.setTimeout(60_000);
+    const [accA, accB] = seededAccounts();
+    const { noteId, cleanup } = await probeNote(accA.id, { role: "view" }, accB);
+    const a = await clientFor(accA);
+    const b = await clientFor(accB);
+    try {
+      const chA = yjs(a, noteId, accA.id);
+      const chB = yjs(b, noteId, accB.id);
+      const gotA = received(chA);
+      const gotB = received(chB);
+      expect(await joinStatus(chA)).toBe("SUBSCRIBED");
+      expect(await joinStatus(chB), "viewer admitted to listen").toBe("SUBSCRIBED");
+      await chB.send({ type: "broadcast", event: "yjs-update", payload: { u: "from-viewer" } });
+      await chA.send({ type: "broadcast", event: "yjs-update", payload: { u: "from-owner" } });
+      await expect.poll(() => gotB, { timeout: 10_000 }).toContain("from-owner");
+      await new Promise((r) => setTimeout(r, 2000));
+      expect(gotA, "the viewer's edit never reaches the owner").not.toContain("from-viewer");
+    } finally {
+      await a.removeAllChannels();
+      await b.removeAllChannels();
+      await cleanup();
+    }
+  });
+
+  test("outsiders are refused, even with an edit link; the public channel hears nothing; trashed admits nobody", async () => {
+    test.setTimeout(90_000);
+    const [accA, accB] = seededAccounts();
+    // A public link that lets signed-in visitors edit: still no way into the live channel.
+    const { noteId, cleanup } = await probeNote(accA.id, { link: "edit", isPublic: true });
+    const a = await clientFor(accA);
+    const b = await clientFor(accB);
+    try {
+      const chA = yjs(a, noteId, accA.id);
+      expect(await joinStatus(chA), "owner admitted").toBe("SUBSCRIBED");
+      expect(await joinStatus(yjs(b, noteId, accB.id)), "public-link outsider refused").not.toBe("SUBSCRIBED");
+
+      // The same topic joined without `private` is a different channel: it
+      // doesn't hear the private one's edits. (A fresh client: one client
+      // holds one channel per topic.)
+      await b.removeAllChannels();
+      const pub = yjs(b, noteId, `${accB.id}-pub`, false);
+      const gotPub = received(pub);
+      expect(await joinStatus(pub)).toBe("SUBSCRIBED");
+      await chA.send({ type: "broadcast", event: "yjs-update", payload: { u: "secret" } });
+      await new Promise((r) => setTimeout(r, 2500));
+      expect(gotPub, "a public join hears nothing from the private channel").not.toContain("secret");
+      await a.removeAllChannels();
+      await b.removeAllChannels();
+
+      await adminClient().from("notes").update({ deleted_at: new Date().toISOString() }).eq("id", noteId);
+      expect(await joinStatus(yjs(a, noteId, accA.id)), "trashed note refuses the owner").not.toBe("SUBSCRIBED");
+    } finally {
+      await a.removeAllChannels();
+      await b.removeAllChannels();
+      await cleanup();
+    }
+  });
+});

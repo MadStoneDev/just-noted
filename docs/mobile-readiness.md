@@ -155,7 +155,7 @@ Because entitlement is one server-side row read by one resolver, cross-platform 
 
 ### b) Realtime authz
 - [ ] Flip `NEXT_PUBLIC_PRIVATE_REALTIME` on. _(User-run.)_ The presence verify script passed against production on 2026-12-03, after `20261202000000_presence_broadcast_read.sql` and `20261203000000_realtime_role_grants.sql` (production's `authenticated` role was missing its realtime schema grants).
-- [ ] yjs two-topic private-channel migration (`yjs:<id>` doc updates + `yjsctl:<id>` control/awareness); add `can_edit_note_live` + policies; gate client behind the flag. **Do this before mobile opens these channels.**
+- [x] yjs private-channel migration (done 2026-12-03 as one topic, `yjs:<id>`: `20261203000001_yjs_private_channels.sql`; join/listen on the presence rule, send on `can_edit_note_live`; both clients behind `NEXT_PUBLIC_PRIVATE_REALTIME`).
 
 ### c) Tier enforcement into RLS/DB
 - [ ] Move collab allowance and notebook cap enforcement into RLS/DB so a direct-to-Supabase mobile client can't bypass them.
@@ -177,7 +177,7 @@ Because entitlement is one server-side row read by one resolver, cross-platform 
 - [ ] **Playwright E2E suite exists** (none today) covering: create/edit/reload a note (local _and_ cloud); new note appears in the sidebar; keyboard switching focuses the editor; rail navigation closes overlays; account switching; move local ↔ cloud; share with edit access + two-context live editing without reload; trash/restore and shared-note access; export; delete/restore account.
 - [ ] **Coverage for the October features that shipped without browser tests:** recipient pin/hide/sort/tags/drag-reorder; the unified shared NoteView and split view; the chat drawer; tags on notes.
 - [ ] **All pending bug-batch items done:** B7, B8+D13, C9–C12, E1, E2, F3.
-- [ ] **Realtime authz complete:** presence verified; yjs private channels live.
+- [x] **Realtime authz complete:** presence verified; yjs private channels live (2026-12-03; production: apply the migration, run `scripts/verify-realtime-presence.mjs`).
 - [ ] **Manual end-to-end pass** across the above flows.
 - [ ] **Two-week real-use trial** with a few users; any bugs found fixed.
 

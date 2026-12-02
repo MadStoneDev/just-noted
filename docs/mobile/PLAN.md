@@ -424,7 +424,7 @@ Each ends with something you can test on your own iPhone and Android phone. Size
   - **Still deferred** (unchanged): notebook covers, notebook word goals, bulk actions. PDF and print came in with (e).
 - **Test on phone:** everything you can do with notebooks/tags/history on the web, done on the phone, shows up on the web and the reverse; a Draft account hits the same caps on both. Roadmap: same items, order and counts as the web's phone layout; swipe and tabs stay in step; vote on the phone and the web's count changes (and the reverse after a refresh); a guest can't vote; a suggestion shows up for the admin as under review and not on the public board.
 
-### (e) Sharing and live collaboration (L)
+### (e) Sharing and live collaboration (L) — DONE
 
 - Share dialog (people with roles, link permission), shared-with-me / by-me / saved lists, recipient pin/hide/sort/tags, shared note view, collab in the WebView with presence and awareness, collab chat (text, images, audio via R2), notifications inbox.
 - **Prerequisite: the yjs private-channel migration** (`yjs:` + `yjsctl:`, `can_edit_note_live`) and the presence flag on. Do not ship a second client onto public `yjs:` channels.
@@ -438,6 +438,13 @@ Each ends with something you can test on your own iPhone and Android phone. Size
   - **PDF and print** fitted (Q14 said later): the "…" menu's Export as PDF / Print, from the editor's own HTML of the note, through `expo-print` and `expo-sharing` (new native modules: a new APK).
   - **Not built:** collab chat (text, images, audio), the link-permission controls, recipient pin/hide/sort.
   - **Prerequisites:** the presence fix is done (`docs/tickets/private-realtime-presence-broadcast-read.md`; the flag goes on after the production check). **The `yjs:` private-channel migration is still not done**: the phone joins the same public `yjs:` room the web uses today. Do it before the store release (R6).
+- **Closed 2026-12-03 (DONE).** Finished in the closing round:
+  - **Private live-editing channels (R6, the prerequisite):** migration `20261203000001_yjs_private_channels.sql`. Joining and listening on `yjs:<noteId>` takes the presence rule (`can_see_note_presence`: the owner and the people the note is shared with; no public-link route in; a trashed note admits nobody); sending edits, carets and sync requests takes `can_edit_note_live` (the owner, a Can edit recipient, or a recipient whose link allows editing), so a view-only recipient can listen but not inject edits. One setting for both channels: `NEXT_PUBLIC_PRIVATE_REALTIME` on the web, `GET /api/v1/config` (`privateCollab`) in the app, remembered per account. The shared provider (`packages/editor-web/src/yjs-provider.ts`) joins privately after putting the user's token on the socket. A public-link-only editor (signed in, not a recipient) is no longer live: their edits still merge through the doc saves. Verified on the local stack (E2E `realtime-sync.spec.ts` (4)) and by `scripts/verify-realtime-presence.mjs` (now also checks `yjs:`).
+  - **Collab chat** in the app: the web's chat (text, edit/delete your own, photo/GIF and voice attachments held until Send, quotes that jump to the text, unread badge, read-only when the owner's plan lapses), through `/api/v1/notes/:id/chat` and `/api/v1/chat/:messageId`, the web's `chatActions` run as the bearer user. Quotes use the web's Yjs relative positions (bridge 5 `captureAnchor` / `showAnchor`), so a quote taken on the phone is found on the web (E2E).
+  - **Link settings** in the Share sheet: the web's "Anyone with the link" (Off / Can view / Can edit, Scribe-gated), password, expiry, hide my name, the link and view count (`PUT /api/v1/notes/:id/share/link`). Fixed on the web too: any link save without a newly typed password (changing the level, the expiry or Hide my name) removed the link's password.
+  - **Pin, hide and sort** for notes shared with me: the web's With me / Saved tabs, its five sorts, pinned first, Show hidden, manual drag order (`/api/v1/shared/:shortcode/prefs`, `/api/v1/shared/order`).
+  - **Roadmap E2E** specs seed and remove their own items.
+  - **Still not in the app** (unchanged, not in (e)'s list): the "shared by me" list.
 
 ### (f) In-app purchase (M)
 

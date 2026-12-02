@@ -39,3 +39,8 @@ export function isIdle(lastActive: number, now: number): boolean {
   return now - lastActive >= 30_000;
 }
 
+
+/** The server's answer (GET /api/v1/config): one setting for presence and live editing (an older server only has privatePresence). */
+export function privateFromConfig(r: { realtime?: { privatePresence?: boolean; privateCollab?: boolean } }): boolean {
+  return !!(r.realtime?.privateCollab ?? r.realtime?.privatePresence);
+}

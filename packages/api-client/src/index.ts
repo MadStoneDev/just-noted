@@ -171,6 +171,46 @@ export interface ShareState {
   canCollaborate: boolean;
   /** Named editors allowed on one note; -1 = unlimited. */
   maxCollaborators: number;
+  /** The link's settings (the web's share sheet). */
+  hasPassword?: boolean;
+  expiresAt?: string | null;
+  isAnonymous?: boolean;
+  viewCount?: number;
+}
+
+/** The link's settings, as the web's share sheet saves them. */
+export interface ShareLinkInput {
+  linkPermission: "off" | "view" | "edit";
+  /** Hide my name on the link (never for a Can edit link). */
+  isAnonymous: boolean;
+  /** Absent: keep the current password. null: remove it. Text: set it. */
+  password?: string | null;
+  /** ISO time, or null: never expires. */
+  expiresAt: string | null;
+}
+
+/** A chat message's quote of the note: Yjs relative positions, and the quoted text. */
+export interface ChatAnchor {
+  relStart: string;
+  relEnd: string;
+  quote: string;
+}
+
+/** A chat message as the web shows it (lib/chat.ts ChatMessageView). */
+export interface ChatMessage {
+  id: string;
+  kind: "text" | "image" | "gif" | "audio" | "system";
+  body: string | null;
+  authorId: string | null;
+  authorName: string;
+  authorAvatar: string | null;
+  isOwn: boolean;
+  isDeleted: boolean;
+  isEdited: boolean;
+  replyTo: string | null;
+  createdAt: string;
+  hasMedia: boolean;
+  anchor: ChatAnchor | null;
 }
 
 /** A note shared with me (the web's SharedListItem, "granted" / "saved"). */
@@ -303,8 +343,12 @@ export function createApiClient(cfg: ClientConfig) {
     me: {
       plan: () => call<PlanInfo>("GET", "/me/plan"),
     },
-    /** Server settings the app follows (whether presence channels are private, as on the web). */
-    config: () => call<{ realtime: { privatePresence: boolean } }>("GET", "/config"),
+    /**
+     * Server settings the app follows: whether presence and live-editing
+     * (yjs) channels are private, as on the web (one setting for both;
+     * `privateCollab` is absent on servers from before the yjs migration).
+     */
+    config: () => call<{ realtime: { privatePresence: boolean; privateCollab?: boolean } }>("GET", "/config"),
     sharing: {
       /** Who has access to my note. */
       get: (noteId: string) => call<ShareState>("GET", `/notes/${id(noteId)}/share`),
@@ -322,6 +366,8 @@ export function createApiClient(cfg: ClientConfig) {
         call<object>("DELETE", `/notes/${id(noteId)}/share/people?username=${encodeURIComponent(username)}`),
       /** Everyone and the link. */
       stop: (noteId: string) => call<object>("DELETE", `/notes/${id(noteId)}/share`),
+      /** The link's settings; the answer is the new state (as get). 403 UPGRADE_REQUIRED: a Can edit link needs Scribe. */
+      setLink: (noteId: string, input: ShareLinkInput) => call<ShareState>("PUT", `/notes/${id(noteId)}/share/link`, input),
     },
     shared: {
       list: () => call<{ notes: SharedItem[] }>("GET", "/shared"),
@@ -329,6 +375,29 @@ export function createApiClient(cfg: ClientConfig) {
       /** An editor's save (a projection of the shared doc). */
       save: (shortcode: string, input: { title: string; content: string; contentFormat?: "markdown" | "html" }) =>
         call<object>("PATCH", `/shared/${encodeURIComponent(shortcode)}`, input),
+      /** Pin or hide it in my own view (saved notes can't be hidden). */
+      setPrefs: (shortcode: string, input: { source: "granted" | "saved"; pinned?: boolean; hidden?: boolean }) =>
+        call<object>("PATCH", `/shared/${encodeURIComponent(shortcode)}/prefs`, input),
+      /** My manual order for one list. */
+      order: (source: "granted" | "saved", shortcodes: string[]) => call<object>("PUT", "/shared/order", { source, shortcodes }),
+    },
+    chat: {
+      /** available: I take part and the note is shared; canSend: the owner's plan allows chat. */
+      list: (noteId: string) =>
+        call<{ available: boolean; canSend: boolean; messages: ChatMessage[]; unread: number }>("GET", `/notes/${id(noteId)}/chat`),
+      unread: (noteId: string) => call<{ available: boolean; unread: number }>("GET", `/notes/${id(noteId)}/chat?unread=1`),
+      send: (noteId: string, body: string, anchor?: ChatAnchor | null) =>
+        call<object>("POST", `/notes/${id(noteId)}/chat`, { body, anchor: anchor ?? null }),
+      /** Step 1 of an attachment: a short-lived upload URL (PUT the file there). */
+      mediaUpload: (noteId: string, input: { kind: "image" | "gif" | "audio"; mime: string; size: number }) =>
+        call<{ url: string; key: string }>("POST", `/notes/${id(noteId)}/chat/media`, input),
+      /** Step 2: post the uploaded attachment, with an optional caption. */
+      sendMedia: (noteId: string, input: { key: string; kind: "image" | "gif" | "audio"; mime: string; size: number; body: string | null }) =>
+        call<object>("POST", `/notes/${id(noteId)}/chat`, input),
+      markRead: (noteId: string) => call<object>("POST", `/notes/${id(noteId)}/chat/read`),
+      edit: (messageId: string, body: string) => call<object>("PATCH", `/chat/${id(messageId)}`, { body }),
+      remove: (messageId: string) => call<object>("DELETE", `/chat/${id(messageId)}`),
+      mediaUrl: (messageId: string) => call<{ url: string; expiresInSeconds: number }>("GET", `/chat/${id(messageId)}/media`),
     },
     collab: {
       /** state null: the note has no doc yet. A failure is never "no doc". */

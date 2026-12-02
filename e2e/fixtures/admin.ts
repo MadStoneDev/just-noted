@@ -30,6 +30,15 @@ export function hasAdminEnv(): boolean {
   return !!(supabaseUrl() && anonKey() && serviceRoleKey());
 }
 
+// Whether the harness may write fixtures to the test database (accounts in
+// global-setup, per-spec rows such as roadmap items). Off on CI unless
+// E2E_SEED=1, and with E2E_SEED=0.
+export function seedingEnabled(): boolean {
+  if (process.env.E2E_SEED === "0") return false;
+  if (process.env.CI && process.env.E2E_SEED !== "1") return false;
+  return hasAdminEnv();
+}
+
 let svc: SupabaseClient | null = null;
 export function adminClient(): SupabaseClient {
   if (!hasAdminEnv()) throw new Error("E2E admin env missing in .env.e2e (NEXT_PUBLIC_SUPABASE_URL / anon / service-role key)");

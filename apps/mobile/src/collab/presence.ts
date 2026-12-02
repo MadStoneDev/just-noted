@@ -3,28 +3,22 @@
 // web's people and the web shows the phone's. Each member is keyed by user id
 // and tracks {handle, avatarUrl, lastActive}; a heartbeat every 15 s keeps
 // "editing now" vs "idle" right. Private when the server's presence channels
-// are (GET /api/v1/config, NEXT_PUBLIC_PRIVATE_REALTIME on the web).
+// are (GET /api/v1/config, NEXT_PUBLIC_PRIVATE_REALTIME on the web; see
+// realtime-config.ts).
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { accountClient } from "@/lib/supabase";
-import { accountApi } from "@/sync/api";
+import { usePrivateRealtime } from "./realtime-config";
 import type { Me } from "./use-collab";
 
 export { activityLabel, isIdle, presenceList, type PresenceUser } from "./presence-rules";
 import { presenceList, type PresenceUser } from "./presence-rules";
 
-let privateCache: boolean | null = null;
-async function privatePresence(accountId: string): Promise<boolean> {
-  if (privateCache !== null) return privateCache;
-  const r = await accountApi(accountId).config();
-  if (r.ok) privateCache = !!r.realtime?.privatePresence;
-  return privateCache ?? false;
-}
-
 export function usePresence(noteId: string | null, accountId: string | null, me: Me | null, lastInput: () => number): PresenceUser[] {
   const [users, setUsers] = useState<PresenceUser[]>([]);
+  const priv = usePrivateRealtime(accountId);
   const lastInputRef = useRef(lastInput);
   lastInputRef.current = lastInput;
   const [foreground, setForeground] = useState(AppState.currentState === "active");
@@ -44,8 +38,6 @@ export function usePresence(noteId: string | null, accountId: string | null, me:
     const active = () => Math.max(joinedAt, lastInputRef.current());
 
     void (async () => {
-      const priv = await privatePresence(accountId).catch(() => false);
-      if (cancelled) return;
       if (priv) {
         const { data } = await supabase.auth.getSession();
         await supabase.realtime.setAuth(data.session?.access_token ?? null);
@@ -72,7 +64,7 @@ export function usePresence(noteId: string | null, accountId: string | null, me:
       if (heartbeat) clearInterval(heartbeat);
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [noteId, accountId, me?.handle, me?.avatarUrl, foreground]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [noteId, accountId, me?.handle, me?.avatarUrl, foreground, priv]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return users;
 }

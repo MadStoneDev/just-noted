@@ -153,4 +153,37 @@ describe("milestone (d): notebooks, versions, trash, plan", () => {
     expect(await api.me.plan()).toMatchObject({ ok: true, tier: "draft", notebookCount: 3 });
     expect(calls[1].url).toBe("https://x.test/api/v1/me/plan");
   });
+
+  it("link settings, recipient pin/hide/order and chat hit the routes the server serves", async () => {
+    const { api, calls } = client(() => ({ status: 200, body: { success: true } }));
+    await api.sharing.setLink("n1", { linkPermission: "view", isAnonymous: false, expiresAt: null });
+    await api.shared.setPrefs("abc123XY", { source: "granted", pinned: true });
+    await api.shared.order("saved", ["abc123XY"]);
+    await api.chat.list("n1");
+    await api.chat.unread("n1");
+    await api.chat.send("n1", "hi", { relStart: "a", relEnd: "b", quote: "q" });
+    await api.chat.mediaUpload("n1", { kind: "image", mime: "image/webp", size: 5 });
+    await api.chat.sendMedia("n1", { key: "k", kind: "image", mime: "image/webp", size: 5, body: null });
+    await api.chat.markRead("n1");
+    await api.chat.edit("m1", "fixed");
+    await api.chat.remove("m1");
+    await api.chat.mediaUrl("m1");
+    expect(calls.map((c) => `${c.init.method} ${c.url.replace("https://x.test/api/v1", "")}`)).toEqual([
+      "PUT /notes/n1/share/link",
+      "PATCH /shared/abc123XY/prefs",
+      "PUT /shared/order",
+      "GET /notes/n1/chat",
+      "GET /notes/n1/chat?unread=1",
+      "POST /notes/n1/chat",
+      "POST /notes/n1/chat/media",
+      "POST /notes/n1/chat",
+      "POST /notes/n1/chat/read",
+      "PATCH /chat/m1",
+      "DELETE /chat/m1",
+      "GET /chat/m1/media",
+    ]);
+    // No password field: the server keeps the link's current one.
+    expect(JSON.parse(calls[0].init.body)).toEqual({ linkPermission: "view", isAnonymous: false, expiresAt: null });
+    expect(JSON.parse(calls[5].init.body)).toEqual({ body: "hi", anchor: { relStart: "a", relEnd: "b", quote: "q" } });
+  });
 });

@@ -8,7 +8,9 @@
 // collaborative when they can edit it.
 //
 // The editor then joins the note's Yjs room on Supabase Realtime (the web's
-// `yjs:<noteId>`), with this person's handle and colour on their caret.
+// `yjs:<noteId>`), with this person's handle and colour on their caret:
+// private when the web's is (realtime-config.ts), so only the owner and the
+// people the note is shared with get in.
 
 import { colorForUser, type CombinedNote } from "@justnoted/core";
 import type { CollabConfig } from "@justnoted/editor-web/bridge";
@@ -19,6 +21,7 @@ import { accountApi } from "@/sync/api";
 import { useNotes } from "@/sync/notes-provider";
 import { CollabHost } from "./collab-host";
 import { forget, type CollabTarget, type MetaStore } from "./collab-store";
+import { usePrivateRealtime } from "./realtime-config";
 
 export interface EditorCollab {
   config: CollabConfig;
@@ -118,6 +121,8 @@ export function useCollabFor(
   const accountId = notes.accountId;
   const me = useMe(accountId);
   const token = useAccessToken(accountId);
+  // Private live-editing channels when the web's are (one server setting).
+  const priv = usePrivateRealtime(accountId);
   const store = notes.engineFor("supabase")?.store as MetaStore | undefined;
   const ownNoteId = !shared && note?.source === "supabase" ? note.id : null;
   const [ownCollab, setOwnCollab] = useState<{ noteId: string; on: boolean } | null>(null);
@@ -167,12 +172,12 @@ export function useCollabFor(
       config: {
         roomKey,
         user: { name: me?.handle ?? "Someone", color: colorForUser(userId) },
-        realtime: { url: env.supabaseUrl, apiKey: env.supabaseAnonKey, accessToken: token },
+        realtime: { url: env.supabaseUrl, apiKey: env.supabaseAnonKey, accessToken: token, private: priv },
         // The owner keeps editing while the doc can't load (its saves are
         // conflict-checked); a recipient is locked, as on the web.
         editableWhileUnavailable: !shared,
       },
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomKey, host, userId, me?.handle, token, shared?.shortcode]);
+  }, [roomKey, host, userId, me?.handle, token, shared?.shortcode, priv]);
 }

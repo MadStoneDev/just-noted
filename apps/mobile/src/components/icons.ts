@@ -77,3 +77,15 @@ export { default as IconVibration } from "@tabler/icons-react-native/IconDeviceM
 export { default as IconUserPlus } from "@tabler/icons-react-native/IconUserPlus";
 export { default as IconEye } from "@tabler/icons-react-native/IconEye";
 export { default as IconPrinter } from "@tabler/icons-react-native/IconPrinter";
+export { default as IconClock } from "@tabler/icons-react-native/IconClock";
+export { default as IconEyeOff } from "@tabler/icons-react-native/IconEyeOff";
+export { default as IconMessageCircle } from "@tabler/icons-react-native/IconMessageCircle";
+export { default as IconSend } from "@tabler/icons-react-native/IconSend";
+export { default as IconPaperclip } from "@tabler/icons-react-native/IconPaperclip";
+export { default as IconMicrophone } from "@tabler/icons-react-native/IconMicrophone";
+export { default as IconPlayerStopFilled } from "@tabler/icons-react-native/IconPlayerStopFilled";
+export { default as IconPlayerPlayFilled } from "@tabler/icons-react-native/IconPlayerPlayFilled";
+export { default as IconPlayerPauseFilled } from "@tabler/icons-react-native/IconPlayerPauseFilled";
+export { default as IconQuote } from "@tabler/icons-react-native/IconQuote";
+export { default as IconPhoto } from "@tabler/icons-react-native/IconPhoto";
+export { default as IconArrowsSort } from "@tabler/icons-react-native/IconArrowsSort";

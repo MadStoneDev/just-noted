@@ -1023,6 +1023,18 @@ export type Database = {
         }
         Returns: boolean
       }
+      can_edit_note_live: {
+        Args: {
+          p_note_id: string
+        }
+        Returns: boolean
+      }
+      can_see_note_presence: {
+        Args: {
+          p_note_id: string
+        }
+        Returns: boolean
+      }
       create_author_with_random_username: {
         Args: {
           user_id: string

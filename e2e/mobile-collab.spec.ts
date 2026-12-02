@@ -1,10 +1,9 @@
-import { chromium, type Page } from "@playwright/test";
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
+import type { Page } from "@playwright/test";
+import { existsSync } from "node:fs";
 import { test, expect } from "./fixtures/no-conflicts";
 import { mintSession, seededAccounts, signIn, type SeededAccount } from "./fixtures/auth";
 import { makeSharedNote, serverNote, SHARED_BODY } from "./fixtures/collab";
-import { adminClient, anonKey, supabaseUrl } from "./fixtures/admin";
+import { adminClient } from "./fixtures/admin";
 
 // The app's side of milestone (e), against the real server: the website and
 // the phone on one shared note.
@@ -23,105 +22,7 @@ import { adminClient, anonKey, supabaseUrl } from "./fixtures/admin";
 //   (3) the sharing API: share by email with a role, the recipient's list
 //       shows it with its owner, the plan's editor rule, removing access
 
-const BASE_URL = process.env.E2E_BASE_URL || "http://localhost:3050";
-const EDITOR_HTML = path.join(__dirname, "../packages/editor-web/dist/editor.html");
-const editorIn = (page: Page) => page.locator(".ProseMirror").first();
-
-async function api(token: string, method: string, p: string, body?: unknown) {
-  const res = await fetch(`${BASE_URL}/api/v1${p}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  let json: any = {};
-  try {
-    json = await res.json();
-  } catch {}
-  return { status: res.status, json };
-}
-
-interface Phone {
-  page: Page;
-  /** Like airplane mode for the app's calls (the WebView's own socket is cut separately). */
-  setOffline(off: boolean): Promise<void>;
-  saves: { content: string; status: number }[];
-  text(): Promise<string>;
-  close(): Promise<void>;
-}
-
-/** The app's editor, signed in as `acc`, opening the note shared with it by `shortcode`. */
-async function openPhone(acc: SeededAccount, noteId: string, shortcode: string, body: string): Promise<Phone> {
-  const session = await mintSession(acc);
-  const token = session.accessToken;
-  // Its own browser: the page is served by a route, which Chromium's
-  // local-network checks treat as a public origin and stop from reaching the
-  // loopback Supabase. (The app's WebView talks to the public production host.)
-  const browser = await chromium.launch({
-    args: ["--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights"],
-  });
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  if (process.env.E2E_PHONE_DEBUG) page.on("console", (m) => console.log("[phone]", m.text().slice(0, 300)));
-  let offline = false;
-  const saves: { content: string; status: number }[] = [];
-  const reply = (msg: unknown) => page.evaluate((m) => (window as any).__jn.receive(m), msg).catch(() => {});
-
-  await page.exposeFunction("__appHost", async (raw: string) => {
-    const m = JSON.parse(raw);
-    if (m.type === "collabLoad") {
-      if (offline) return void reply({ type: "collabLoaded", noteId: m.noteId, requestId: m.requestId, ok: false, state: null, localStates: [] });
-      const r = await api(token, "GET", `/collab?shortcode=${shortcode}`);
-      await reply({ type: "collabLoaded", noteId: m.noteId, requestId: m.requestId, ok: r.status === 200, state: r.json.state ?? null, localStates: [] });
-    } else if (m.type === "collabSave") {
-      if (offline) return void reply({ type: "collabSaved", noteId: m.noteId, requestId: m.requestId, state: null });
-      const r = await api(token, "POST", "/collab", { shortcode, state: m.state });
-      await reply({ type: "collabSaved", noteId: m.noteId, requestId: m.requestId, state: r.json.state ?? null });
-    } else if (m.type === "change" && m.origin !== "remote" && !offline) {
-      const r = await api(token, "PATCH", `/shared/${shortcode}`, { title: "", content: m.markdown });
-      saves.push({ content: m.markdown, status: r.status });
-    }
-  });
-  await page.addInitScript(() => {
-    (window as any).ReactNativeWebView = { postMessage: (s: string) => (window as any).__appHost(s) };
-  });
-  const html = readFileSync(EDITOR_HTML, "utf8");
-  await page.route(`${BASE_URL}/__phone-editor`, (r) => r.fulfill({ contentType: "text/html", body: html }));
-  await page.goto(`${BASE_URL}/__phone-editor`);
-  await expect.poll(() => page.evaluate(() => !!(window as any).__jn)).toBe(true);
-  await page.evaluate(
-    (a) =>
-      (window as any).__jn.receive({
-        type: "load",
-        noteId: a.noteId,
-        markdown: a.body,
-        contentFormat: "markdown",
-        readOnly: false,
-        placeholder: "",
-        focus: false,
-        collab: {
-          roomKey: a.noteId,
-          user: { name: a.handle, color: "#7C6FF0" },
-          realtime: { url: a.url, apiKey: a.anon, accessToken: a.token },
-          editableWhileUnavailable: false,
-        },
-      }),
-    { noteId, body, handle: acc.handle, url: supabaseUrl(), anon: anonKey(), token },
-  );
-  return {
-    page,
-    saves,
-    async setOffline(off: boolean) {
-      offline = off;
-      await context.setOffline(off);
-      if (!off) await reply({ type: "wake" });
-    },
-    text: () => editorIn(page).innerText(),
-    close: async () => {
-      await context.close();
-      await browser.close();
-    },
-  };
-}
+import { api, BASE_URL, EDITOR_HTML, editorIn, openPhone } from "./fixtures/phone";
 
 async function openAsOwner(page: Page, id: string) {
   await page.goto(`${BASE_URL}/`);

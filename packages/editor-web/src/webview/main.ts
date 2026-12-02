@@ -754,6 +754,16 @@ function receive(raw: ToEditor | string): void {
       post({ type: "html", noteId: msg.noteId, requestId: msg.requestId, html });
       return;
     }
+    case "captureAnchor": {
+      const anchor = msg.noteId === noteId ? (binding?.captureAnchor() ?? null) : null;
+      post({ type: "anchor", noteId: msg.noteId, requestId: msg.requestId, anchor });
+      return;
+    }
+    case "showAnchor": {
+      const ok = msg.noteId === noteId ? (binding?.scrollToAnchor(msg.anchor) ?? false) : false;
+      post({ type: "anchorShown", noteId: msg.noteId, requestId: msg.requestId, ok });
+      return;
+    }
     case "url": {
       const w = urlWaiters.get(msg.requestId);
       urlWaiters.delete(msg.requestId);

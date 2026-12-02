@@ -42,13 +42,99 @@ export function sharedOpenState(
   return { kind: "unreachable" };
 }
 
-/** The Shared list's order (the web's default): pinned first, then most recently edited. Hidden ones aren't listed. */
-export function sortSharedItems(items: SharedItem[]): SharedItem[] {
-  const t = (s?: string | null) => (s ? Date.parse(s) || 0 : 0);
-  return items
-    .filter((i) => i.source !== "owned" && !i.hidden)
-    .slice()
-    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || t(b.updatedAt ?? b.createdAt) - t(a.updatedAt ?? a.createdAt));
+/** The notes shared with me that the Shared panel keeps (the server's list, without my own notes). */
+export function sharedWithMe(items: SharedItem[]): SharedItem[] {
+  return items.filter((i) => i.source === "granted" || i.source === "saved");
+}
+
+// ── The Shared panel's lists (the web's shared-nav-list.tsx) ──────────────
+/** The web's tabs: notes people gave me ("With me"), and links I saved ("Saved"). */
+export type SharedTab = "withme" | "saved";
+export type SharedSort = "manual" | "edited" | "added" | "title" | "owner";
+export const SHARED_SORTS: SharedSort[] = ["manual", "edited", "added", "title", "owner"];
+export const SHARED_SORT_LABELS: Record<SharedSort, string> = {
+  manual: "Manual",
+  edited: "Last edited",
+  added: "Last added",
+  title: "Title A–Z",
+  owner: "By owner",
+};
+/** The web's default. */
+export const DEFAULT_SHARED_SORT: SharedSort = "edited";
+
+export function isSharedSort(v: unknown): v is SharedSort {
+  return typeof v === "string" && (SHARED_SORTS as string[]).includes(v);
+}
+
+export const sourceOfTab = (tab: SharedTab): "granted" | "saved" => (tab === "withme" ? "granted" : "saved");
+
+/**
+ * One tab's list, as the web shows it: hidden ones only with "Show hidden"
+ * (saved notes are never hidden), my tag filter, then pinned first and the
+ * chosen sort.
+ */
+export function arrangeShared(
+  items: SharedItem[],
+  opts: { tab: SharedTab; sort: SharedSort; showHidden: boolean; tagId?: string | null },
+): SharedItem[] {
+  const src = sourceOfTab(opts.tab);
+  let arr = items.filter((i) => i.source === src);
+  if (src === "granted" && !opts.showHidden) arr = arr.filter((i) => !i.hidden);
+  if (opts.tagId) arr = arr.filter((i) => (i.tagIds ?? []).includes(opts.tagId!));
+  const added = (x: SharedItem) => (x.createdAt ? Date.parse(x.createdAt) || 0 : 0);
+  const edited = (x: SharedItem) => (x.updatedAt ? Date.parse(x.updatedAt) || 0 : 0);
+  return [...arr].sort((a, b) => {
+    if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+    switch (opts.sort) {
+      case "manual":
+        return (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || added(b) - added(a);
+      case "title":
+        return a.title.localeCompare(b.title);
+      case "owner":
+        return (a.owner || "").localeCompare(b.owner || "") || edited(b) - edited(a);
+      case "added":
+        return added(b) - added(a) || a.title.localeCompare(b.title);
+      default:
+        return edited(b) - edited(a) || a.title.localeCompare(b.title);
+    }
+  });
+}
+
+/** How many of my "With me" notes are hidden (the web's "Show hidden (n)"). */
+export function hiddenCount(items: SharedItem[]): number {
+  return items.filter((i) => i.source === "granted" && i.hidden).length;
+}
+
+/**
+ * A manual drag in one tab (the web's handleReorderDrop): the tab's new order
+ * of shortcodes, sent as is (sort_order = position), and the items with their
+ * new sortOrder. Null when nothing moves.
+ */
+export function reorderShared(
+  items: SharedItem[],
+  shown: SharedItem[],
+  tab: SharedTab,
+  dragged: string,
+  target: string,
+): { order: string[]; items: SharedItem[] } | null {
+  const ordered = shown.map((i) => i.shortcode);
+  const from = ordered.indexOf(dragged);
+  const to = ordered.indexOf(target);
+  if (from === -1 || to === -1 || from === to) return null;
+  const next = [...ordered];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  const src = sourceOfTab(tab);
+  const pos = new Map(next.map((sc, i) => [sc, i]));
+  return {
+    order: next,
+    items: items.map((i) => (i.source === src && pos.has(i.shortcode) ? { ...i, sortOrder: pos.get(i.shortcode)! } : i)),
+  };
+}
+
+/** The same item with a change (pin or hide), matched by source and shortcode. */
+export function patchShared(items: SharedItem[], target: Pick<SharedItem, "source" | "shortcode">, patch: Partial<SharedItem>): SharedItem[] {
+  return items.map((i) => (i.source === target.source && i.shortcode === target.shortcode ? { ...i, ...patch } : i));
 }
 
 /** "Can edit" / "View only" for a shared item or note. */

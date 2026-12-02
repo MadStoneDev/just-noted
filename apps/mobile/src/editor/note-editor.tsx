@@ -54,7 +54,7 @@ import { onRestoreRequest, takeRestore } from "./restore-bus";
 import NetInfo from "@react-native-community/netinfo";
 import type { EditorCollab } from "@/collab/use-collab";
 import type { NoteViewState } from "@justnoted/editor-web/bridge";
-import { registerHtmlExport } from "./html-bus";
+import { registerAnchors, registerHtmlExport } from "./html-bus";
 
 /** What the editor shows and where its edits go. */
 export interface EditorAdapter {
@@ -293,6 +293,25 @@ export const NoteEditor = forwardRef<
       return () => registerHtmlExport(null);
     }, [ready, send]);
 
+    // Chat quotes: capture the selection, or jump to a quote (live notes only).
+    const anchorWaiters = useRef(new Map<string, (v: unknown) => void>());
+    useEffect(() => {
+      const ask = <T,>(id: string, fallback: T, msg: (requestId: string) => ToEditor): Promise<T> => {
+        if (!ready || loadedNote.current?.id !== id) return Promise.resolve(fallback);
+        const requestId = `a${++flushSeq.current}`;
+        return new Promise<T>((resolve) => {
+          const t = setTimeout(() => (anchorWaiters.current.delete(requestId), resolve(fallback)), 3000);
+          anchorWaiters.current.set(requestId, (v) => (clearTimeout(t), anchorWaiters.current.delete(requestId), resolve(v as T)));
+          send(msg(requestId));
+        });
+      };
+      registerAnchors({
+        capture: (id) => ask(id, null, (requestId) => ({ type: "captureAnchor", noteId: id, requestId })),
+        show: (id, anchor) => ask(id, false, (requestId) => ({ type: "showAnchor", noteId: id, requestId, anchor })),
+      });
+      return () => registerAnchors(null);
+    }, [ready, send]);
+
     // Sign-out and account switches flush the editor first.
     useEffect(() => {
       notesRef.current.registerEditorFlush(flush);
@@ -305,6 +324,8 @@ export const NoteEditor = forwardRef<
     // The note becoming (or ceasing to be) collaborative while open reloads it
     // into (out of) its Yjs room, after handing over what was typed.
     const roomKey = collab && collab.config.roomKey === noteId ? collab.config.roomKey : null;
+    // The server's channels turning private (or back) rejoins the room the same way the web does.
+    const roomPrivate = roomKey ? !!collab?.config.realtime.private : false;
     const adapterKind = adapter.kind;
     useEffect(() => {
       if (!ready) return;
@@ -326,7 +347,7 @@ export const NoteEditor = forwardRef<
       })();
       notesRef.current.setForegroundNote(adapterRef.current.kind === "own" ? fresh : null);
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [noteId, ready, roomKey, adapterKind]);
+    }, [noteId, ready, roomKey, roomPrivate, adapterKind]);
 
     // Read-only changed for the open note (a recipient's edit access changed).
     const readOnly = adapter.readOnly;
@@ -481,6 +502,12 @@ export const NoteEditor = forwardRef<
           }
           case "html":
             htmlWaiters.current.get(m.requestId)?.(m.html);
+            return;
+          case "anchor":
+            anchorWaiters.current.get(m.requestId)?.(m.anchor);
+            return;
+          case "anchorShown":
+            anchorWaiters.current.get(m.requestId)?.(m.ok);
             return;
           case "collabState":
             if (loadedNote.current?.id === m.noteId) onCollabStatusRef.current?.(m.state);

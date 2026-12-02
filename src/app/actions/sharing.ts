@@ -241,7 +241,10 @@ export async function sharingOperation(params: SharingOperationParams) {
           currentUserId,
           storage = "supabase",
           isAnonymous = false,
-          password = null,
+          // undefined: keep the link's current password; null or "": remove
+          // it; text: set it. (A default of null here used to make every
+          // link save without a newly typed password remove the old one.)
+          password,
           expiresAt = null,
           linkPermission,
         } = params;

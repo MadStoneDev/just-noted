@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { colorForUser } from "@justnoted/core";
-import { activityLabel, isIdle, presenceList } from "./presence-rules";
+import { activityLabel, isIdle, presenceList, privateFromConfig } from "./presence-rules";
 
 describe("presence", () => {
   it("one member per user, me first, with the web's colour", () => {
@@ -20,5 +20,12 @@ describe("presence", () => {
     expect(activityLabel(0, 5 * 60_000)).toBe("idle 5m");
     expect(isIdle(0, 30_000)).toBe(true);
     expect(isIdle(0, 29_999)).toBe(false);
+  });
+
+  it("private channels follow the server's one setting (an older server: presence's)", () => {
+    expect(privateFromConfig({ realtime: { privatePresence: true, privateCollab: true } })).toBe(true);
+    expect(privateFromConfig({ realtime: { privatePresence: false, privateCollab: false } })).toBe(false);
+    expect(privateFromConfig({ realtime: { privatePresence: true } })).toBe(true);
+    expect(privateFromConfig({})).toBe(false);
   });
 });

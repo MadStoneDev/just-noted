@@ -142,7 +142,8 @@ export default function ShareNoteButton({
     async (overrides?: Partial<{ linkPermission: LinkPermission; isAnonymous: boolean; usePassword: boolean; useExpiry: boolean }>) => {
       const perm = overrides?.linkPermission ?? linkPermission;
       const anon = overrides?.isAnonymous ?? isAnonymous;
-      const pw = (overrides?.usePassword ?? usePassword) ? password : null;
+      // Password on with nothing typed: keep the current one (undefined), never wipe it.
+      const pw = (overrides?.usePassword ?? usePassword) ? password || undefined : null;
       const exp = (overrides?.useExpiry ?? useExpiry) && expiresAt ? new Date(expiresAt).toISOString() : null;
       setSaving(true);
       try {

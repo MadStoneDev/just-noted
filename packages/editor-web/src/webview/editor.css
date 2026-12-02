@@ -230,3 +230,13 @@ html, body {
   to { opacity: 0; }
 }
 :root[data-reduce-motion] .ProseMirror-yjs-cursor > div { animation: none; opacity: 0; }
+
+/* A chat quote jumped to (the web's anchor-flash, collab chat). */
+@keyframes anchor-flash {
+  0% { background-color: var(--accentTint); }
+  100% { background-color: transparent; }
+}
+.anchor-flash {
+  animation: anchor-flash 1.6s ease-out;
+  border-radius: 3px;
+}

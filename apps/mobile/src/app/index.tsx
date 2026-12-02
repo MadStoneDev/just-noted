@@ -1,7 +1,7 @@
 // The main screen: the open note in the editor, with the two-stage drawer over
 // it (navigation/drawer.tsx).
 import type { CombinedNote } from "@justnoted/core";
-import { IconDots, IconMenu2, IconPin, IconPinFilled, IconPlus } from "@/components/icons";
+import { IconDots, IconMenu2, IconMessageCircle, IconPin, IconPinFilled, IconPlus } from "@/components/icons";
 import * as haptics from "@/lib/haptics";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -26,6 +26,8 @@ import { usePresence } from "@/collab/presence";
 import { PresenceStack } from "@/components/presence-stack";
 import { SharedNoteMenu } from "@/components/shared-note-menu";
 import type { CollabStatus } from "@/editor/note-editor";
+import { ChatSheet } from "@/components/chat-sheet";
+import { useChatBadge } from "@/collab/chat";
 
 export default function Main() {
   const notes = useNotes();
@@ -246,6 +248,28 @@ function EditorScreen({
   // Who's in the note (the web's presence): a shared note, or my note while it's collaborative.
   const presenceNoteId = sharedNote ? sharedNote.id : collab ? collab.config.roomKey : null;
   const presence = usePresence(presenceNoteId, notes.accountId, me, () => lastInput.current);
+  // Chat (the web's): a note shared with me, or my note once it's shared with someone.
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatNoteId = sharedNote ? sharedNote.id : note?.source === "supabase" ? note.id : null;
+  const chat = useChatBadge(notes.accountId, chatNoteId, chatOpen, notes.online);
+  useEffect(() => setChatOpen(false), [chatNoteId]);
+  const chatButton =
+    chat.available && chatNoteId ? (
+      <Pressable
+        onPress={() => (haptics.tap(), setChatOpen(true))}
+        accessibilityRole="button"
+        accessibilityLabel={chat.unread ? `Chat, ${chat.unread} unread` : "Chat"}
+        hitSlop={8}
+        style={s.iconBtn}
+      >
+        <IconMessageCircle size={20} color={theme.colors.ink3} strokeWidth={1.8} />
+        {chat.unread > 0 ? (
+          <View style={s.badge}>
+            <Text style={s.badgeText}>{chat.unread > 99 ? "99+" : chat.unread}</Text>
+          </View>
+        ) : null}
+      </Pressable>
+    ) : null;
 
   useEffect(() => {
     if (!editingTitle.current) setTitle(note?.title ?? "");
@@ -306,6 +330,7 @@ function EditorScreen({
             <Text style={[s.title, s.titleEmpty]}>JustNoted</Text>
           )}
           <PresenceStack users={presence} />
+          {chatButton}
           {sharedOpen ? (
             sharedNote ? (
               <Pressable onPress={() => setMenuOpen(true)} accessibilityRole="button" accessibilityLabel="More actions" hitSlop={8} style={s.iconBtn}>
@@ -361,6 +386,9 @@ function EditorScreen({
         </View>
       ) : null}
       {!sharedOpen && note ? <NoteMenu note={note} visible={menuOpen} onClose={() => setMenuOpen(false)} /> : null}
+      {notes.accountId && chatNoteId && chat.available ? (
+        <ChatSheet visible={chatOpen} onClose={() => (setChatOpen(false), chat.refresh())} accountId={notes.accountId} noteId={chatNoteId} liveNote={collabStatus === "ready"} />
+      ) : null}
       {sharedOpen && sharedNote && shared.active ? (
         <SharedNoteMenu shortcode={shared.active} note={sharedNote} visible={menuOpen} onClose={() => setMenuOpen(false)} />
       ) : null}
@@ -445,6 +473,8 @@ const styles = ({ colors, space, type, radius }: Theme) =>
       backgroundColor: colors.canvas,
     },
     iconBtn: { padding: space.sm },
+    badge: { position: "absolute", top: 2, right: 0, minWidth: 16, height: 16, paddingHorizontal: 3, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.accentFill },
+    badgeText: { color: colors.accentOnFill, fontSize: 10, fontWeight: "700" },
     title: { flex: 1, color: colors.ink, fontSize: type.title, fontWeight: "600", paddingHorizontal: space.xs, paddingVertical: 6 },
     titleEmpty: { color: colors.ink3 },
     empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.lg, paddingHorizontal: space.xl },
