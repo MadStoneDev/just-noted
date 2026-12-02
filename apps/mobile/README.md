@@ -3,7 +3,7 @@
 Milestones (a) to (e) of `docs/mobile/PLAN.md`. **The app is standalone and offline-first** (PLAN.md "Standalone", 2026-12-01, the final design): it works on the phone alone, with no PC, network or server. Every note is saved on the phone the moment it changes. Without an account, notes stay on the device only ("Notes without an account are saved only on this phone. Sign in to sync and back them up."). Signing in (email code) is optional, offers to move local notes into the account, and only adds sync: account notes are read from Supabase and written through `/api/v1`; with no network, or a server without `/api/v1` yet, everything keeps working and the account's changes wait queued. The web's Milkdown editor runs in a WebView with a native formatting bar; navigation is a two-stage drawer (side panel, then the rail).
 
 - Expo SDK 58, React Native 0.88, React 19.3, Expo Router (`src/app/`)
-- Bundle ID / package: `app.justnoted`
+- Android package: `com.madstonedev.justnoted` · iOS bundle ID: `app.justnoted`
 - Shared code: `@justnoted/core` (types, list and sync rules), `@justnoted/editor-web` (the editor, its bridge and the WebView bundle), `@justnoted/api-client` (typed `/api/v1` client)
 
 ## Layout
@@ -79,18 +79,18 @@ Everything milestone (a) uses ships inside Expo Go for SDK 58 (expo-router, expo
 6. **Test (milestone a):** sign in with a code, compare the list order with the web, close Expo Go fully and reopen the project (still signed in), sign out.
 
 What's different from a dev build:
-- The app runs inside Expo Go: Expo Go's name, icon and bundle ID, not `app.justnoted`. `app.json` plugins and native config are ignored.
+- The app runs inside Expo Go: Expo Go's name, icon and bundle ID, not `com.madstonedev.justnoted`. `app.json` plugins and native config are ignored.
 - SecureStore keys live in Expo Go's keychain, so the session survives only as long as Expo Go stays installed. Fine for development.
 - **Expo Go only runs the newest SDK.** When SDK 59 reaches the stores (a 59 canary already exists), the iOS Expo Go stops opening this project until it is upgraded (`npx expo install expo@^59 --fix` in `apps/mobile`, then re-check). On Android you can install an older Expo Go from expo.dev/go; on iOS you can't.
 
 ## Local Android builds in WSL (no EAS cloud)
 
-Needed once a milestone adds a native module Expo Go lacks (see the table below), or to test the real `app.justnoted` package. Two ways, both on this machine:
+Needed once a milestone adds a native module Expo Go lacks (see the table below), or to test the real `com.madstonedev.justnoted` package. Two ways, both on this machine:
 
 - **`npm run mobile:android`** (`expo run:android`): no Expo account needed. Generates `apps/mobile/android/` (gitignored; regenerated from `app.json`, never edit it by hand), builds a debug APK with Gradle, installs it on the connected phone, sets up `adb reverse` so the phone reaches Metro through adb (no Wi-Fi/firewall issue), and starts the dev server. Signed with the debug key.
 - **`npx eas-cli@latest build --local -p android --profile development`**: same recipe as the EAS cloud build, run on your PC (no cloud build minutes). Needs `eas login`; signs with the EAS-managed keystore and writes `build-<timestamp>.apk` in `apps/mobile` (gitignored). Use this for `preview`/`production` builds you want to share or upload to Play.
 
-The two are signed with different keys, so one can't update the other: `adb uninstall app.justnoted` first (that also clears the stored session).
+The two are signed with different keys, so one can't update the other: `adb uninstall com.madstonedev.justnoted` first (that also clears the stored session).
 
 Env vars: a development build loads its JavaScript from the dev server, which reads `.env.local`, so the APK holds no env values. `preview`/`production` builds embed the JavaScript: set the vars in EAS (`env:push`, above), which `eas build --local` reads for the profile's `environment`.
 
@@ -156,7 +156,7 @@ Milestone (b) added native modules, so the dev build you installed for (a) can't
 3. **Install packages and rebuild the dev build** (repo root):
    ```sh
    npm install
-   adb uninstall app.justnoted       # only if the installed build came from `eas build --local` (different signing key)
+   adb uninstall com.madstonedev.justnoted       # only if the installed build came from `eas build --local` (different signing key)
    cd apps/mobile && npx expo prebuild -p android --clean && cd ../..
    npm run mobile:android            # builds the editor bundle, the APK (a few minutes), installs it
    ```
@@ -165,7 +165,7 @@ Milestone (b) added native modules, so the dev build you installed for (a) can't
 5. **Terminal 2: Metro for the phone** (repo root): `npm run mobile:local-stack`. It:
    - points the app at the local stack **whatever `apps/mobile/.env.local` says**: Supabase `http://localhost:54321`, API `http://localhost:3050`, and Cloudflare's always-pass Turnstile **test** key. It runs Expo with `EXPO_NO_DOTENV=1`, which stops the CLI loading `.env` files *and* makes `metro.config.js` hide `apps/mobile/.env*` from Metro (in development Expo otherwise bundles those files and merges them over the values Metro was started with, which is how `.env.local`'s production Supabase URL kept winning), passes every `EXPO_PUBLIC_*` value itself, and starts Metro with `--clear`;
    - runs `adb reverse` for 8081 (Metro), 3050 (API) and 54321 (Supabase), so the phone reaches them as `localhost` over USB, and **keeps them**: a USB reset (re-attach, cable, the phone switching USB mode) wipes every rule, Expo only puts back 8081, so the script checks every 5 s and restores the others (`[local-stack] adb reverse tcp:54321 was gone (USB reset?); restored`). Without it the app logs `[auth] … FAILED … Failed to connect to localhost/127.0.0.1:54321`; by hand: `adb reverse tcp:54321 tcp:54321` and `adb reverse tcp:3050 tcp:3050`;
-   - once Metro answers, opens the dev build on the phone with the dev-client deep link (`adb shell am start -a android.intent.action.VIEW -d "exp+justnoted://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" app.justnoted`). Set `MOBILE_NO_OPEN=1` to skip that.
+   - once Metro answers, opens the dev build on the phone with the dev-client deep link (`adb shell am start -a android.intent.action.VIEW -d "exp+justnoted://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" com.madstonedev.justnoted`). Set `MOBILE_NO_OPEN=1` to skip that.
 
    **Check the badge:** in a dev build, next to the menu button (and on the sign-in screen) the app shows **LOCAL** (amber) or **PROD** (red), decided by the Supabase host the app really uses. **PROD?!** means the build was started for the local stack but a `.env` file still overrode it (restart Metro with this script; changes to `metro.config.js` need a restart). Tap the badge for the Supabase and API URLs.
 
@@ -182,7 +182,7 @@ If `usbipd` isn't set up, WSL's `adb` can't see the phone. Windows can:
   adb.exe devices
   adb.exe install -r \\wsl.localhost\Ubuntu\home\<you>\development-sandbox\justnoted\apps\mobile\android\app\build\outputs\apk\debug\app-debug.apk
   adb.exe reverse tcp:8081 tcp:8081; adb.exe reverse tcp:3050 tcp:3050; adb.exe reverse tcp:54321 tcp:54321
-  adb.exe shell am start -a android.intent.action.VIEW -d "exp+justnoted://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" app.justnoted
+  adb.exe shell am start -a android.intent.action.VIEW -d "exp+justnoted://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081" com.madstonedev.justnoted
   ```
   Build the APK in WSL first with `cd apps/mobile/android && ./gradlew assembleDebug`. WSL is in mirrored networking mode, so Windows' `localhost:8081/3050/54321` reach the servers running in WSL and `adb.exe reverse` carries them to the phone. Start Metro with `MOBILE_NO_OPEN=1 npm run mobile:local-stack` (its own `adb reverse` / deep-link steps would only warn). Use one adb at a time: a Windows adb server and a WSL adb server fight over port 5037 (`adb kill-server` on the side you're not using).
 - **File copy, no adb at all:** `explorer.exe apps/mobile/android/app/build/outputs/apk/debug` opens the folder in Windows; copy `app-debug.apk` to the phone (USB file transfer, or a cloud drive), tap it and allow installs from that app. Without adb there's no `adb reverse`, so the phone must reach the PC over Wi-Fi instead of `localhost`; that needs the LAN IP in place of `localhost` and the firewall rule from the Expo Go section, so prefer one of the adb routes for the local stack.
@@ -260,15 +260,24 @@ npm run mobile:apk:prod    # production: the standalone app (sync degrades grace
 
 Output: **`apps/mobile/build/apk/JustNoted-<lan|prod>-<version>.apk`** (gitignored). It holds all four CPU architectures (~110 MB); `APK_ABIS=arm64-v8a npm run mobile:apk:lan` builds only the one current phones use (much smaller, quicker to build). The script also prints the Windows path (`\\wsl.localhost\Ubuntu\home\…\apps\mobile\build\apk\…`). A clean release build takes several minutes; the script regenerates `android/` for the variant (`expo prebuild --clean`) and puts it back to the dev build afterwards, so `npm run mobile:android` still builds the dev client.
 
-What the script does: builds the editor bundle; runs `expo prebuild` with `APP_VARIANT` (`app.config.js`); runs `./gradlew assembleRelease` with `EXPO_NO_DOTENV=1` and every `EXPO_PUBLIC_*` value passed explicitly (`.env.local` can't override them); signs with the local keystore; copies the APK out.
+What the script does: builds the editor bundle; runs `expo prebuild` with `APP_VARIANT` (`app.config.js`); runs `./gradlew assembleRelease` with `EXPO_NO_DOTENV=1` and every `EXPO_PUBLIC_*` value passed explicitly (`.env.local` can't override them); signs with the upload key (Gradle properties `JUSTNOTED_UPLOAD_*` in `~/.gradle/gradle.properties`, applied by `plugins/with-release-signing.js`); copies the APK out.
 
 ### The signing key: back it up
 
-On the first run the script creates **`~/.justnoted/keystore/justnoted-release.jks`** and **`~/.justnoted/keystore/keystore.properties`** (a random password; both `chmod 600`, outside the repo, never in git). **Back up that folder** (both files: an encrypted backup or your password manager's file attachments). Android only installs an update over an installed APK if it's signed with the same key; lose it and you have to uninstall (losing the app's local data) before installing a new build. This key is for your sideloaded builds; store builds get signed by EAS (PLAN.md milestone g).
+Signing uses the upload key **`~/.justnoted/keystore/justnoted-release.jks`** (outside the repo, never in git), with its location and passwords as Gradle properties in **`~/.gradle/gradle.properties`**, the same pattern as the other apps:
+
+```
+JUSTNOTED_UPLOAD_STORE_FILE=/home/<you>/.justnoted/keystore/justnoted-release.jks
+JUSTNOTED_UPLOAD_STORE_PASSWORD=...
+JUSTNOTED_UPLOAD_KEY_ALIAS=justnoted
+JUSTNOTED_UPLOAD_KEY_PASSWORD=...
+```
+
+Without them a release build stops with that explanation rather than signing with the debug key. **Back up the keystore and those four lines** (an encrypted backup or your password manager). Android only installs an update over an installed APK if it's signed with the same key; lose it and you have to uninstall (losing the app's local data) before installing a new build. This key is for your sideloaded builds; store builds get signed by EAS (PLAN.md milestone g).
 
 ### LAN build (`mobile:apk:lan`)
 
-- **Package `app.justnoted.lan`, named "JustNoted LAN"**, so it installs next to the dev build and, later, the store app. The badge shows **LAN**. Turnstile uses Cloudflare's always-pass test key; local Supabase has captcha off.
+- **Package `com.madstonedev.justnoted.lan`, named "JustNoted LAN"**, so it installs next to the dev build and, later, the store app. The badge shows **LAN**. Turnstile uses Cloudflare's always-pass test key; local Supabase has captcha off.
 - **Points at** `http://<LAN IP>:3050` (the API, `npm run dev:local-stack`) and `http://<LAN IP>:54321` (local Supabase). Plain http is allowed in this build only (a config plugin; the production build never gets it).
 - **The LAN IP** is detected from WSL's network interfaces (in mirrored networking mode WSL sees Windows' adapters): it prefers `192.168.x.x`, then `172.16–31.x.x`, then `10.x.x.x`, and skips loopback, WSL's own `10.255.x.x`, Docker bridges and link-local. The script prints what it found and what it chose. If it picks the wrong one (a VPN adapter, say), set it: `LAN_IP=192.168.0.8 npm run mobile:apk:lan`. **The address is built into the APK:** if the PC's IP changes, rebuild, or better, give the PC a fixed address (a DHCP reservation in the router).
 
@@ -292,11 +301,11 @@ New-NetFirewallRule -DisplayName "JustNoted local stack" -Direction Inbound -Pro
 
 ### Production build (`mobile:apk:prod`): the standalone app
 
-- **Output:** `apps/mobile/build/apk/JustNoted-prod-<version>.apk`. Package `app.justnoted`, named "JustNoted", no badge (release builds show it only off production).
+- **Output:** `apps/mobile/build/apk/JustNoted-prod-<version>.apk`. Package `com.madstonedev.justnoted`, named "JustNoted", no badge (release builds show it only off production).
 - **Runs on the phone alone, offline-first.** Without signing in: notes live on the device, no network needed at all, nothing on launch talks to a server. Signed in: every change is saved on the phone first and synced from a queue.
 - **Signing in is optional and points at production** (Supabase URL, anon key and the real Turnstile key from `apps/mobile/.env.local`, `eas env:pull`; API `https://justnoted.app` unless `.env.local` sets `EXPO_PUBLIC_API_URL`). Sign-in needs a connection (the email code and the captcha).
 - **Until `/api/v1` is deployed** (today it's only on `mobile/dev`; production answers 404): your account's notes load (read straight from Supabase), and your changes to them are saved on the phone and **wait in the queue**. They don't show "Sync problem"; the note's cloud icon and Settings say the server isn't ready yet. They go up by themselves once it is: the app asks again every few minutes and whenever you come back to it. The build script reports which state production is in, but builds either way.
-- Same package as the dev build (`app.justnoted`) and a different signing key: on a phone with the dev build installed, uninstall it first (that deletes the dev build's local data).
+- Same package as the dev build (`com.madstonedev.justnoted`) and a different signing key: on a phone with the dev build installed, uninstall it first (that deletes the dev build's local data).
 
 ### Installing the APK on the phone
 

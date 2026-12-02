@@ -4,7 +4,7 @@
 //
 //   npm run mobile:apk:lan    the local stack on this PC over Wi-Fi
 //                             (http://<LAN IP>:3050 API, :54321 Supabase;
-//                             Turnstile test key; package app.justnoted.lan)
+//                             Turnstile test key; package com.madstonedev.justnoted.lan)
 //   npm run mobile:apk:prod   production: the standalone app. Works with no
 //                             PC, network or server; sign-in (optional) syncs
 //                             through https://justnoted.app/api/v1 once deployed
@@ -13,12 +13,12 @@
 // for a smaller APK with only the architecture current phones use.
 //
 // Output: apps/mobile/build/apk/JustNoted-<variant>-<version>.apk
-// Keystore: ~/.justnoted/keystore/ (created on first run; back it up).
+// Signing: the upload key in ~/.justnoted/keystore/justnoted-release.jks (back
+// it up), with its passwords as JUSTNOTED_UPLOAD_* in ~/.gradle/gradle.properties.
 //
 // The EXPO_PUBLIC_* values are passed explicitly with EXPO_NO_DOTENV=1, so
 // apps/mobile/.env.local can't override them (see mobile-local-stack.mjs).
-import { execFileSync, spawnSync } from "node:child_process";
-import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -32,9 +32,7 @@ if (variant !== "lan" && variant !== "prod") {
 }
 const MOBILE = path.join(ROOT, "apps/mobile");
 const OUT_DIR = path.join(MOBILE, "build/apk");
-const KEY_DIR = path.join(os.homedir(), ".justnoted/keystore");
-const KEYSTORE = path.join(KEY_DIR, "justnoted-release.jks");
-const KEY_PROPS = path.join(KEY_DIR, "keystore.properties");
+const UPLOAD_PROPS = ["STORE_FILE", "STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD"].map((k) => `JUSTNOTED_UPLOAD_${k}`);
 const TURNSTILE_TEST_SITE_KEY = "1x00000000000000000000AA";
 const log = (m) => console.log(`[apk:${variant}] ${m}`);
 const fail = (m) => {
@@ -112,37 +110,19 @@ async function prodEnv() {
   };
 }
 
-// ── 2. The release keystore (outside the repo) ──────────────────────────────
+// ── 2. Release signing (outside the repo) ───────────────────────────────────
+// The upload key's location and passwords are Gradle properties in
+// ~/.gradle/gradle.properties (JUSTNOTED_UPLOAD_*), which Gradle reads by
+// itself; plugins/with-release-signing.js points the release build at them and
+// refuses to build a release without them. Here we only check, to fail early.
 
-function keystore() {
-  if (!fs.existsSync(KEYSTORE)) {
-    fs.mkdirSync(KEY_DIR, { recursive: true, mode: 0o700 });
-    const password = crypto.randomBytes(24).toString("base64url");
-    log(`creating the release keystore: ${KEYSTORE}`);
-    execFileSync(
-      "keytool",
-      [
-        "-genkeypair", "-v", "-keystore", KEYSTORE, "-alias", "justnoted", "-keyalg", "RSA", "-keysize", "4096",
-        "-validity", "10000", "-storepass", password, "-keypass", password, "-dname", "CN=JustNoted, O=JustNoted, C=AU",
-      ],
-      { stdio: "pipe" },
-    );
-    fs.writeFileSync(
-      KEY_PROPS,
-      `# JustNoted local release keystore. Back up this folder (keystore + this file) somewhere safe.\n` +
-        `storeFile=${KEYSTORE}\nstorePassword=${password}\nkeyAlias=justnoted\nkeyPassword=${password}\n`,
-      { mode: 0o600 },
-    );
-    fs.chmodSync(KEYSTORE, 0o600);
-    log("NEW KEYSTORE: back up ~/.justnoted/keystore/ (both files). Updates to an installed APK must be signed with the same key.");
-  }
-  const p = dotenv.parse(fs.readFileSync(KEY_PROPS, "utf8"));
-  return [
-    `-PJN_RELEASE_STORE_FILE=${p.storeFile}`,
-    `-PJN_RELEASE_STORE_PASSWORD=${p.storePassword}`,
-    `-PJN_RELEASE_KEY_ALIAS=${p.keyAlias}`,
-    `-PJN_RELEASE_KEY_PASSWORD=${p.keyPassword}`,
-  ];
+function checkSigning() {
+  const file = path.join(os.homedir(), ".gradle/gradle.properties");
+  const props = fs.existsSync(file) ? dotenv.parse(fs.readFileSync(file, "utf8")) : {};
+  const missing = UPLOAD_PROPS.filter((k) => !props[k]);
+  if (missing.length) fail(`release signing isn't set up: add ${missing.join(", ")} to ~/.gradle/gradle.properties (see apps/mobile/plugins/with-release-signing.js)`);
+  if (!fs.existsSync(props.JUSTNOTED_UPLOAD_STORE_FILE)) fail(`JUSTNOTED_UPLOAD_STORE_FILE (${props.JUSTNOTED_UPLOAD_STORE_FILE}) doesn't exist`);
+  log(`signing with ${props.JUSTNOTED_UPLOAD_STORE_FILE} (${props.JUSTNOTED_UPLOAD_KEY_ALIAS})`);
 }
 
 // ── 3. Build ────────────────────────────────────────────────────────────────
@@ -153,7 +133,7 @@ function run(cmd, args, opts) {
 }
 
 const backend = variant === "lan" ? lanEnv() : await prodEnv();
-const signing = keystore();
+checkSigning();
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("EXPO_PUBLIC_")));
 Object.assign(env, backend, { EXPO_NO_DOTENV: "1", NODE_ENV: "production", EXPO_NO_GIT_STATUS: "1" });
 log(`API ${backend.EXPO_PUBLIC_API_URL} · Supabase ${backend.EXPO_PUBLIC_SUPABASE_URL}`);
@@ -165,7 +145,7 @@ try {
   // All four CPU architectures by default (~110 MB). APK_ABIS=arm64-v8a builds
   // just what current phones use: much smaller and faster to build.
   const abis = process.env.APK_ABIS ? [`-PreactNativeArchitectures=${process.env.APK_ABIS}`] : [];
-  run("./gradlew", ["assembleRelease", ...abis, ...signing], { cwd: path.join(MOBILE, "android"), env });
+  run("./gradlew", ["assembleRelease", ...abis], { cwd: path.join(MOBILE, "android"), env });
   const version = JSON.parse(fs.readFileSync(path.join(MOBILE, "app.json"), "utf8")).expo.version;
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const out = path.join(OUT_DIR, `JustNoted-${variant}-${version}.apk`);
@@ -174,7 +154,7 @@ try {
   log(`Windows path: \\\\wsl.localhost\\${process.env.WSL_DISTRO_NAME || "Ubuntu"}${out.replace(/\//g, "\\")}`);
 } finally {
   // Put android/ back to the dev build's config, so `npm run mobile:android`
-  // keeps building the dev client (app.justnoted).
+  // keeps building the dev client (com.madstonedev.justnoted).
   log("restoring android/ for the dev build");
   const devEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("EXPO_PUBLIC_") && k !== "APP_VARIANT"));
   devEnv.EXPO_NO_GIT_STATUS = "1";

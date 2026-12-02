@@ -1,35 +1,63 @@
-// Config plugin: sign release builds with the local keystore when the build
-// passes its location (scripts/build-apk.mjs sets the JN_RELEASE_* Gradle
-// properties from ~/.justnoted/keystore/keystore.properties). Without them,
-// release builds keep Expo's default (the debug key), as before.
-// Survives `expo prebuild --clean`, since android/ is generated.
+/**
+ * Local Android release signing, as a config plugin so it survives `expo prebuild --clean`
+ * (android/ is generated and gitignored). The same pattern as Azimuth, JustSent and JustReel.
+ *
+ * Release builds are signed with the JustNoted upload keystore, using Gradle properties kept
+ * OUTSIDE the repo, in ~/.gradle/gradle.properties:
+ *
+ *   JUSTNOTED_UPLOAD_STORE_FILE=/home/<you>/.justnoted/keystore/justnoted-release.jks
+ *   JUSTNOTED_UPLOAD_STORE_PASSWORD=...
+ *   JUSTNOTED_UPLOAD_KEY_ALIAS=justnoted
+ *   JUSTNOTED_UPLOAD_KEY_PASSWORD=...
+ *
+ * Without them a release build fails with that explanation instead of quietly using the debug
+ * key (an APK signed with it can never be updated by the real one). Debug builds keep the debug key.
+ */
 const { withAppBuildGradle } = require("expo/config-plugins");
 
-const RELEASE_CONFIG = `
-        release {
-            if (project.hasProperty('JN_RELEASE_STORE_FILE')) {
-                storeFile file(project.property('JN_RELEASE_STORE_FILE'))
-                storePassword project.property('JN_RELEASE_STORE_PASSWORD')
-                keyAlias project.property('JN_RELEASE_KEY_ALIAS')
-                keyPassword project.property('JN_RELEASE_KEY_PASSWORD')
+const MARKER = "// justnoted-release-signing";
+const PROPS = ["STORE_FILE", "STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD"].map((k) => `JUSTNOTED_UPLOAD_${k}`);
+
+const SIGNING_CONFIG = `
+        ${MARKER}
+        justnotedUpload {
+            if (project.hasProperty('JUSTNOTED_UPLOAD_STORE_FILE')) {
+                storeFile file(project.property('JUSTNOTED_UPLOAD_STORE_FILE'))
+                storePassword project.property('JUSTNOTED_UPLOAD_STORE_PASSWORD')
+                keyAlias project.property('JUSTNOTED_UPLOAD_KEY_ALIAS')
+                keyPassword project.property('JUSTNOTED_UPLOAD_KEY_PASSWORD')
             }
         }`;
 
-module.exports = function withReleaseSigning(config) {
-  return withAppBuildGradle(config, (cfg) => {
-    let src = cfg.modResults.contents;
-    if (src.includes("JN_RELEASE_STORE_FILE")) return cfg;
-    // Add a `release` signing config next to `debug`.
-    src = src.replace(/signingConfigs\s*\{/, (m) => `${m}${RELEASE_CONFIG}`);
-    // Use it for release builds when the keystore was passed in.
-    src = src.replace(
-      /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig signingConfigs\.debug/,
-      "$1signingConfig project.hasProperty('JN_RELEASE_STORE_FILE') ? signingConfigs.release : signingConfigs.debug",
-    );
-    if (!src.includes("signingConfigs.release : signingConfigs.debug")) {
-      throw new Error("with-release-signing: couldn't find the release signingConfig in android/app/build.gradle");
+const RELEASE_GUARD = `
+${MARKER}: never ship a debug-signed release by accident.
+gradle.taskGraph.whenReady { graph ->
+    def releaseTask = graph.allTasks.any { it.project == project && it.name ==~ /(?i).*release.*/ && (it.name.startsWith('assemble') || it.name.startsWith('bundle') || it.name.startsWith('package')) }
+    if (releaseTask && !project.hasProperty('JUSTNOTED_UPLOAD_STORE_FILE')) {
+        throw new GradleException("Release signing isn't set up. Add ${PROPS.join(", ")} to ~/.gradle/gradle.properties (see apps/mobile/plugins/with-release-signing.js).")
     }
-    cfg.modResults.contents = src;
+}
+`;
+
+function applySigning(gradle) {
+  if (gradle.includes(MARKER)) return gradle;
+
+  const withConfig = gradle.replace(/signingConfigs\s*\{/, (m) => `${m}${SIGNING_CONFIG}`);
+  if (withConfig === gradle) throw new Error("with-release-signing: signingConfigs block not found in app/build.gradle");
+
+  // Inside buildTypes.release only: debug key -> upload key.
+  const releaseRe = /(buildTypes\s*\{[\s\S]*?\brelease\s*\{[\s\S]*?)signingConfig\s+signingConfigs\.debug/;
+  if (!releaseRe.test(withConfig)) throw new Error("with-release-signing: release signingConfig not found in app/build.gradle");
+  const withRelease = withConfig.replace(
+    releaseRe,
+    (_m, head) => `${head}// Upload key from Gradle properties outside the repo (plugins/with-release-signing.js).\n            signingConfig signingConfigs.justnotedUpload`,
+  );
+  return `${withRelease}\n${RELEASE_GUARD}`;
+}
+
+module.exports = (config) =>
+  withAppBuildGradle(config, (cfg) => {
+    cfg.modResults.contents = applySigning(cfg.modResults.contents);
     return cfg;
   });
-};
+module.exports.applySigning = applySigning;

@@ -15,7 +15,7 @@
       }
     },
     "android": {
-      "package": "app.justnoted",
+      "package": "com.madstonedev.justnoted",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",

@@ -26,7 +26,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import path from "node:path";
 import { localStackEnv, ROOT } from "./local-stack-env.mjs";
 
-const PACKAGE = "app.justnoted";
+const PACKAGE = "com.madstonedev.justnoted";
 const SCHEME = "exp+justnoted"; // expo-dev-client: exp+<slug>
 const METRO_PORT = (() => {
   const i = process.argv.indexOf("--port");
