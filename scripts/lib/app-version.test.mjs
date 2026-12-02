@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addChangelogEntry, addChangelogLine, bumpVersion, hasProdApk, tagFor, versionSection } from "./app-version.mjs";
+import { addChangelogEntry, addChangelogLine, bumpVersion, hasProdApk, localDate, tagFor, versionSection } from "./app-version.mjs";
 
 const LOG = `# Changelog\n\nIntro.\n\n## 0.4.0 (2026-12-03)\n\n- Chat.\n\n## 0.3.0 (2026-12-01)\n\n- Notebooks.\n`;
 
@@ -36,5 +36,10 @@ describe("app versions", () => {
     expect(hasProdApk(versionSection(built, "0.4.0"))).toBe(false);
     expect(hasProdApk(versionSection(addChangelogLine(LOG, "0.4.0", "Android APK build 3 (lan) from x, d."), "0.4.0"))).toBe(false);
     expect(versionSection(LOG, "9.9.9")).toBeNull();
+  });
+
+  it("dates are local, not UTC", () => {
+    expect(localDate(new Date(2026, 11, 3, 8, 30))).toBe("2026-12-03");
+    expect(localDate(new Date(2026, 0, 9, 0, 5))).toBe("2026-01-09");
   });
 });

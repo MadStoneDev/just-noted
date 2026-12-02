@@ -5,7 +5,7 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
-## 0.4.1 (2026-12-02)
+## 0.4.1 (2026-12-03)
 
 - Opening a Can edit link adds you to the note's share list as an editor, so you edit live.
 - Voice messages recorded on the web play on iPhones.

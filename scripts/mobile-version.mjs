@@ -9,7 +9,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { addChangelogEntry, bumpVersion, CHANGELOG, LOCK_FILE, PACKAGE_FILE, readAppVersion, ROOT, tagFor, writeAppVersion } from "./lib/app-version.mjs";
+import { addChangelogEntry, bumpVersion, CHANGELOG, localDate, LOCK_FILE, PACKAGE_FILE, readAppVersion, ROOT, tagFor, writeAppVersion } from "./lib/app-version.mjs";
 
 const args = process.argv.slice(2);
 const kind = args[0];
@@ -34,7 +34,7 @@ const files = [PACKAGE_FILE, LOCK_FILE, CHANGELOG].map((f) => path.relative(ROOT
 const dirty = git("status", "--porcelain", "--", ...files);
 if (dirty) fail(`commit or discard these first:\n${dirty}`);
 
-const date = new Date().toISOString().slice(0, 10);
+const date = localDate();
 writeAppVersion(to);
 fs.writeFileSync(CHANGELOG, addChangelogEntry(fs.readFileSync(CHANGELOG, "utf8"), to, date, notes));
 git("commit", "-q", "-m", `App v${to}`, "--", ...files);

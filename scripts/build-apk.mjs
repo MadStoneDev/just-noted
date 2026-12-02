@@ -24,7 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import dotenv from "dotenv";
 import { localStackEnv, ROOT } from "./local-stack-env.mjs";
-import { addChangelogLine, CHANGELOG, hasProdApk, nextBuildNumber, readAppVersion, versionSection } from "./lib/app-version.mjs";
+import { addChangelogLine, CHANGELOG, hasProdApk, localDate, nextBuildNumber, readAppVersion, versionSection } from "./lib/app-version.mjs";
 
 const variant = process.argv[2];
 if (variant !== "lan" && variant !== "prod") {
@@ -174,7 +174,7 @@ try {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const out = path.join(OUT_DIR, `JustNoted-${variant}-${version}-b${build}.apk`);
   fs.copyFileSync(path.join(MOBILE, "android/app/build/outputs/apk/release/app-release.apk"), out);
-  fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, `Android APK build ${build} (${variant}) from ${commit}, ${new Date().toISOString().slice(0, 10)}.`));
+  fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, `Android APK build ${build} (${variant}) from ${commit}, ${localDate()}.`));
   log(`APK: ${out}`);
   log(`version ${version} (build ${build}): commit apps/mobile/build-number.json and CHANGELOG.md`);
   log(`Windows path: \\\\wsl.localhost\\${process.env.WSL_DISTRO_NAME || "Ubuntu"}${out.replace(/\//g, "\\")}`);

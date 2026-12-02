@@ -28,6 +28,12 @@ export function bumpVersion(version, kind) {
   throw new Error(`bump kind must be patch or minor, not ${kind}`);
 }
 
+/** Today as YYYY-MM-DD in this machine's time zone (not UTC: Australia is a day ahead most mornings). */
+export function localDate(d = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 /** The tag for a version. */
 export const tagFor = (version) => `app-v${version}`;
 
