@@ -89,3 +89,7 @@ stack has them.
 
 Fix: `20261203000000_realtime_role_grants.sql` restores those grants (RLS
 still decides every row). Apply it in production, then re-run the check.
+
+After applying it, `scripts/verify-realtime-presence.mjs` passed against
+production (2026-12-03): participant admitted; outsider, public-link outsider
+and trashed note refused. Remaining: turn on `NEXT_PUBLIC_PRIVATE_REALTIME`.
