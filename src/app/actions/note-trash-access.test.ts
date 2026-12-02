@@ -55,6 +55,7 @@ vi.mock("@/utils/storage/r2-private", () => ({
   CHAT_PREFIX: "chat/", PRESIGN_TTL_SECONDS: 60,
   presignPut: async () => "", presignGet: async () => "",
   headPrivateObject: async () => ({}), deletePrivateObject: async () => {},
+  getPrivateObject: async () => null, putPrivateObject: async () => {},
 }));
 
 describe("recipient paths refuse a trashed note (A4)", () => {

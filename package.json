@@ -29,7 +29,8 @@
     "dev:local-stack": "node scripts/dev-local-stack.mjs",
     "mobile:local-stack": "node scripts/mobile-local-stack.mjs",
     "mobile:apk:lan": "node scripts/build-apk.mjs lan",
-    "mobile:apk:prod": "node scripts/build-apk.mjs prod"
+    "mobile:apk:prod": "node scripts/build-apk.mjs prod",
+    "mobile:version": "node scripts/mobile-version.mjs"
   },
   "dependencies": {
     "@justnoted/core": "*",

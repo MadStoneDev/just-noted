@@ -3,19 +3,48 @@
   "steps": {
     "install": {
       "commands": [
-        { "src": "package.json", "dest": "package.json" },
-        { "src": "package-lock.json", "dest": "package-lock.json" },
-        { "src": ".npmrc", "dest": ".npmrc" },
-        { "src": ".node-version", "dest": ".node-version" },
-        { "src": "packages/core/package.json", "dest": "packages/core/package.json" },
-        { "src": "packages/editor-web/package.json", "dest": "packages/editor-web/package.json" },
-        { "src": "packages/api-client/package.json", "dest": "packages/api-client/package.json" },
-        { "src": "apps/mobile/package.json", "dest": "apps/mobile/package.json" },
+        {
+          "src": "package.json",
+          "dest": "package.json"
+        },
+        {
+          "src": "package-lock.json",
+          "dest": "package-lock.json"
+        },
+        {
+          "src": ".npmrc",
+          "dest": ".npmrc"
+        },
+        {
+          "src": ".node-version",
+          "dest": ".node-version"
+        },
+        {
+          "src": "packages/core/package.json",
+          "dest": "packages/core/package.json"
+        },
+        {
+          "src": "packages/editor-web/package.json",
+          "dest": "packages/editor-web/package.json"
+        },
+        {
+          "src": "packages/api-client/package.json",
+          "dest": "packages/api-client/package.json"
+        },
+        {
+          "src": "apps/mobile/package.json",
+          "dest": "apps/mobile/package.json"
+        },
         {
           "cmd": "npm ci --include-workspace-root -w @justnoted/core -w @justnoted/editor-web",
           "customName": "Install web dependencies (skips apps/mobile)"
         }
       ]
     }
+  },
+  "deploy": {
+    "aptPackages": [
+      "ffmpeg"
+    ]
   }
 }

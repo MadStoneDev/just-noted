@@ -250,6 +250,10 @@ If `usbipd` isn't set up, WSL's `adb` can't see the phone. Windows can:
 - **Native changes:** `expo-print`, `expo-sharing` (bridge 4); then `expo-image-picker`, `expo-image-manipulator`, `expo-image`, `expo-audio`, `@react-native-community/datetimepicker` (bridge 5): a new APK is needed. Photo library and microphone permission texts are in `app.json`.
 - **Server:** needs this branch's `/api/v1` (sharing + link, shared + prefs/order, collab, config, chat routes) and migrations `20261202000000_presence_broadcast_read.sql`, `20261203000000_realtime_role_grants.sql`, `20261203000001_yjs_private_channels.sql`.
 
+## Versions and builds
+
+See docs/mobile/PLAN.md, "Versions". In short: `npm run mobile:version patch -- --note "What changed."` before every APK (it commits, tags `app-vX.Y.Z` and pushes the tag), then `npm run mobile:apk:prod`, which takes the next build number, adds the build's line to `CHANGELOG.md` and names the file `JustNoted-prod-X.Y.Z-bN.apk`. Commit `build-number.json` and `CHANGELOG.md` afterwards. Settings › About shows the version, build and commit.
+
 ## Standalone APK (no EAS cloud, no Metro, no cable)
 
 A release APK built in WSL with Gradle: the JavaScript bundle is embedded, so the app runs on its own; copy it to the phone and install it.

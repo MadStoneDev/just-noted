@@ -9,6 +9,7 @@ import { getCollabAllowance, ownerCanCollaborate, resolvePlanTier, getLimits, ty
 import { wouldBlankNonEmpty } from "@/lib/collab-guard";
 import { snapshotIfMajorShrink } from "@/lib/note-snapshot";
 import { notifyShareAdded, notifyNoteEdited } from "@/utils/notifications/create";
+import { joinViaEditLink } from "@/lib/share-join";
 
 // ===========================
 // TYPES
@@ -747,15 +748,31 @@ export async function sharingOperation(params: SharingOperationParams) {
         //    owner is on a collaboration plan — a lapsed Scribe's note goes
         //    view-only for everyone but the owner), and
         //  - the owner's display name/avatar.
-        const [ownerCanCollab, authorInfo] = await Promise.all([
+        const [allowance, authorInfo] = await Promise.all([
           wouldEdit
-            ? getCollabAllowance(serviceClient, ownerId).then((r) => r.canCollaborate)
-            : Promise.resolve(false),
+            ? getCollabAllowance(serviceClient, ownerId)
+            : Promise.resolve({ canCollaborate: false, maxCollaborators: 0 }),
           isAnonymous
             ? Promise.resolve({ username: "Anonymous", avatar_url: null as string | null })
             : fetchAuthorInfo(serviceClient, ownerId),
         ]);
+        const ownerCanCollab = allowance.canCollaborate;
         const canEdit = wouldEdit && ownerCanCollab;
+
+        // A signed-in visitor on a "Can edit" link joins the share list as an
+        // editor (lib/share-join.ts), so they edit live like anyone added by
+        // the owner. Their list shows it as shared with them from now on.
+        let effectiveOrg = recipientOrg;
+        if (canEdit && !readerRow && storage === "supabase") {
+          const joined = await joinViaEditLink(serviceClient, {
+            shareId: shareData.id,
+            userId: authenticatedUserId,
+            ownerId,
+            linkPermission,
+            allowance,
+          });
+          if (joined === "joined") effectiveOrg = { source: "granted", pinned: false, hidden: false };
+        }
         // True only when the viewer WOULD have edit access but the owner's plan
         // doesn't include shared editing — so the UI can explain the read-only.
         const editBlockedByOwnerPlan = wouldEdit && !ownerCanCollab;
@@ -787,7 +804,7 @@ export async function sharingOperation(params: SharingOperationParams) {
             content_format: (noteResult.note as any).content_format,
             canEdit,
             editBlockedByOwnerPlan,
-            recipientOrg,
+            recipientOrg: effectiveOrg,
             shareInfo: {
               shortcode: shareData.shortcode,
               isPublic: shareData.is_public,

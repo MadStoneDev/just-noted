@@ -119,6 +119,17 @@ export async function presignPut(
   );
 }
 
+/** An object's bytes, or null (missing, or R2 unavailable). */
+export async function getPrivateObject(key: string): Promise<Buffer | null> {
+  try {
+    const r = await client().send(new GetObjectCommand({ Bucket: bucket!, Key: key }));
+    const bytes = await r.Body?.transformToByteArray();
+    return bytes ? Buffer.from(bytes) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Object metadata (to confirm an upload landed and check its real size/type). */
 export async function headPrivateObject(
   key: string,

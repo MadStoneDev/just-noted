@@ -14,7 +14,13 @@ import {
   presignGet,
   headPrivateObject,
   deletePrivateObject,
+  getPrivateObject,
+  putPrivateObject,
 } from "@/utils/storage/r2-private";
+import { needsConversion, playableAudio, type AudioStore } from "@/lib/chat-audio";
+
+// Voice messages are stored so they play on iPhones too (lib/chat-audio.ts).
+const audioStore: AudioStore = { get: getPrivateObject, put: putPrivateObject, remove: deletePrivateObject };
 
 const MAX_BODY = 4000;
 // Send limit per user per note. The SQL is_note_chat_participant() is caller
@@ -178,17 +184,24 @@ export async function sendChatMediaMessage(
     return { success: false, error: v.error };
   }
 
+  // WebM/Ogg voice messages become AAC/M4A, which iPhones play.
+  let media = { key: input.key, mime: baseMime(head.contentType || input.mime) };
+  if (input.kind === "audio" && needsConversion(media.mime)) {
+    const r = await playableAudio(audioStore, media);
+    media = { key: r.key, mime: r.mime };
+  }
+
   const { error } = await svc.from("note_chat_messages").insert({
     note_id: noteId,
     author_id: uid,
     kind: input.kind,
     body: caption || null,
-    media_key: input.key,
-    media_mime: baseMime(head.contentType || input.mime),
+    media_key: media.key,
+    media_mime: media.mime,
     media_meta: input.meta ?? null,
   } as any);
   if (error) {
-    await deletePrivateObject(input.key);
+    await deletePrivateObject(media.key);
     return { success: false, error: "Couldn't send the attachment" };
   }
   void notifyChatMessage(noteId, uid);
@@ -207,14 +220,32 @@ export async function getChatMediaUrl(
   const svc = createServiceRoleClient();
   const { data: msg } = await svc
     .from("note_chat_messages")
-    .select("note_id, media_key, deleted_at")
+    .select("note_id, kind, media_key, media_mime, deleted_at")
     .eq("id", messageId)
     .maybeSingle();
   const m = msg as any;
   if (!m || !m.media_key || m.deleted_at) return { ok: false };
   if (!(await isParticipant(svc, m.note_id, uid))) return { ok: false };
+  // A voice message recorded before conversion existed: convert it on first
+  // play, so it plays on iPhones from now on (lib/chat-audio.ts).
+  let key: string = m.media_key;
+  if (m.kind === "audio" && needsConversion(m.media_mime)) {
+    const r = await playableAudio(audioStore, { key, mime: m.media_mime });
+    if (r.converted) {
+      await svc
+        .from("note_chat_messages")
+        .update({ media_key: r.key, media_mime: r.mime } as any)
+        .eq("id", messageId)
+        .eq("media_key", key);
+      key = r.key;
+    } else {
+      // Someone else's play converted it a moment ago: use what's stored now.
+      const { data: now } = await svc.from("note_chat_messages").select("media_key").eq("id", messageId).maybeSingle();
+      key = (now as any)?.media_key ?? key;
+    }
+  }
   try {
-    const url = await presignGet(m.media_key);
+    const url = await presignGet(key);
     return { ok: true, url, expiresInSeconds: PRESIGN_TTL_SECONDS };
   } catch {
     return { ok: false };

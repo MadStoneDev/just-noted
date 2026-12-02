@@ -58,6 +58,13 @@ export interface ServerList {
 
 /** A history snapshot at most this often per note, after a confirmed save (the web's 5 minutes). */
 export const VERSION_SNAPSHOT_MS = 5 * 60_000;
+/**
+ * A token refreshed this recently and still refused (401) means the server
+ * can't check sign-ins at all (2026-12-03: its own Supabase key was broken),
+ * not that the token is stale: don't refresh again within this window; the
+ * write waits with the normal back-off instead of looping refresh → 401.
+ */
+export const AUTH_REFRESH_COOLDOWN_MS = 60_000;
 
 export interface EngineDeps {
   kind: SpaceKind;
@@ -97,6 +104,8 @@ export class SyncEngine {
   private api: ApiClient;
   private deps: EngineDeps;
   private now: () => number;
+  /** When the access token was last refreshed after a 401 (AUTH_REFRESH_COOLDOWN_MS). */
+  private lastAuthRefresh = -Infinity;
   private listeners = new Set<Partial<EngineEvents>>();
   private draining = false;
   private drainAgain = false;
@@ -415,7 +424,11 @@ export class SyncEngine {
         return "stop";
       }
       this.store.retryOpLater(op.seq, r.error, this.now());
-      void this.deps.refreshAuth?.().then((ok) => ok && this.wake());
+      // Refresh once, then retry; a fresh token refused too waits (AUTH_REFRESH_COOLDOWN_MS).
+      if (this.now() - this.lastAuthRefresh >= AUTH_REFRESH_COOLDOWN_MS) {
+        this.lastAuthRefresh = this.now();
+        void this.deps.refreshAuth?.().then((ok) => ok && this.wake());
+      }
       return "stop";
     }
     if (r.status === 0) {

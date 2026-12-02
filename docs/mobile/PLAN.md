@@ -468,6 +468,29 @@ Each ends with something you can test on your own iPhone and Android phone. Size
 
 ---
 
+## Versions (decided 2026-12-03)
+
+The app's version follows the milestones: **minor per milestone, patch for every fix build.**
+
+| Version | What |
+|---|---|
+| 0.1 | (a)–(b): sign-in, notes list, editing, local-first saves and sync |
+| 0.2 | (c): offline and conflicts |
+| 0.3 | (d): notebooks, tags, search, version history, roadmap |
+| 0.4 | (e): sharing and live collaboration |
+| 0.5 | (f): in-app purchase |
+| 0.6 | (g): TestFlight and Play internal testing |
+| 0.7 | tester fixes and release candidates |
+| 0.8 | (h): store launch |
+| 0.9 | post-launch updates |
+| 1.0 | later |
+
+- **One source of truth:** the version is `apps/mobile/package.json` `version`; `app.config.js` reads it. The build number is `apps/mobile/build-number.json` (Android `versionCode`, iOS `buildNumber`): every build takes the next one (`scripts/build-apk.mjs` does it), and it is never reused. EAS builds use the same numbers (`eas.json` `appVersionSource: "local"`): take the next one before `eas build`.
+- **Settings › About** shows "Version X.Y.Z (build N) · commit abc1234" (seven taps open the Testing menu).
+- **`npm run mobile:version <patch|minor>`** bumps the version, adds its heading to `apps/mobile/CHANGELOG.md` (`-- --note "…"` adds lines), commits, tags `app-vX.Y.Z` and pushes the tag. Every APK gets a new patch version: the build script refuses a second production APK of the same version and adds its own CHANGELOG line ("Android APK build N (prod) from <commit>").
+
+---
+
 ## 8. Risks and open questions
 
 ### Risks

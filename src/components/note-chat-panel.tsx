@@ -23,7 +23,7 @@ import {
   sendChatMediaMessage,
   getChatMediaUrl,
 } from "@/app/actions/chatActions";
-import { baseMime } from "@/lib/chat-media";
+import { baseMime, recordingMimeFor } from "@/lib/chat-media";
 import { compressImage } from "@/utils/image/compress";
 import { ConfirmModal } from "@/components/ds/modal";
 import { useToast } from "@/components/ui/toast";
@@ -203,10 +203,11 @@ export default function NoteChatPanel({ noteId, open, onClose }: NoteChatPanelPr
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm")
-        ? "audio/webm"
-        : "audio/mp4";
-      const rec = new MediaRecorder(stream, { mimeType: mime });
+      // AAC in MP4 where the browser can record it (plays on iPhones as is);
+      // otherwise WebM/Ogg, which the server converts (lib/chat-audio.ts).
+      const preferred = typeof MediaRecorder !== "undefined" ? recordingMimeFor((m) => MediaRecorder.isTypeSupported(m)) : null;
+      const rec = preferred ? new MediaRecorder(stream, { mimeType: preferred }) : new MediaRecorder(stream);
+      const mime = baseMime(rec.mimeType || preferred || "audio/webm");
       const chunks: BlobPart[] = [];
       rec.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
       rec.onstop = () => {

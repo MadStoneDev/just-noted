@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { versionLine } from "@/lib/app-info";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -191,7 +192,15 @@ export default function Settings() {
 
       <Section title="About">
         <Row icon={IconRoute} label="Roadmap" detail="What's coming, vote and suggest features" onPress={() => router.push("/roadmap")} />
-        <Row icon={IconInfoCircle} label="Version" value={`${Constants.expoConfig?.version ?? "?"}`} onPress={devMenu ? undefined : () => setDevTaps((t) => t + 1)} />
+        <Row
+          icon={IconInfoCircle}
+          label={versionLine({
+            version: Constants.expoConfig?.version,
+            build: (Constants.expoConfig?.extra as { build?: number } | undefined)?.build,
+            commit: (Constants.expoConfig?.extra as { commit?: string | null } | undefined)?.commit,
+          })}
+          onPress={devMenu ? undefined : () => setDevTaps((t) => t + 1)}
+        />
         <Row icon={IconServer} label="Server" detail={env.apiUrl} last />
       </Section>
 

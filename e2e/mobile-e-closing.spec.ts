@@ -200,3 +200,74 @@ test.describe("chat quotes between the phone and the web", () => {
     }
   });
 });
+
+// ── 0.4.1: joining through a "Can edit" link; notebooks through the app's API ──
+
+async function editLinkNote(owner: { id: string }, link: "edit" | "view") {
+  const db = adminClient();
+  const { data: note } = await db.from("notes").insert({ author: owner.id, title: `link-join ${Date.now()}`, content: SHARED_BODY }).select("id").single();
+  const shortcode = `lj${Math.random().toString(36).slice(2, 10)}`;
+  const { data: share } = await db
+    .from("shared_notes")
+    .insert({ note_id: (note as any).id, note_owner_id: owner.id, shortcode, is_public: true, is_anonymous: false, storage: "supabase", link_permission: link })
+    .select("id")
+    .single();
+  return { noteId: (note as any).id as string, shareId: (share as any).id as string, shortcode };
+}
+const readerRows = async (shareId: string, userId: string) =>
+  ((await adminClient().from("shared_notes_readers").select("role, reader_username").eq("shared_note", shareId).eq("reader_id", userId)).data ?? []) as { role: string; reader_username: string }[];
+
+test.describe("a Can edit link adds a signed-in visitor to the share list", () => {
+  test.skip(() => seededAccounts().length < 2, "needs 2 seeded accounts");
+
+  test("the app: opening it adds them as an editor, once; a view link doesn't", async () => {
+    const [a, b] = seededAccounts();
+    const tb = (await mintSession(b)).accessToken;
+    const edit = await editLinkNote(a, "edit");
+    const opened = await api(tb, "GET", `/shared/${edit.shortcode}`);
+    expect(opened.json.note).toMatchObject({ canEdit: true, recipientOrg: { source: "granted" } });
+    expect(await readerRows(edit.shareId, b.id)).toEqual([{ role: "edit", reader_username: b.handle }]);
+    await api(tb, "GET", `/shared/${edit.shortcode}`);
+    expect(await readerRows(edit.shareId, b.id), "opening again adds nothing").toHaveLength(1);
+    // It's in their list as shared with them, and the owner sees them.
+    expect(((await api(tb, "GET", "/shared")).json.notes as any[]).find((n) => n.shortcode === edit.shortcode)).toMatchObject({ source: "granted", linkPermission: "edit" });
+    const ta = (await mintSession(a)).accessToken;
+    expect((await api(ta, "GET", `/notes/${edit.noteId}/share`)).json.users).toEqual([{ username: b.handle, role: "edit" }]);
+
+    const view = await editLinkNote(a, "view");
+    expect((await api(tb, "GET", `/shared/${view.shortcode}`)).json.note.canEdit).toBe(false);
+    expect(await readerRows(view.shareId, b.id)).toEqual([]);
+  });
+
+  test("the web: a signed-in visitor joins and edits live; signed out, nobody is added", async ({ page, browser }) => {
+    const [a, b] = seededAccounts();
+    const edit = await editLinkNote(a, "edit");
+    // Signed out first: the link opens, nobody is added.
+    const anon = await browser.newContext();
+    const anonPage = await anon.newPage();
+    await anonPage.goto(`${BASE_URL}/n/${edit.shortcode}`);
+    await expect(anonPage.getByText(SHARED_BODY).first()).toBeVisible({ timeout: 20_000 });
+    await anon.close();
+    expect(((await adminClient().from("shared_notes_readers").select("id").eq("shared_note", edit.shareId)).data ?? []).length).toBe(0);
+
+    await signIn(page, b);
+    await page.goto(`${BASE_URL}/n/${edit.shortcode}`);
+    await expect(editorIn(page)).toContainText(SHARED_BODY, { timeout: 20_000 });
+    await expect.poll(() => readerRows(edit.shareId, b.id)).toEqual([{ role: "edit", reader_username: b.handle }]);
+  });
+});
+
+test.describe("notebooks through the app's API (the outage symptom)", () => {
+  test.skip(() => seededAccounts().length < 1, "needs a seeded account");
+
+  test("create, rename and delete a notebook with the app's bearer token", async () => {
+    const [a] = seededAccounts();
+    const ta = (await mintSession(a)).accessToken;
+    const created = await api(ta, "POST", "/notebooks", { name: `e2e nb ${Date.now()}`, colour: "violet" });
+    expect(created.status, JSON.stringify(created.json)).toBe(200);
+    const id = created.json.notebook.id;
+    expect((await api(ta, "PATCH", `/notebooks/${id}`, { name: "renamed e2e" })).json.notebook.name).toBe("renamed e2e");
+    expect((await api(ta, "DELETE", `/notebooks/${id}`)).status).toBe(200);
+    expect((await api("not-a-token", "POST", "/notebooks", { name: "x" })).status).toBe(401);
+  });
+});

@@ -1,4 +1,12 @@
 import type { NextConfig } from "next";
+import { configErrorMessage, supabaseConfigProblems } from "./src/lib/supabase-config-check";
+
+// At build time too: NEXT_PUBLIC_* values are baked into this build, so a bad
+// one is worth seeing in the build log, before it's deployed.
+{
+  const msg = configErrorMessage(supabaseConfigProblems(), "build");
+  if (msg) console.error(msg);
+}
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

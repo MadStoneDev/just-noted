@@ -1,0 +1,44 @@
+# JustNoted app: changelog
+
+What changed in each version of the app (iOS and Android). Minor versions are
+milestones, patch versions are fix builds; every build has its own build
+number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
+adds a heading here; each APK build adds its line.
+
+## 0.4.0 (2026-12-03)
+
+Milestone (e): sharing and live collaboration.
+
+- Share a note by email as Can view or Can edit; change roles, remove people, stop sharing.
+- Link settings in the Share sheet: anyone with the link can view or edit, password, expiry, hide my name.
+- Shared panel: notes shared with you and links you saved, with their owners, your own tags, pin, hide and the web's sorts.
+- Edit a shared note live with people on the web or other phones: carets, who's in the note, offline edits merge on reconnect.
+- Chat on shared notes: messages, photos, voice messages and quotes of the note.
+- Notifications inbox; export a note as PDF or print it.
+- Live channels are private when the server says so (owner and the people the note is shared with only).
+
+## 0.3.0 (2026-12-01)
+
+Milestone (d): notebooks, tags, search, version history, roadmap.
+
+- Notebooks with sub-notebooks and private notebooks, a notebooks grid and stats.
+- Tags, search, sort and filter sheet matching the web.
+- Version history with preview and restore; Trash with the plan's retention.
+- The roadmap: the web's four lists, voting and suggesting features when signed in.
+
+## 0.2.0 (2026-12-01)
+
+Milestone (c): offline and conflicts.
+
+- Every change is queued on the phone and sent when there's a connection; nothing is lost offline.
+- A note edited in two places at once keeps both: the other text becomes a "conflicted copy".
+- Several accounts on one phone, with safe sign-out (unsent changes are never dropped silently).
+
+## 0.1.0 (2026-11-30)
+
+Milestones (a) and (b): the first app.
+
+- Sign in with an emailed code; the notes list as on the web.
+- The editor: write and format notes, with a formatting bar on the keyboard.
+- Works fully without an account: notes stay on the phone; signing in adds sync and offers to move them into the account.
+- Edits save on the phone at once and sync with the web within seconds.

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { reportSupabaseConfig, supabaseConfigProblems } from "@/lib/supabase-config-check";
 import {
   putPrivateObject,
   deletePrivateObject,
@@ -118,14 +119,18 @@ export async function GET() {
       : Promise.resolve("error");
 
   const [siteR, authR, dbR, r2R] = await Promise.all([site, auth, db, cachedR2WriteCheck()]);
+  // The settings' shape (never their values): "invalid" names nothing here;
+  // the server log says which setting and why (logged once).
+  const configR = supabaseConfigProblems().length ? "invalid" : "ok";
+  if (configR !== "ok") reportSupabaseConfig("/api/health");
   // Core = what's needed to serve the app (site/auth/db). R2 is non-critical to
   // serving pages, so a non-writable bucket is "degraded" (still 200) rather
   // than "fail" — monitors page on 503 only when the core is actually down.
-  const coreOk = siteR === "ok" && authR === "ok" && dbR === "ok";
+  const coreOk = siteR === "ok" && authR === "ok" && dbR === "ok" && configR === "ok";
   const status = !coreOk ? "fail" : r2R === "ok" ? "ok" : "degraded";
 
   return NextResponse.json(
-    { status, site: siteR, auth: authR, db: dbR, r2: r2R },
+    { status, site: siteR, auth: authR, db: dbR, r2: r2R, config: configR },
     { status: coreOk ? 200 : 503, headers: { "Cache-Control": "no-store" } },
   );
 }

@@ -6,19 +6,47 @@
 //   prod     the standalone production APK: com.madstonedev.justnoted
 // Every variant gets the release-signing plugin: release builds are signed
 // with the upload key from ~/.gradle/gradle.properties (JUSTNOTED_UPLOAD_*).
+//
+// Version (docs/mobile/PLAN.md "Versions"): one source of truth each.
+//   version      apps/mobile/package.json (npm run mobile:version)
+//   build        apps/mobile/build-number.json: Android versionCode and iOS
+//                buildNumber; scripts/build-apk.mjs takes the next one for
+//                every build (never reused). EAS: eas.json appVersionSource
+//                "local", so it uses these too.
+//   commit       APP_COMMIT (the build script sets it), else git's HEAD
+// Settings › About shows "Version X.Y.Z (build N) · commit abc1234".
+const { execSync } = require("node:child_process");
+const pkg = require("./package.json");
+const { build } = require("./build-number.json");
+
+function commit() {
+  if (process.env.APP_COMMIT) return process.env.APP_COMMIT;
+  try {
+    return execSync("git rev-parse --short=7 HEAD", { cwd: __dirname, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return null;
+  }
+}
+
 module.exports = ({ config }) => {
   const variant = process.env.APP_VARIANT || "dev";
   const plugins = [...(config.plugins ?? []), "./plugins/with-release-signing"];
+  const versioned = {
+    ...config,
+    version: pkg.version,
+    android: { ...config.android, versionCode: build },
+    ios: { ...config.ios, buildNumber: String(build) },
+    extra: { ...config.extra, variant, build, commit: commit() },
+  };
   if (variant === "lan") {
     plugins.push("./plugins/with-cleartext");
     return {
-      ...config,
+      ...versioned,
       name: "JustNoted LAN",
-      android: { ...config.android, package: "com.madstonedev.justnoted.lan" },
-      ios: { ...config.ios, bundleIdentifier: "com.madstonedev.justnoted.lan" },
+      android: { ...versioned.android, package: "com.madstonedev.justnoted.lan" },
+      ios: { ...versioned.ios, bundleIdentifier: "com.madstonedev.justnoted.lan" },
       plugins,
-      extra: { ...config.extra, variant },
     };
   }
-  return { ...config, plugins, extra: { ...config.extra, variant } };
+  return { ...versioned, plugins };
 };

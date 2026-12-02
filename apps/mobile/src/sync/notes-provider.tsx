@@ -37,6 +37,10 @@ import { AppState } from "react-native";
 import { useAuth } from "@/lib/auth";
 import { createTag, DEFAULT_LIST, deleteTag, fetchAccountList, setNoteTag, updateTag } from "@/lib/notes";
 import { accountClient } from "@/lib/supabase";
+import { accountActionError, withAuthRetry } from "@/lib/api-errors";
+
+/** Refresh this account's access token (a 401 retry). */
+const refreshToken = (accountId: string) => async () => !(await accountClient(accountId).auth.refreshSession()).error;
 import { accountApi } from "./api";
 import { SyncEngine, type SyncState } from "./engine";
 import { editTarget, writeParkedEdit } from "./route-edit";
@@ -565,23 +569,23 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       },
       createNotebook: async (input) => {
         if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
-        const r = await accountApi(accountId).notebooks.create(input);
-        if (!r.ok) return { ok: false, error: r.status === 0 ? "Creating a notebook needs a connection." : r.error, limit: planLimitOf(r) ?? undefined };
+        const r = await withAuthRetry(() => accountApi(accountId).notebooks.create(input), refreshToken(accountId));
+        if (!r.ok) return { ok: false, error: accountActionError(r, "Creating a notebook needs a connection."), limit: planLimitOf(r) ?? undefined };
         await account.refresh();
         void refreshPlan();
         return { ok: true, notebook: r.notebook };
       },
       updateNotebook: async (id, patch) => {
         if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
-        const r = await accountApi(accountId).notebooks.update(id, patch);
-        if (!r.ok) return { ok: false, error: r.status === 0 ? "Changing a notebook needs a connection." : r.error };
+        const r = await withAuthRetry(() => accountApi(accountId).notebooks.update(id, patch), refreshToken(accountId));
+        if (!r.ok) return { ok: false, error: accountActionError(r, "Changing a notebook needs a connection.") };
         await account.refresh();
         return { ok: true, notebook: r.notebook };
       },
       deleteNotebook: async (id) => {
         if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
-        const r = await accountApi(accountId).notebooks.remove(id);
-        if (!r.ok) return { ok: false, error: r.status === 0 ? "Deleting a notebook needs a connection." : r.error };
+        const r = await withAuthRetry(() => accountApi(accountId).notebooks.remove(id), refreshToken(accountId));
+        if (!r.ok) return { ok: false, error: accountActionError(r, "Deleting a notebook needs a connection.") };
         await account.refresh();
         void refreshPlan();
         return { ok: true };

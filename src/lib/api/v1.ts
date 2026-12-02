@@ -13,6 +13,7 @@
 import { createClient as createSupabaseJsClient } from "@supabase/supabase-js";
 import { checkRateLimit } from "@/utils/rate-limit";
 import { runAsBearer } from "@/utils/supabase/server";
+import { reportSupabaseConfig } from "@/lib/supabase-config-check";
 import type { NoteDb } from "@/lib/notes-service";
 
 export const API_VERSION = 1;
@@ -94,13 +95,21 @@ export async function bearerUser(req: Request): Promise<NoteDb | null> {
   if (!token) return null;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anon) return null;
+  if (!url || !anon) {
+    reportSupabaseConfig("the API couldn't check a sign-in");
+    return null;
+  }
   const supabase = createSupabaseJsClient(url, anon, {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
   const { data, error } = await supabase.auth.getUser(token);
-  if (error || !data.user?.id) return null;
+  if (error || !data.user?.id) {
+    // A bad token is normal; a bad server setting isn't, and looks the same to
+    // the caller (401). Say so in the logs, once (lib/supabase-config-check.ts).
+    reportSupabaseConfig("the API couldn't check a sign-in");
+    return null;
+  }
   // The web's server-action code asks its client for the user (no argument):
   // answer with the one this token was verified as (runAsBearer).
   const user = data.user;

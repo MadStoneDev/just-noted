@@ -264,3 +264,33 @@ describe("standalone", () => {
     expect(store.getNote("a")).toMatchObject({ title: "New", isPinned: true });
   });
 });
+
+describe("SyncEngine: a server that refuses every sign-in", () => {
+  it("refreshes the token once, then waits instead of looping refresh → 401", async () => {
+    let t = 1_000_000;
+    const store = new SpaceStore(memoryDb(), "supabase", "u", uuid);
+    const refreshAuth = vi.fn(async () => true);
+    const saves: unknown[] = [];
+    const api = { notes: { save: async () => (saves.push(1), { ok: false, status: 401, error: "User not authenticated" }) } } as unknown as ApiClient;
+    const engine = new SyncEngine({ kind: "account", store, api, uuid, saveDelayMs: 0, now: () => t, refreshAuth, fetchList: async () => ({ notes: [] }) });
+    store.replaceNotes([note("a", { content: "x", version: 1 })]);
+    engine.edit("a", "x!");
+    await engine.drain();
+    await new Promise((r) => setTimeout(r, 0));
+    // Retried (past the write's own back-off) while still inside the cool-down: no new refresh.
+    for (let i = 0; i < 2; i++) {
+      t += 25_000;
+      await engine.drain();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(saves.length, "the write was retried").toBeGreaterThan(1);
+    expect(refreshAuth).toHaveBeenCalledTimes(1);
+    expect(store.outbox()).toHaveLength(1); // still queued, nothing lost
+    // Past the cool-down: one more refresh.
+    t += 25_000;
+    await engine.drain();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(refreshAuth).toHaveBeenCalledTimes(2);
+  });
+});
+

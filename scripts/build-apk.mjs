@@ -24,6 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import dotenv from "dotenv";
 import { localStackEnv, ROOT } from "./local-stack-env.mjs";
+import { addChangelogLine, CHANGELOG, hasProdApk, nextBuildNumber, readAppVersion, versionSection } from "./lib/app-version.mjs";
 
 const variant = process.argv[2];
 if (variant !== "lan" && variant !== "prod") {
@@ -132,10 +133,34 @@ function run(cmd, args, opts) {
   if (r.status !== 0) fail(`${cmd} ${args.slice(0, 3).join(" ")} … failed (exit ${r.status})`);
 }
 
+// ── Version (docs/mobile/PLAN.md "Versions") ────────────────────────────────
+// Every APK takes the next build number (never reused) and gets a CHANGELOG
+// line. A production APK is one per version: build the next with
+// `npm run mobile:version patch` first (ALLOW_REBUILD=1 to override).
+
+const version = readAppVersion();
+const changelog = fs.readFileSync(CHANGELOG, "utf8");
+const section = versionSection(changelog, version);
+if (section === null) fail(`apps/mobile/CHANGELOG.md has no ${version} heading: run npm run mobile:version patch (or minor)`);
+if (variant === "prod" && hasProdApk(section) && process.env.ALLOW_REBUILD !== "1") {
+  fail(`${version} already has a production APK. Every APK gets a new patch version: npm run mobile:version patch -- --note "what changed"`);
+}
+
+function headCommit() {
+  const git = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" }).stdout?.trim() ?? "";
+  const sha = git("rev-parse", "--short=7", "HEAD");
+  // Uncommitted tracked changes (besides the build number and changelog this build writes): mark it.
+  const dirty = git("status", "--porcelain", "--untracked-files=no").split("\n").filter((l) => l && !/apps\/mobile\/(build-number\.json|CHANGELOG\.md)$/.test(l));
+  return sha ? `${sha}${dirty.length ? "+" : ""}` : "unknown";
+}
+
 const backend = variant === "lan" ? lanEnv() : await prodEnv();
 checkSigning();
+const commit = headCommit();
+const build = nextBuildNumber();
+log(`version ${version} (build ${build}) · commit ${commit}`);
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("EXPO_PUBLIC_")));
-Object.assign(env, backend, { EXPO_NO_DOTENV: "1", NODE_ENV: "production", EXPO_NO_GIT_STATUS: "1" });
+Object.assign(env, backend, { EXPO_NO_DOTENV: "1", NODE_ENV: "production", EXPO_NO_GIT_STATUS: "1", APP_COMMIT: commit });
 log(`API ${backend.EXPO_PUBLIC_API_URL} · Supabase ${backend.EXPO_PUBLIC_SUPABASE_URL}`);
 
 // The editor bundle, then android/ for this variant (package name, plugins).
@@ -146,11 +171,12 @@ try {
   // just what current phones use: much smaller and faster to build.
   const abis = process.env.APK_ABIS ? [`-PreactNativeArchitectures=${process.env.APK_ABIS}`] : [];
   run("./gradlew", ["assembleRelease", ...abis], { cwd: path.join(MOBILE, "android"), env });
-  const version = JSON.parse(fs.readFileSync(path.join(MOBILE, "app.json"), "utf8")).expo.version;
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  const out = path.join(OUT_DIR, `JustNoted-${variant}-${version}.apk`);
+  const out = path.join(OUT_DIR, `JustNoted-${variant}-${version}-b${build}.apk`);
   fs.copyFileSync(path.join(MOBILE, "android/app/build/outputs/apk/release/app-release.apk"), out);
+  fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, `Android APK build ${build} (${variant}) from ${commit}, ${new Date().toISOString().slice(0, 10)}.`));
   log(`APK: ${out}`);
+  log(`version ${version} (build ${build}): commit apps/mobile/build-number.json and CHANGELOG.md`);
   log(`Windows path: \\\\wsl.localhost\\${process.env.WSL_DISTRO_NAME || "Ubuntu"}${out.replace(/\//g, "\\")}`);
 } finally {
   // Put android/ back to the dev build's config, so `npm run mobile:android`

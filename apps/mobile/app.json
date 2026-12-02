@@ -3,7 +3,6 @@
     "name": "JustNoted",
     "slug": "justnoted",
     "scheme": "justnoted",
-    "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
