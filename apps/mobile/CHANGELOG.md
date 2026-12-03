@@ -9,6 +9,7 @@ adds a heading here; each APK build adds its line.
 
 - Settings › About shows the version and build and opens an About screen: privacy policy, terms, support, open-source licences.
 - The commit and server moved into the Testing menu (seven taps on the version in About).
+- Android APK build 3 (prod) from 08e2c34, 2026-12-03.
 
 ## 0.4.1 (2026-12-03)
 
