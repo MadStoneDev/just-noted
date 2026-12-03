@@ -5,6 +5,11 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.4.2 (2026-12-03)
+
+- Settings › About shows the version and build and opens an About screen: privacy policy, terms, support, open-source licences.
+- The commit and server moved into the Testing menu (seven taps on the version in About).
+
 ## 0.4.1 (2026-12-03)
 
 - Opening a Can edit link adds you to the note's share list as an editor, so you edit live.
