@@ -3,7 +3,8 @@
 import Stripe from "stripe";
 import { headers } from "next/headers";
 import { createClient, createServiceRoleClient } from "@/utils/supabase/server";
-import { resolvePlanTier, billingStateFor, type BillingState } from "@/lib/subscription";
+import { resolvePlanTier, billingStateFor, type BillingState, type PlanSource } from "@/lib/subscription";
+import { recomputeSubscription } from "@/lib/subscription-sources";
 import type { SubscriptionTier } from "@/types/subscription";
 import type { BillingInterval } from "@/lib/plans";
 import { checkoutAvailability, missingCheckoutEnv, priceDisplayFor } from "@/lib/stripe-prices";
@@ -17,7 +18,7 @@ import { buildCheckoutParams, checkoutBlockReason, type CheckoutBlock } from "@/
 export interface BillingStateResult {
   authenticated: boolean;
   tier: SubscriptionTier;
-  planSource: "stripe" | "manual";
+  planSource: PlanSource;
   compUntil: string | null;
   hasStripeCustomer: boolean;
   renews: string | null;
@@ -65,29 +66,37 @@ export async function getBillingState(): Promise<BillingStateResult> {
     .eq("user_id", user.id)
     .maybeSingle();
 
-  const r = row as any;
-  const planSource: "stripe" | "manual" = r?.plan_source === "manual" ? "manual" : "stripe";
+  let r = row as any;
+  const planSource: PlanSource = (["manual", "app_store", "play_store"] as const).includes(r?.plan_source) ? r.plan_source : "stripe";
   const compUntil: string | null = r?.comp_until ?? null;
 
-  // Lazy expiry: an elapsed manual comp downgrades to free and hands the row
-  // back to Stripe so future real billing takes over cleanly. resolvePlanTier
-  // already reads it as free, so this is only row cleanup — safe to best-effort.
+  // Lazy expiry: an elapsed manual comp is recomputed from all sources (no
+  // expiry cron): Draft, or another active source (a store plan) takes over.
+  // resolvePlanTier already reads it as free, so this is only row cleanup.
   if (
     planSource === "manual" &&
     compUntil &&
     new Date(compUntil).getTime() <= Date.now() &&
     r?.tier === "scribe"
   ) {
-    await svc
-      .from("subscriptions")
-      .update({ tier: "draft", status: "cancelled", plan_source: "stripe", comp_until: null, updated_at: new Date().toISOString() } as any)
-      .eq("user_id", user.id);
+    try {
+      await recomputeSubscription(svc, user.id);
+      const { data: fresh } = await svc
+        .from("subscriptions")
+        .select("tier, status, plan_source, comp_until, current_period_end, cancel_at_period_end, stripe_customer_id, stripe_price_id")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (fresh) r = fresh as any;
+    } catch (e) {
+      console.error("[billing] couldn't retire an expired comp:", e instanceof Error ? e.message : e);
+    }
   }
+  const source: PlanSource = (["manual", "app_store", "play_store"] as const).includes(r?.plan_source) ? r.plan_source : "stripe";
 
   const tier = resolvePlanTier(r ?? null);
   const hasStripeCustomer = !!r?.stripe_customer_id;
   const isPaid = tier === "scribe";
-  const billingState = billingStateFor({ isPaid, planSource, hasStripeCustomer });
+  const billingState = billingStateFor({ isPaid, planSource: source, hasStripeCustomer });
 
   if (billingState === "billing_issue") {
     console.warn(`[billing] Scribe (stripe) without stripe_customer_id for user ${user.id}`);
@@ -96,13 +105,13 @@ export async function getBillingState(): Promise<BillingStateResult> {
   return {
     authenticated: true,
     tier,
-    planSource,
-    compUntil,
+    planSource: source,
+    compUntil: source === "manual" ? r?.comp_until ?? null : null,
     hasStripeCustomer,
     renews: r?.current_period_end ?? null,
     cancelAtEnd: !!r?.cancel_at_period_end,
     billingState,
-    priceDisplay: planSource === "stripe" ? priceDisplayFor(r?.stripe_price_id) : null,
+    priceDisplay: source === "stripe" ? priceDisplayFor(r?.stripe_price_id) : null,
     checkout: empty.checkout,
   };
 }

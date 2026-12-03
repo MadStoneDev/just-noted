@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 import { type SubscriptionTier } from "@/types/subscription";
-import { getLimits, type BillingState } from "@/lib/subscription";
+import { getLimits, STORE_BILLING_TEXT, type BillingState } from "@/lib/subscription";
 import { PLANS, downgradeEffects, scribePriceDisplay, type BillingInterval } from "@/lib/plans";
 import { openUpgradeCheckout } from "@/lib/billing-client";
 import BillingIntervalToggle from "@/components/billing-interval-toggle";
@@ -70,7 +70,8 @@ export default function BillingSection() {
   // from Scribe — used to show the "what changed" downgrade summary.
   const [lapsed, setLapsed] = useState(false);
   // How the plan is managed (resolved server-side): ok = real Stripe billing,
-  // manual = comped/admin grant, billing_issue = paid-but-no-Stripe-customer.
+  // manual = comped/admin grant, billing_issue = paid-but-no-Stripe-customer,
+  // app_store / play_store = bought in the app (managed on the phone).
   const [billingState, setBillingState] = useState<BillingState>("ok");
   const [compUntil, setCompUntil] = useState<string | null>(null);
   const [usage, setUsage] = useState({ notes: 0, notebooks: 0, collaborators: 0 });
@@ -180,6 +181,10 @@ export default function BillingSection() {
                     : "Complimentary. No billing to manage."
                   : billingState === "billing_issue"
                     ? "There's a problem with your billing record."
+                    : billingState === "app_store" || billingState === "play_store"
+                      ? [STORE_BILLING_TEXT[billingState].label, renews ? `${cancelAtEnd ? "Ends" : "Renews"} ${formatDate(renews)}` : null]
+                          .filter(Boolean)
+                          .join(" · ")
                     : [
                         renews
                           ? `${cancelAtEnd ? "Ends" : "Renews"} ${formatDate(renews)}`
@@ -190,7 +195,14 @@ export default function BillingSection() {
                         .join(" · ") || "Active"}
             </p>
           </div>
-          {isPaid && (billingState === "manual" ? (
+          {isPaid && (billingState === "app_store" || billingState === "play_store" ? (
+            <span
+              data-testid="billing-store-badge"
+              className="h-8 inline-flex items-center px-2.5 rounded-[var(--radius-7)] text-label font-[family-name:var(--font-meta)] text-[var(--color-ink-3)] border border-[var(--color-hairline)]"
+            >
+              {billingState === "app_store" ? "App Store" : "Google Play"}
+            </span>
+          ) : billingState === "manual" ? (
             <span className="h-8 inline-flex items-center px-2.5 rounded-[var(--radius-7)] text-label font-[family-name:var(--font-meta)] text-[var(--color-accent-text)] border border-[var(--color-accent-tint-border)] bg-[var(--color-accent-tint)]">
               Complimentary
             </span>
@@ -216,6 +228,11 @@ export default function BillingSection() {
       {/* Downgrade summary — before cancelling (Scribe with real billing) and
           after (lapsed Draft). Manual/billing-issue accounts have no self-serve
           cancel, so it's not shown for them. */}
+      {isPaid && (billingState === "app_store" || billingState === "play_store") && (
+        <p data-testid="billing-store-manage" className="-mt-3 text-[12px] text-[var(--color-ink-5)]">
+          {STORE_BILLING_TEXT[billingState].manage} Cancelling keeps Scribe until the end of the period you've paid for.
+        </p>
+      )}
       {isPaid && billingState === "ok" && <DowngradeSummary title="If you cancel, here's what changes" />}
       {lapsed && <DowngradeSummary title="You're on Draft now: what changed" />}
 

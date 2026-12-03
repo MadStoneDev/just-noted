@@ -75,3 +75,13 @@ describe("checkoutBlockReason — who may start a checkout", () => {
     expect(checkoutBlockReason({ tier: "scribe", status: "past_due", plan_source: "stripe", stripe_subscription_id: "sub_1" })).toBe("billing_issue");
   });
 });
+
+describe("checkoutBlockReason — store subscribers (milestone f)", () => {
+  it("an App Store or Google Play subscriber is never sent to Stripe checkout", () => {
+    expect(checkoutBlockReason({ tier: "scribe", status: "active", plan_source: "app_store" })).toBe("already_scribe");
+    expect(checkoutBlockReason({ tier: "scribe", status: "active", plan_source: "play_store" })).toBe("already_scribe");
+  });
+  it("a lapsed store subscriber may buy on the web", () => {
+    expect(checkoutBlockReason({ tier: "draft", status: "expired", plan_source: "play_store" })).toBeNull();
+  });
+});

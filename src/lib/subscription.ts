@@ -2,8 +2,21 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SubscriptionTier, SubscriptionLimits } from "@/types/subscription";
 import { PLANS } from "@/lib/plans";
 
-export type PlanSource = "stripe" | "manual";
-export type BillingState = "ok" | "manual" | "billing_issue";
+export type PlanSource = "stripe" | "manual" | "app_store" | "play_store";
+/** ok = Stripe billing; manual = comp; app_store / play_store = billed by that store (managed on the phone). */
+export type BillingState = "ok" | "manual" | "billing_issue" | "app_store" | "play_store";
+
+/** What the web says about a store-billed plan (no Stripe portal for it). */
+export const STORE_BILLING_TEXT: Record<"app_store" | "play_store", { label: string; manage: string }> = {
+  app_store: {
+    label: "Billed through the App Store",
+    manage: "Manage or cancel it on your iPhone or iPad: Settings › your name › Subscriptions.",
+  },
+  play_store: {
+    label: "Billed through Google Play",
+    manage: "Manage or cancel it on your Android phone: Play Store › your profile › Payments & subscriptions › Subscriptions.",
+  },
+};
 
 export interface SubscriptionRow {
   tier?: string | null;
@@ -50,6 +63,7 @@ export function billingStateFor(opts: {
 }): BillingState {
   if (!opts.isPaid) return "ok";
   if (opts.planSource === "manual") return "manual";
+  if (opts.planSource === "app_store" || opts.planSource === "play_store") return opts.planSource;
   if (!opts.hasStripeCustomer) return "billing_issue";
   return "ok";
 }

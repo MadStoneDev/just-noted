@@ -1,7 +1,8 @@
 // In-memory Supabase fake for billing tests. Unlike a mock, it really applies
 // .eq() filters to update/select, so a missing guard (e.g. plan_source) shows up
 // as a changed row. Supports: select().eq()…maybeSingle(), update().eq()…
-// (awaited), upsert(row, { onConflict }).
+// (awaited), select().eq()… awaited as a list, upsert(row, { onConflict }) with
+// one or more comma-separated conflict columns.
 
 type Row = Record<string, any>;
 
@@ -23,8 +24,8 @@ export function fakeSupabase(initial: Record<string, Row[]>) {
       update: (values: Row) => { patch = values; return builder; },
       upsert: async (values: Row, opts?: { onConflict?: string }) => {
         writes.push({ table, op: "upsert", values });
-        const key = opts?.onConflict ?? "id";
-        const existing = tables[table].find((r) => r[key] === values[key]);
+        const keys = (opts?.onConflict ?? "id").split(",").map((k) => k.trim());
+        const existing = tables[table].find((r) => keys.every((k) => r[k] === values[k]));
         if (existing) Object.assign(existing, values);
         else tables[table].push({ ...values });
         return { data: null, error: null };
@@ -35,8 +36,11 @@ export function fakeSupabase(initial: Record<string, Row[]>) {
           if (patch) {
             writes.push({ table, op: "update", values: patch });
             for (const r of tables[table]) if (matches(r)) Object.assign(r, patch);
+            resolve({ data: null, error: null });
+            return;
           }
-          resolve({ data: null, error: null });
+          // An awaited select: the matching rows.
+          resolve({ data: tables[table].filter(matches).map((r) => ({ ...r })), error: null });
         } catch (e) {
           reject?.(e);
         }

@@ -1,10 +1,18 @@
 // Manual (comped/admin) Scribe grants. Kept apart from the "use server" admin
 // file so it can be tested against an in-memory Supabase fake.
 //
-// A manual grant has no Stripe subscription: plan_source='manual', and
-// stripe_subscription_id is cleared so a webhook event from some old
-// subscription can never match (and downgrade) the row. The Stripe customer id
-// is kept so a later real checkout reuses the same customer.
+// A grant is the user's subscription_sources(source='manual') row; the
+// resolved subscriptions row is recomputed from all sources
+// (lib/subscription-sources.ts). The resolved row's stripe_subscription_id is
+// cleared while manual owns it, and the Stripe customer id is kept so a later
+// real checkout reuses the same customer.
+//
+// A comp on top of an active App Store / Google Play plan is allowed (we
+// can't cancel a store subscription; the store plan stays the owner and the
+// comp takes over if it lapses). On top of a live Stripe subscription it's
+// refused: cancel that in Stripe first.
+
+import { writeSource } from "@/lib/subscription-sources";
 
 type Svc = { from: (table: string) => any };
 
@@ -38,19 +46,12 @@ export async function grantManualScribe(
     };
   }
 
-  const { error } = await svc.from("subscriptions").upsert(
-    {
-      user_id: userId,
-      tier: "scribe",
-      status: "active",
-      plan_source: "manual",
-      comp_until: compUntil,
-      stripe_subscription_id: null,
-      updated_at: now.toISOString(),
-    },
-    { onConflict: "user_id" },
-  );
-  return error ? { success: false, error: error.message ?? "Couldn't save" } : { success: true };
+  try {
+    await writeSource(svc, { user_id: userId, source: "manual", tier: "scribe", status: "active", comp_until: compUntil }, { now });
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : "Couldn't save" };
+  }
 }
 
 /**
@@ -63,21 +64,21 @@ export async function revokeManualScribe(svc: Svc, userId: string, now: Date = n
     .select("plan_source")
     .eq("user_id", userId)
     .maybeSingle();
-  const source = (existing as { plan_source?: string } | null)?.plan_source;
-  if (!existing) return { success: true }; // no row = already Draft
-  if (source !== "manual") {
-    return { success: false, error: "This Scribe plan is billed through Stripe. Cancel it in Stripe instead." };
-  }
-  const { error } = await svc
-    .from("subscriptions")
-    .update({
-      tier: "draft",
-      status: "cancelled",
-      plan_source: "stripe",
-      comp_until: null,
-      updated_at: now.toISOString(),
-    })
+  const { data: manual } = await svc
+    .from("subscription_sources")
+    .select("status")
     .eq("user_id", userId)
-    .eq("plan_source", "manual");
-  return error ? { success: false, error: error.message ?? "Couldn't save" } : { success: true };
+    .eq("source", "manual")
+    .maybeSingle();
+  const source = (existing as { plan_source?: string } | null)?.plan_source;
+  if (!existing && !manual) return { success: true }; // no row = already Draft
+  if (!manual && source !== "manual") {
+    return { success: false, error: "This Scribe plan is billed through Stripe or an app store. Cancel it there instead." };
+  }
+  try {
+    await writeSource(svc, { user_id: userId, source: "manual", tier: "draft", status: "revoked", comp_until: null }, { now });
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : "Couldn't save" };
+  }
 }

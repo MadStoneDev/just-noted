@@ -159,9 +159,9 @@ describe("/api/v1/collab", () => {
 describe("/api/v1/config", () => {
   it("says whether presence channels are private, as the web joins them", async () => {
     delete process.env.NEXT_PUBLIC_PRIVATE_REALTIME;
-    expect(await (await config.GET()).json()).toEqual({ success: true, realtime: { privatePresence: false, privateCollab: false } });
+    expect(await (await config.GET()).json()).toMatchObject({ success: true, realtime: { privatePresence: false, privateCollab: false } });
     process.env.NEXT_PUBLIC_PRIVATE_REALTIME = "1";
-    expect(await (await config.GET()).json()).toEqual({ success: true, realtime: { privatePresence: true, privateCollab: true } });
+    expect(await (await config.GET()).json()).toMatchObject({ success: true, realtime: { privatePresence: true, privateCollab: true } });
     delete process.env.NEXT_PUBLIC_PRIVATE_REALTIME;
   });
 });

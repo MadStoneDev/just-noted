@@ -186,4 +186,15 @@ describe("milestone (d): notebooks, versions, trash, plan", () => {
     expect(JSON.parse(calls[0].init.body)).toEqual({ linkPermission: "view", isAnonymous: false, expiresAt: null });
     expect(JSON.parse(calls[5].init.body)).toEqual({ body: "hi", anchor: { relStart: "a", relEnd: "b", quote: "q" } });
   });
+
+  it("billing status and sync (milestone f)", async () => {
+    const { api, calls } = client(() => ({ status: 200, body: { success: true, tier: "scribe", owner: "play_store", canPurchase: false } }));
+    expect(await api.billing.status("android")).toMatchObject({ ok: true, owner: "play_store", canPurchase: false });
+    await api.billing.sync("ios");
+    expect(calls.map((c) => `${c.init.method} ${c.url.replace("https://x.test/api/v1", "")}`)).toEqual([
+      "GET /billing/status?platform=android",
+      "POST /billing/sync",
+    ]);
+    expect(JSON.parse(calls[1].init.body)).toEqual({ platform: "ios" });
+  });
 });

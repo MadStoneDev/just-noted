@@ -60,3 +60,16 @@ describe("billingStateFor — which management control to show", () => {
     expect(billingStateFor({ isPaid: true, planSource: "stripe", hasStripeCustomer: true })).toBe("ok");
   });
 });
+
+describe("store-billed plans (milestone f)", () => {
+  it("an active App Store / Google Play plan is Scribe", () => {
+    expect(resolvePlanTier({ tier: "scribe", status: "active", plan_source: "app_store" })).toBe("scribe");
+    expect(resolvePlanTier({ tier: "scribe", status: "active", plan_source: "play_store" })).toBe("scribe");
+    expect(resolvePlanTier({ tier: "draft", status: "expired", plan_source: "play_store" })).toBe("draft");
+  });
+  it("the web shows the store, never the Stripe portal", () => {
+    expect(billingStateFor({ isPaid: true, planSource: "app_store", hasStripeCustomer: true })).toBe("app_store");
+    expect(billingStateFor({ isPaid: true, planSource: "play_store", hasStripeCustomer: false })).toBe("play_store");
+    expect(billingStateFor({ isPaid: false, planSource: "play_store", hasStripeCustomer: false })).toBe("ok");
+  });
+});

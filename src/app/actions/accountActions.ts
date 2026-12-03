@@ -44,7 +44,18 @@ export async function requestAccountDeletion(
     .select("stripe_subscription_id")
     .eq("user_id", user.id)
     .maybeSingle();
-  const subId = (sub as any)?.stripe_subscription_id as string | undefined;
+  // The resolved row only carries the Stripe id while Stripe owns the plan;
+  // a live Stripe subscription behind a store-owned plan is in its source row.
+  const { data: stripeSource } = await svc
+    .from("subscription_sources")
+    .select("external_subscription_id, status")
+    .eq("user_id", user.id)
+    .eq("source", "stripe")
+    .maybeSingle();
+  const liveStripe = ["active", "trialing", "past_due", "unpaid"].includes((stripeSource as any)?.status ?? "")
+    ? ((stripeSource as any)?.external_subscription_id as string | undefined)
+    : undefined;
+  const subId = ((sub as any)?.stripe_subscription_id as string | undefined) || liveStripe;
   const secret = process.env.STRIPE_SECRET_KEY;
   if (subId && secret) {
     try {

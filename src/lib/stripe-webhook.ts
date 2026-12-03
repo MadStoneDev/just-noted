@@ -1,14 +1,18 @@
-// Stripe webhook → subscriptions row. Kept out of the route file so it can be
-// tested against an in-memory Supabase fake with no network.
+// Stripe webhook → the user's subscription_sources(source='stripe') row, then
+// the resolved subscriptions row is recomputed (lib/subscription-sources.ts).
+// Kept out of the route file so it can be tested against an in-memory
+// Supabase fake with no network.
 //
-// Invariant: a plan_source='manual' (comped/admin) account is never downgraded
-// by billing. Subscription update/delete events only touch Stripe-managed rows,
-// and a checkout only takes over a manual row when it actually grants Scribe.
+// Invariant: Stripe never downgrades a plan that belongs to another source (a
+// manual comp, the App Store, Google Play). It only writes its own source row;
+// the resolved row drops to Draft only when no source is active. A checkout
+// only takes over a manual row when it actually grants Scribe.
 
 import type Stripe from "stripe";
 import type { SubscriptionTier } from "@/types/subscription";
 import { resolvePlanTier } from "@/lib/subscription";
 import { isScribePriceId } from "@/lib/stripe-prices";
+import { writeSource } from "@/lib/subscription-sources";
 
 type Env = Record<string, string | undefined>;
 
@@ -60,19 +64,13 @@ export async function handleStripeEvent(event: Stripe.Event, deps: WebhookDeps):
       const priceId = subscriptionPriceId(sub);
       const tier = tierForPrice(priceId, env);
 
+      const customerId = (typeof session.customer === "string" ? session.customer : session.customer?.id) ?? null;
       const next = {
         user_id: userId,
         tier,
         status: sub.status,
         plan_source: "stripe",
         comp_until: null,
-        stripe_customer_id:
-          (typeof session.customer === "string" ? session.customer : session.customer?.id) ?? null,
-        stripe_subscription_id: sub.id,
-        stripe_price_id: priceId,
-        current_period_end: periodEnd(sub),
-        cancel_at_period_end: sub.cancel_at_period_end ?? false,
-        updated_at: nowIso,
       };
 
       // A paid checkout normally takes the account over from a manual comp
@@ -91,8 +89,21 @@ export async function handleStripeEvent(event: Stripe.Event, deps: WebhookDeps):
         return "checkout_skipped_manual";
       }
 
-      const { error } = await supabase.from("subscriptions").upsert(next, { onConflict: "user_id" });
-      if (error) throw new Error(error.message ?? String(error));
+      await writeSource(
+        supabase,
+        {
+          user_id: userId,
+          source: "stripe",
+          tier,
+          status: sub.status,
+          period_end: periodEnd(sub),
+          will_renew: !(sub.cancel_at_period_end ?? false),
+          external_customer_id: customerId,
+          external_subscription_id: sub.id,
+          product_id: priceId,
+        },
+        { now: deps.now?.(), prefer: "stripe" },
+      );
       return "checkout_applied";
     }
 
@@ -101,26 +112,52 @@ export async function handleStripeEvent(event: Stripe.Event, deps: WebhookDeps):
       const sub = event.data.object as Stripe.Subscription;
       const priceId = subscriptionPriceId(sub);
       const tier = event.type === "customer.subscription.deleted" ? "draft" : tierForPrice(priceId, env);
-      // Only Stripe-managed rows: a manual grant can carry an old
-      // stripe_subscription_id (e.g. a former subscriber who was comped), and an
-      // event from that old subscription must not downgrade it.
-      const { error } = await supabase
-        .from("subscriptions")
-        .update({
+      const userId = await stripeOwnerOf(supabase, sub.id);
+      // No Stripe source with this subscription: nothing of ours to update.
+      // (A manual grant can carry an old stripe_subscription_id, e.g. a former
+      // subscriber who was comped; an event from that old subscription must
+      // not touch it.)
+      if (!userId) return "ignored";
+      await writeSource(
+        supabase,
+        {
+          user_id: userId,
+          source: "stripe",
           tier,
           status: sub.status,
-          stripe_price_id: priceId,
-          current_period_end: periodEnd(sub),
-          cancel_at_period_end: sub.cancel_at_period_end ?? false,
-          updated_at: nowIso,
-        })
-        .eq("stripe_subscription_id", sub.id)
-        .eq("plan_source", "stripe");
-      if (error) throw new Error(error.message ?? String(error));
+          period_end: periodEnd(sub),
+          will_renew: !(sub.cancel_at_period_end ?? false),
+          external_subscription_id: sub.id,
+          product_id: priceId,
+        },
+        { now: deps.now?.() },
+      );
       return "subscription_synced";
     }
 
     default:
       return "ignored";
   }
+}
+
+/**
+ * The user a Stripe subscription belongs to: its Stripe source row, else (a
+ * row written before subscription_sources existed) a Stripe-owned
+ * subscriptions row with that id.
+ */
+async function stripeOwnerOf(supabase: WebhookDeps["supabase"], subId: string): Promise<string | null> {
+  const { data: src } = await supabase
+    .from("subscription_sources")
+    .select("user_id")
+    .eq("source", "stripe")
+    .eq("external_subscription_id", subId)
+    .maybeSingle();
+  if ((src as any)?.user_id) return (src as any).user_id;
+  const { data: legacy } = await supabase
+    .from("subscriptions")
+    .select("user_id")
+    .eq("stripe_subscription_id", subId)
+    .eq("plan_source", "stripe")
+    .maybeSingle();
+  return (legacy as any)?.user_id ?? null;
 }

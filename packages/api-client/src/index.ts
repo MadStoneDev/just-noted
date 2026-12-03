@@ -251,6 +251,26 @@ export interface SharedNote {
 /** The collab doc's target: the owner's note id, or a recipient's shortcode. */
 export type CollabTarget = { noteId: string } | { shortcode: string };
 
+export type BillingPlatform = "ios" | "android";
+export type BillingOwner = "stripe" | "manual" | "app_store" | "play_store";
+/** GET /api/v1/billing/status (src/lib/billing-status.ts on the server). */
+export interface BillingStatus {
+  tier: "draft" | "scribe";
+  owner: BillingOwner;
+  canPurchase: boolean;
+  block: "already_scribe" | "billing_issue" | "iap_off" | "unknown_platform" | null;
+  iap: boolean;
+  plan: {
+    interval: "month" | "year" | null;
+    productId: string | null;
+    periodEnd: string | null;
+    willRenew: boolean | null;
+    compUntil: string | null;
+    billingIssue: boolean;
+  };
+  doubleBilled: boolean;
+}
+
 export function createApiClient(cfg: ClientConfig) {
   const timeoutMs = cfg.timeoutMs ?? 20_000;
 
@@ -346,9 +366,19 @@ export function createApiClient(cfg: ClientConfig) {
     /**
      * Server settings the app follows: whether presence and live-editing
      * (yjs) channels are private, as on the web (one setting for both;
-     * `privateCollab` is absent on servers from before the yjs migration).
+     * `privateCollab` is absent on servers from before the yjs migration),
+     * and whether Scribe is sold in the app on each platform (`iap`, absent on
+     * servers from before milestone (f): treat as off).
      */
-    config: () => call<{ realtime: { privatePresence: boolean; privateCollab?: boolean } }>("GET", "/config"),
+    config: () =>
+      call<{ realtime: { privatePresence: boolean; privateCollab?: boolean }; iap?: { ios: boolean; android: boolean } }>("GET", "/config"),
+    /** In-app purchase of Scribe (milestone f). */
+    billing: {
+      /** The plan as the app shows it, and whether this account may buy here (the paywall guard). */
+      status: (platform: BillingPlatform) => call<BillingStatus>("GET", `/billing/status?platform=${platform}`),
+      /** Right after a purchase or restore: the server re-reads the stores and answers with the new status. */
+      sync: (platform: BillingPlatform) => call<BillingStatus>("POST", "/billing/sync", { platform }),
+    },
     sharing: {
       /** Who has access to my note. */
       get: (noteId: string) => call<ShareState>("GET", `/notes/${id(noteId)}/share`),

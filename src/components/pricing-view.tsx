@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { IconX, IconCheck, IconSparkles } from "@tabler/icons-react";
 import { createClient } from "@/utils/supabase/client";
 import { PLANS, scribePriceDisplay, type PlanTier, type Plan, type BillingInterval } from "@/lib/plans";
-import { type BillingState } from "@/lib/subscription";
+import { STORE_BILLING_TEXT, type BillingState } from "@/lib/subscription";
 import { openUpgradeCheckout } from "@/lib/billing-client";
 import { getPortalUrl, getBillingState } from "@/app/actions/billingActions";
 import { useToast } from "@/components/ui/toast";
@@ -150,7 +150,11 @@ export default function PricingView() {
                 <div className="mt-5">
                   {isScribe ? (
                     isCurrent ? (
-                      billingState === "manual" ? (
+                      billingState === "app_store" || billingState === "play_store" ? (
+                        <div className="h-9 flex items-center justify-center text-[12px] text-[var(--color-ink-3)]" title={STORE_BILLING_TEXT[billingState].manage}>
+                          {STORE_BILLING_TEXT[billingState].label}
+                        </div>
+                      ) : billingState === "manual" ? (
                         <div className="h-9 flex items-center justify-center text-[12px] text-[var(--color-accent-text)]">
                           Complimentary
                         </div>

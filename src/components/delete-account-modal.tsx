@@ -5,6 +5,8 @@ import { Modal } from "@/components/ds/modal";
 import { createClient } from "@/utils/supabase/client";
 import { requestAccountDeletion } from "@/app/actions/accountActions";
 import { useToast } from "@/components/ui/toast";
+import { getBillingState } from "@/app/actions/billingActions";
+import { STORE_BILLING_TEXT } from "@/lib/subscription";
 
 export default function DeleteAccountModal({
   open,
@@ -17,11 +19,16 @@ export default function DeleteAccountModal({
   const [email, setEmail] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
+  // A plan bought in the app can only be cancelled in that store.
+  const [store, setStore] = useState<"app_store" | "play_store" | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setConfirm("");
     createClient().auth.getUser().then(({ data }) => setEmail(data.user?.email || ""));
+    getBillingState()
+      .then((s) => setStore(s.billingState === "app_store" || s.billingState === "play_store" ? s.billingState : null))
+      .catch(() => setStore(null));
   }, [open]);
 
   const matches = confirm.trim().toLowerCase() === email.trim().toLowerCase() && email.length > 0;
@@ -49,6 +56,12 @@ export default function DeleteAccountModal({
         <p className="text-[12.5px] text-[var(--color-ink-4)]">
           Any paid subscription is cancelled now and won’t be restored.
         </p>
+        {store ? (
+          <p data-testid="delete-store-warning" className="text-[12.5px] text-[var(--color-danger-strong)]">
+            Your Scribe plan is {STORE_BILLING_TEXT[store].label.replace(/^Billed/, "billed")}, and deleting your account
+            doesn’t cancel it. {STORE_BILLING_TEXT[store].manage}
+          </p>
+        ) : null}
         <div>
           <label className="block text-[12px] text-[var(--color-ink-4)] mb-1">
             Type <span className="font-medium text-[var(--color-ink-2)]">{email || "your email"}</span> to confirm
