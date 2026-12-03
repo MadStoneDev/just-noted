@@ -11,6 +11,7 @@ adds a heading here; each APK build adds its line.
 - Settings › Plan: your plan and where it's billed, Manage subscription, Restore purchases, Get Scribe.
 - The Scribe screen: monthly or yearly at the store's price, renewal terms. Shown only when the server allows buying and this account doesn't have Scribe from anywhere.
 - Scribe bought on the web, in either store or given to you shows everywhere; nobody is offered a second subscription.
+- Android APK build 5 (prod) from dcc9927, 2026-12-03.
 
 ## 0.4.3 (2026-12-03)
 
