@@ -30,19 +30,31 @@ function ensureConfigured(): boolean {
   return configured;
 }
 
-/** Point RevenueCat at this account (or anonymous after sign-out). */
-export async function identify(userId: string | null): Promise<void> {
-  if (!ensureConfigured() || userId === currentUser) return;
+/**
+ * Point RevenueCat at this account (or anonymous after sign-out). True when
+ * RevenueCat is now on `userId`. A purchase only goes ahead when this is
+ * true: a purchase on an anonymous RevenueCat id could never reach an account.
+ */
+export async function identify(userId: string | null): Promise<boolean> {
+  if (!ensureConfigured()) return false;
+  if (userId === currentUser) return true;
   try {
     if (userId) await Purchases.logIn(userId);
     else await Purchases.logOut();
     currentUser = userId;
+    return true;
   } catch (e) {
-    // logOut of an already-anonymous user throws; nothing to do.
-    if (!userId) currentUser = null;
-    else console.warn("[purchases] logIn failed:", e);
+    // logOut of an already-anonymous user throws; that's still anonymous.
+    if (!userId) {
+      currentUser = null;
+      return true;
+    }
+    console.warn("[purchases] logIn failed:", e);
+    return false;
   }
 }
+
+const NOT_SIGNED_IN: StoreResult = { ok: false, cancelled: false, message: "Couldn't connect your JustNoted account to the store. Check your connection and try again." };
 
 export interface StoreOption {
   interval: "month" | "year";
@@ -79,7 +91,7 @@ function failure(e: unknown): StoreResult {
 export async function buy(userId: string, option: StoreOption): Promise<StoreResult> {
   if (!ensureConfigured()) return { ok: false, cancelled: false, message: purchaseErrorMessage("23") };
   try {
-    await identify(userId);
+    if (!(await identify(userId))) return NOT_SIGNED_IN;
     await Purchases.purchasePackage(option.pkg);
     return { ok: true };
   } catch (e) {
@@ -91,7 +103,7 @@ export async function buy(userId: string, option: StoreOption): Promise<StoreRes
 export async function restore(userId: string): Promise<StoreResult> {
   if (!ensureConfigured()) return { ok: false, cancelled: false, message: purchaseErrorMessage("23") };
   try {
-    await identify(userId);
+    if (!(await identify(userId))) return NOT_SIGNED_IN;
     await Purchases.restorePurchases();
     return { ok: true };
   } catch (e) {
