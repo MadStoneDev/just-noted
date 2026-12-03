@@ -261,7 +261,7 @@ The earlier design (guest id in secure storage, Valkey sync through `/api/v1/gue
 | Store | Product setup | Price |
 |---|---|---|
 | App Store | One subscription group "Scribe" with two auto-renewing subscriptions: `scribe_monthly`, `scribe_yearly` (same level, so switching between them is an upgrade/crossgrade Apple handles) | Nearest AUD price points to A$7 / A$70. Expect **A$6.99 / A$69.99**; check the exact points in App Store Connect (Apple's AUD points include GST). Let Apple equalise other storefronts from AUD, or set USD by hand (Q10) |
-| Google Play | One subscription `scribe` with two base plans: `monthly`, `yearly` | Play allows exact prices: **A$7.00 / A$70.00** (tax-inclusive in AU) |
+| Google Play | One subscription `scribe` with two base plans: `monthly`, `yearly` | **A$6.99 / A$69.99** (decided 2026-12-04: the same as the App Store; Stripe stays A$7 / A$70 on the web) |
 | RevenueCat | One entitlement `scribe`, attached to all three products; one offering `default` with monthly and yearly packages | |
 
 - **Small-business rates:** enrol in the App Store Small Business Program (15% while proceeds stay under US$1M/year) and Google Play's 15% tier (needs the developer account linked in Play Console's account groups). Auto-renewing subscriptions are 15% on Play regardless.
@@ -451,6 +451,7 @@ Each ends with something you can test on your own iPhone and Android phone. Size
 - `subscription_sources` migration, backfill, `recomputeSubscription`, Stripe webhook moved onto it (web change, ships on its own first with its tests).
 - RevenueCat project, products in both stores (sandbox), offering, paywall, purchase, restore, manage, plan screen per source (§5), webhook, sync and status endpoints, the `iap` config flag.
 - **Test on phone:** sandbox-buy monthly on iPhone → web shows Scribe at once. Android shows Scribe and no buy button. Cancel in sandbox, let it lapse → Draft. Comp the account manually while the store plan is active, then let the store plan lapse → still Scribe. Stripe subscriber signs into the app → "Billed through the website", no buy button. Flag off → no paywall anywhere.
+- **Built 2026-12-04 (0.5.0).** Server: `subscription_sources` migration `20261204000000` with backfill; `recomputeSubscription` / `writeSource` (`src/lib/subscription-sources.ts`); the Stripe webhook and admin comps write their own source rows; `POST /api/webhooks/revenuecat` (secret check, then re-reads the subscriber from RevenueCat's REST API); `GET /api/v1/billing/status` (the paywall guard) and `POST /api/v1/billing/sync`; `iap: {ios, android}` in `/api/v1/config` (`IAP_IOS` / `IAP_ANDROID`); sandbox purchases count only with `REVENUECAT_ALLOW_SANDBOX=1`. Web: store-billed plans show "Billed through the App Store / Google Play" with no portal or checkout; account deletion warns store subscribers. App: Settings › Plan (per source, Manage, Restore), the Scribe screen (store prices, Subscribe, Restore, renewal terms), RevenueCat identity per account. Store and RevenueCat setup, in order: [`iap-setup.md`](./iap-setup.md). iOS buying is untested on a device until the EAS iOS build in (g).
 
 ### (g) TestFlight and Play internal testing (S, plus waiting)
 

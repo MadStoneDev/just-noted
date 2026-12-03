@@ -8,6 +8,7 @@ adds a heading here; each APK build adds its line.
 ## 0.4.3 (2026-12-03)
 
 - Google Play upload build: includes the in-app purchase library (RevenueCat), so Play Console allows Scribe subscriptions. In-app purchase stays off until the server switches it on.
+- Android App Bundle build 4 (prod, for Google Play) from dbfe367, 2026-12-03.
 
 ## 0.4.2 (2026-12-03)
 

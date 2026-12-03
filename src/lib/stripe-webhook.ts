@@ -51,7 +51,6 @@ export function periodEnd(sub: Stripe.Subscription): string | null {
 
 export async function handleStripeEvent(event: Stripe.Event, deps: WebhookDeps): Promise<WebhookOutcome> {
   const { supabase, env } = deps;
-  const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
 
   switch (event.type) {
     case "checkout.session.completed": {
