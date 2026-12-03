@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { accountName } from "@/components/account-sheet";
 import { Row, Section } from "@/components/settings-rows";
+import { useBilling } from "@/billing/billing-provider";
 import {
   IconAlertTriangle,
   IconCloudCheck,
@@ -34,6 +35,7 @@ function ofLimit(n: number, max: number): string {
 export default function Settings() {
   const auth = useAuth();
   const notes = useNotes();
+  const billing = useBilling();
   const theme = useTheme();
   const s = styles(theme);
   const [busy, setBusy] = useState(false);
@@ -90,7 +92,14 @@ export default function Settings() {
 
       {auth.activeId && plan ? (
         <Section title="Plan & usage">
-          <Row icon={IconSparkles} label="Plan" value={plan.tier === "scribe" ? "Scribe" : "Draft (free)"} />
+          <Row
+            icon={IconSparkles}
+            label="Plan"
+            detail={billing.canUpsell && plan.tier !== "scribe" ? "Get Scribe, restore purchases" : "Where it's billed, manage subscription"}
+            value={plan.tier === "scribe" ? "Scribe" : "Draft (free)"}
+            onPress={() => router.push("/plan")}
+            testID="settings-plan"
+          />
           <Row icon={IconNotebook} label="Notebooks" value={ofLimit(plan.notebookCount, plan.limits.maxNotebooks)} />
           <Row icon={IconHistory} label="Version history" value={`${plan.limits.autosaveVersionCap} per note`} />
           <Row icon={IconTrash} label="Trash keeps notes for" value={`${plan.retention.retentionDays} days`} last />

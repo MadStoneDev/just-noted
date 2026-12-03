@@ -9,10 +9,15 @@
 //                             PC, network or server; sign-in (optional) syncs
 //                             through https://justnoted.app/api/v1 once deployed
 //
+//   npm run mobile:aab:prod   production, as an Android App Bundle (.aab) for
+//                             Google Play (internal testing track and up).
+//                             Same signing (the upload key; Play re-signs).
+//
 // Options: LAN_IP=192.168.x.y to pick the address yourself; APK_ABIS=arm64-v8a
 // for a smaller APK with only the architecture current phones use.
 //
-// Output: apps/mobile/build/apk/JustNoted-<variant>-<version>.apk
+// Output: apps/mobile/build/apk/JustNoted-<variant>-<version>-b<build>.apk
+//         (or .aab with --aab)
 // Signing: the upload key in ~/.justnoted/keystore/justnoted-release.jks (back
 // it up), with its passwords as JUSTNOTED_UPLOAD_* in ~/.gradle/gradle.properties.
 //
@@ -27,8 +32,13 @@ import { localStackEnv, ROOT } from "./local-stack-env.mjs";
 import { addChangelogLine, CHANGELOG, hasProdApk, localDate, nextBuildNumber, readAppVersion, versionSection } from "./lib/app-version.mjs";
 
 const variant = process.argv[2];
+const aab = process.argv.includes("--aab");
 if (variant !== "lan" && variant !== "prod") {
-  console.error("usage: node scripts/build-apk.mjs lan|prod");
+  console.error("usage: node scripts/build-apk.mjs lan|prod [--aab]");
+  process.exit(2);
+}
+if (aab && variant !== "prod") {
+  console.error("an App Bundle is for Google Play: prod only");
   process.exit(2);
 }
 const MOBILE = path.join(ROOT, "apps/mobile");
@@ -108,6 +118,10 @@ async function prodEnv() {
     EXPO_PUBLIC_API_URL: api,
     EXPO_PUBLIC_TURNSTILE_SITE_KEY: e.EXPO_PUBLIC_TURNSTILE_SITE_KEY,
     EXPO_PUBLIC_TURNSTILE_BASE_URL: e.EXPO_PUBLIC_TURNSTILE_BASE_URL || "https://justnoted.app",
+    // In-app purchase (milestone f): RevenueCat's public SDK keys. Without
+    // them the build works, and buying Scribe says it isn't available.
+    EXPO_PUBLIC_REVENUECAT_IOS_KEY: e.EXPO_PUBLIC_REVENUECAT_IOS_KEY || "",
+    EXPO_PUBLIC_REVENUECAT_ANDROID_KEY: e.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY || "",
   };
 }
 
@@ -142,7 +156,7 @@ const version = readAppVersion();
 const changelog = fs.readFileSync(CHANGELOG, "utf8");
 const section = versionSection(changelog, version);
 if (section === null) fail(`apps/mobile/CHANGELOG.md has no ${version} heading: run npm run mobile:version patch (or minor)`);
-if (variant === "prod" && hasProdApk(section) && process.env.ALLOW_REBUILD !== "1") {
+if (variant === "prod" && !aab && hasProdApk(section) && process.env.ALLOW_REBUILD !== "1") {
   fail(`${version} already has a production APK. Every APK gets a new patch version: npm run mobile:version patch -- --note "what changed"`);
 }
 
@@ -162,6 +176,9 @@ log(`version ${version} (build ${build}) · commit ${commit}`);
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("EXPO_PUBLIC_")));
 Object.assign(env, backend, { EXPO_NO_DOTENV: "1", NODE_ENV: "production", EXPO_NO_GIT_STATUS: "1", APP_COMMIT: commit });
 log(`API ${backend.EXPO_PUBLIC_API_URL} · Supabase ${backend.EXPO_PUBLIC_SUPABASE_URL}`);
+if (variant === "prod") {
+  log(`RevenueCat Android key: ${backend.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY ? "set" : "NOT SET (in-app purchase unavailable in this build)"}`);
+}
 
 // The editor bundle, then android/ for this variant (package name, plugins).
 run("npm", ["run", "build", "-w", "@justnoted/editor-web"], { cwd: ROOT });
@@ -170,12 +187,16 @@ try {
   // All four CPU architectures by default (~110 MB). APK_ABIS=arm64-v8a builds
   // just what current phones use: much smaller and faster to build.
   const abis = process.env.APK_ABIS ? [`-PreactNativeArchitectures=${process.env.APK_ABIS}`] : [];
-  run("./gradlew", ["assembleRelease", ...abis], { cwd: path.join(MOBILE, "android"), env });
+  run("./gradlew", [aab ? "bundleRelease" : "assembleRelease", ...abis], { cwd: path.join(MOBILE, "android"), env });
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  const out = path.join(OUT_DIR, `JustNoted-${variant}-${version}-b${build}.apk`);
-  fs.copyFileSync(path.join(MOBILE, "android/app/build/outputs/apk/release/app-release.apk"), out);
-  fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, `Android APK build ${build} (${variant}) from ${commit}, ${localDate()}.`));
-  log(`APK: ${out}`);
+  const out = path.join(OUT_DIR, `JustNoted-${variant}-${version}-b${build}.${aab ? "aab" : "apk"}`);
+  fs.copyFileSync(
+    path.join(MOBILE, aab ? "android/app/build/outputs/bundle/release/app-release.aab" : "android/app/build/outputs/apk/release/app-release.apk"),
+    out,
+  );
+  const what = aab ? `Android App Bundle build ${build} (${variant}, for Google Play)` : `Android APK build ${build} (${variant})`;
+  fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, `${what} from ${commit}, ${localDate()}.`));
+  log(`${aab ? "AAB" : "APK"}: ${out}`);
   log(`version ${version} (build ${build}): commit apps/mobile/build-number.json and CHANGELOG.md`);
   log(`Windows path: \\\\wsl.localhost\\${process.env.WSL_DISTRO_NAME || "Ubuntu"}${out.replace(/\//g, "\\")}`);
 } finally {

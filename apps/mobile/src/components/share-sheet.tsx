@@ -24,11 +24,14 @@ import * as haptics from "@/lib/haptics";
 import { accountApi } from "@/sync/api";
 import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
+import { router } from "expo-router";
+import { useBilling } from "@/billing/billing-provider";
 
 export function ShareSheet({ note, visible, onClose }: { note: CombinedNote; visible: boolean; onClose: () => void }) {
   const notes = useNotes();
   const theme = useTheme();
   const s = styles(theme);
+  const billing = useBilling();
   const accountId = notes.accountId;
   const [info, setInfo] = useState<ShareState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -182,7 +185,16 @@ export function ShareSheet({ note, visible, onClose }: { note: CombinedNote; vis
                 );
               })}
             </View>
-            {!canEditRole ? <Text style={s.hint}>Editing together is a Scribe feature. Upgrade in Settings › Plan & usage on the website.</Text> : null}
+            {!canEditRole ? (
+              <Text style={s.hint}>
+                Editing together is a Scribe feature.
+                {billing.canUpsell ? (
+                  <Text style={s.hintLink} onPress={() => router.push("/scribe")} accessibilityRole="link">
+                    {" "}Get Scribe
+                  </Text>
+                ) : null}
+              </Text>
+            ) : null}
 
             <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled">
               {info && info.users.length === 0 ? <Text style={s.hint}>Not shared with anyone yet.</Text> : null}
@@ -234,6 +246,7 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     title: { flex: 1, color: colors.ink, fontSize: type.title, fontWeight: "700" },
     views: { color: colors.ink4, fontSize: type.meta, marginTop: -space.sm, marginBottom: space.sm },
     hint: { color: colors.ink3, fontSize: type.meta, marginVertical: space.sm },
+    hintLink: { color: colors.accentText, fontWeight: "600" },
     addRow: { flexDirection: "row", gap: space.sm, alignItems: "center" },
     input: {
       flex: 1,

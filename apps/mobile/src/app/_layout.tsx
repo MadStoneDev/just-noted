@@ -7,6 +7,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { NotesProvider } from "@/sync/notes-provider";
 import { SharedNotesProvider } from "@/collab/shared-notes";
+import { BillingProvider } from "@/billing/billing-provider";
 import { DialogHost } from "@/components/dialog";
 import { useTheme } from "@/theme";
 
@@ -30,6 +31,7 @@ function RootStack() {
   return (
     <NotesProvider>
       <SharedNotesProvider>
+      <BillingProvider>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       <Stack
         screenOptions={{
@@ -43,6 +45,8 @@ function RootStack() {
         <Stack.Screen name="sign-in" options={{ headerShown: false, presentation: "modal" }} />
         <Stack.Screen name="settings" options={{ title: "Settings" }} />
         <Stack.Screen name="about" options={{ title: "About" }} />
+        <Stack.Screen name="plan" options={{ title: "Plan" }} />
+        <Stack.Screen name="scribe" options={{ title: "Scribe", presentation: "modal" }} />
         <Stack.Screen name="trash" options={{ title: "Trash" }} />
         <Stack.Screen name="history" options={{ title: "Version history" }} />
         <Stack.Screen name="accounts" options={{ title: "Accounts" }} />
@@ -52,6 +56,7 @@ function RootStack() {
         <Stack.Screen name="tags" options={{ title: "Tags" }} />
       </Stack>
       <DialogHost />
+      </BillingProvider>
       </SharedNotesProvider>
     </NotesProvider>
   );

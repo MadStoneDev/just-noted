@@ -29,6 +29,13 @@ export const env = {
   apiUrl: (process.env.EXPO_PUBLIC_API_URL || "https://justnoted.app").replace(/\/+$/, ""),
   /** The website, for pages the app links to (roadmap). */
   webUrl: "https://justnoted.app",
+  /**
+   * RevenueCat public SDK keys (in-app purchase of Scribe, milestone f). Public
+   * by design (RevenueCat's "public app-specific API key"), like the anon key.
+   * Without one, purchases are unavailable in this build.
+   */
+  revenueCatIosKey: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY ?? "",
+  revenueCatAndroidKey: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY ?? "",
 };
 
 /** Which backend this is (badge, storage separation). See backend.ts. */
