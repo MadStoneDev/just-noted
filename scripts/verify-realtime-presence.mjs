@@ -41,7 +41,10 @@ const NOTE_ID = need("RT_NOTE_ID");
 const TRASHED_NOTE_ID = process.env.RT_TRASHED_NOTE_ID || null;
 
 // Try to join presence:<noteId> as a signed-in user. Resolves to the terminal
-// subscribe status: "SUBSCRIBED" (allowed) or "CHANNEL_ERROR"/"TIMED_OUT" (denied).
+// subscribe status: "SUBSCRIBED" (allowed) or "CHANNEL_ERROR"/"TIMED_OUT" (denied),
+// plus every channel error seen while joining and leaving. The errors are
+// returned, not printed here, so expect() prints them under their own check
+// (printing them here put each one under the previous check's line).
 async function tryJoin(email, password, noteId, prefix = "presence") {
   const supabase = createClient(URL, ANON, { auth: { persistSession: false } });
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -52,12 +55,13 @@ async function tryJoin(email, password, noteId, prefix = "presence") {
     config: { presence: { key: data.user.id }, private: true },
   });
 
+  const errors = [];
   const status = await new Promise((resolve) => {
     const timer = setTimeout(() => resolve("TIMED_OUT"), 8000);
     channel.subscribe((s, err) => {
+      if (err) errors.push(err.message || String(err));
       if (s === "SUBSCRIBED" || s === "CHANNEL_ERROR" || s === "CLOSED" || s === "TIMED_OUT") {
         clearTimeout(timer);
-        if (err) console.log(`   (channel error: ${err.message || err})`);
         resolve(s);
       }
     });
@@ -65,12 +69,13 @@ async function tryJoin(email, password, noteId, prefix = "presence") {
 
   try { await supabase.removeChannel(channel); } catch {}
   await supabase.auth.signOut().catch(() => {});
-  return status;
+  return { status, errors };
 }
 
-const expect = (label, actual, wanted) => {
-  const ok = actual === wanted;
-  console.log(`${ok ? "✓" : "✗"} ${label}: got ${actual}, expected ${wanted}`);
+const expect = (label, result, wanted) => {
+  const ok = result.status === wanted;
+  console.log(`${ok ? "✓" : "✗"} ${label}: got ${result.status}, expected ${wanted}`);
+  for (const e of result.errors) console.log(`   (channel error: ${e})`);
   return ok;
 };
 

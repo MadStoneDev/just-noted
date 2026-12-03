@@ -14,7 +14,8 @@
 //                every build (never reused). EAS: eas.json appVersionSource
 //                "local", so it uses these too.
 //   commit       APP_COMMIT (the build script sets it), else git's HEAD
-// Settings › About shows "Version X.Y.Z (build N) · commit abc1234".
+// Settings › About shows "Version X.Y.Z (build N)"; the commit and server are
+// in the About screen's Testing menu (seven taps on the version).
 const { execSync } = require("node:child_process");
 const pkg = require("./package.json");
 const { build } = require("./build-number.json");

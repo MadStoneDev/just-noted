@@ -89,3 +89,11 @@ export { default as IconPlayerPauseFilled } from "@tabler/icons-react-native/Ico
 export { default as IconQuote } from "@tabler/icons-react-native/IconQuote";
 export { default as IconPhoto } from "@tabler/icons-react-native/IconPhoto";
 export { default as IconArrowsSort } from "@tabler/icons-react-native/IconArrowsSort";
+export { default as IconShieldLock } from "@tabler/icons-react-native/IconShieldLock";
+export { default as IconGavel } from "@tabler/icons-react-native/IconGavel";
+export { default as IconLifebuoy } from "@tabler/icons-react-native/IconLifebuoy";
+export { default as IconLicense } from "@tabler/icons-react-native/IconLicense";
+export { default as IconReceipt } from "@tabler/icons-react-native/IconReceipt";
+export { default as IconCreditCard } from "@tabler/icons-react-native/IconCreditCard";
+export { default as IconCrown } from "@tabler/icons-react-native/IconCrown";
+export { default as IconCalendarEvent } from "@tabler/icons-react-native/IconCalendarEvent";

@@ -1,0 +1,113 @@
+// Settings › About: the version, the website's legal and support pages, and
+// (after seven taps on the version) the Testing menu with the commit and server.
+import Constants from "expo-constants";
+import { router } from "expo-router";
+import { useState } from "react";
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ABOUT_LINKS, aboutLinkUrl, commitLine, DEV_MENU_TAPS, versionLine, type AboutLink } from "@/lib/app-info";
+import { crashEditorForTest } from "@/editor/recovery";
+import { env } from "@/lib/env";
+import * as haptics from "@/lib/haptics";
+import { Row, Section } from "@/components/settings-rows";
+import {
+  IconBug,
+  IconGavel,
+  IconInfoCircle,
+  IconLicense,
+  IconLifebuoy,
+  IconServer,
+  IconShieldLock,
+  IconVibration,
+} from "@/components/icons";
+import { useTheme, type Theme } from "@/theme";
+
+const LINK_ICONS: Record<AboutLink["key"], typeof IconGavel> = {
+  privacy: IconShieldLock,
+  terms: IconGavel,
+  support: IconLifebuoy,
+  licences: IconLicense,
+};
+
+export default function About() {
+  const theme = useTheme();
+  const s = styles(theme);
+  const extra = Constants.expoConfig?.extra as { build?: number; commit?: string | null } | undefined;
+  const [taps, setTaps] = useState(0);
+  const [hapticInfo, setHapticInfo] = useState("");
+  const devMenu = __DEV__ || taps >= DEV_MENU_TAPS;
+
+  return (
+    <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: 48 }}>
+      <Pressable
+        style={s.hero}
+        onPress={devMenu ? undefined : () => setTaps((t) => t + 1)}
+        accessibilityRole="text"
+        testID="about-version"
+      >
+        <Text style={s.appName}>JustNoted</Text>
+        <Text style={s.version}>{versionLine({ version: Constants.expoConfig?.version, build: extra?.build })}</Text>
+      </Pressable>
+
+      <Section title="Legal & support">
+        {ABOUT_LINKS.map((link, i) => {
+          const url = aboutLinkUrl(env.webUrl, link);
+          return (
+            <Row
+              key={link.key}
+              icon={LINK_ICONS[link.key]}
+              label={link.label}
+              detail={url ? link.detail : "Coming soon"}
+              disabled={!url}
+              onPress={url ? () => void Linking.openURL(url).catch(() => {}) : undefined}
+              last={i === ABOUT_LINKS.length - 1}
+            />
+          );
+        })}
+      </Section>
+
+      {devMenu ? (
+        <Section title="Testing">
+          <Row icon={IconInfoCircle} label={commitLine(extra?.commit)} />
+          <Row icon={IconServer} label="Server" detail={env.apiUrl} />
+          <Row
+            icon={IconVibration}
+            label="Haptics: tap, tick, warning"
+            detail={hapticInfo || "Plays the task-tick tap, then a tick, then the conflict warning. Shows how they were played."}
+            onPress={() => {
+              haptics.tap();
+              const first = haptics.lastHaptic;
+              setTimeout(() => haptics.select(), 700);
+              setTimeout(() => {
+                haptics.warn();
+                setHapticInfo(`${first} · ${haptics.lastHaptic}`);
+              }, 1400);
+            }}
+          />
+          <Row
+            icon={IconBug}
+            label="Crash the editor"
+            detail={
+              Platform.OS === "android"
+                ? "Kills the editor's WebView renderer (chrome://crash). The open note should come back with everything you typed."
+                : "Simulates the WebView content process ending (iOS can't kill it from the app). The open note should come back with everything you typed."
+            }
+            onPress={() => {
+              crashEditorForTest();
+              router.dismissAll();
+            }}
+            last
+          />
+        </Section>
+      ) : null}
+      <View style={{ height: 1 }} />
+    </ScrollView>
+  );
+}
+
+const styles = ({ colors, space, type }: Theme) =>
+  StyleSheet.create({
+    screen: { flex: 1, backgroundColor: colors.canvas },
+    hero: { alignItems: "center", paddingTop: space.xl, paddingBottom: space.sm },
+    appName: { color: colors.ink, fontSize: type.heading, fontWeight: "700" },
+    version: { color: colors.ink3, fontSize: type.meta, marginTop: 4 },
+  });

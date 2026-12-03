@@ -1,11 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { versionLine } from "./app-info";
+import { ABOUT_LINKS, aboutLinkUrl, commitLine, versionLine } from "./app-info";
 
 describe("Settings › About version line", () => {
-  it("version, build and commit", () => {
-    expect(versionLine({ version: "0.4.0", build: 7, commit: "abc1234" })).toBe("Version 0.4.0 (build 7) · commit abc1234");
-    expect(versionLine({ version: "0.4.1", build: 8, commit: "abc1234+" })).toBe("Version 0.4.1 (build 8) · commit abc1234+");
+  it("version and build only (the commit is in the Testing menu)", () => {
+    expect(versionLine({ version: "0.4.2", build: 9 })).toBe("Version 0.4.2 (build 9)");
+    expect(versionLine({ version: "0.4.2", build: "9" })).toBe("Version 0.4.2 (build 9)");
     expect(versionLine({ version: "0.4.0" })).toBe("Version 0.4.0");
     expect(versionLine({})).toBe("Version ?");
+    // An extra commit field is ignored.
+    expect(versionLine({ version: "0.4.2", build: 9, commit: "abc1234" } as never)).toBe("Version 0.4.2 (build 9)");
+  });
+
+  it("commit line", () => {
+    expect(commitLine("abc1234")).toBe("Commit abc1234");
+    expect(commitLine(null)).toBe("Commit unknown");
+  });
+});
+
+describe("About screen links", () => {
+  it("privacy policy and support link to the website", () => {
+    const by = Object.fromEntries(ABOUT_LINKS.map((l) => [l.key, aboutLinkUrl("https://justnoted.app/", l)]));
+    expect(by.privacy).toBe("https://justnoted.app/privacy-policy");
+    expect(by.support).toBe("https://justnoted.app/contact");
+  });
+
+  it("pages that don't exist yet have no link", () => {
+    const by = Object.fromEntries(ABOUT_LINKS.map((l) => [l.key, aboutLinkUrl("https://justnoted.app", l)]));
+    expect(by.terms).toBeNull();
+    expect(by.licences).toBeNull();
+  });
+
+  it("lists privacy, terms, support and licences once each", () => {
+    expect(ABOUT_LINKS.map((l) => l.key).sort()).toEqual(["licences", "privacy", "support", "terms"]);
   });
 });

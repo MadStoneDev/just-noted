@@ -2,18 +2,14 @@ import Constants from "expo-constants";
 import { versionLine } from "@/lib/app-info";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { confirmSignOut, statusLine } from "@/components/account-actions";
-import { crashEditorForTest } from "@/editor/recovery";
 import { useAuth } from "@/lib/auth";
-import { env } from "@/lib/env";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { accountName } from "@/components/account-sheet";
-import * as haptics from "@/lib/haptics";
+import { Row, Section } from "@/components/settings-rows";
 import {
   IconAlertTriangle,
-  IconBug,
-  IconChevronRight,
   IconCloudCheck,
   IconCloudUpload,
   IconDeviceMobile,
@@ -23,68 +19,12 @@ import {
   IconNotebook,
   IconRefresh,
   IconRoute,
-  IconServer,
-  IconSettings,
   IconSparkles,
   IconSunMoon,
   IconTrash,
   IconUser,
-  IconVibration,
 } from "@/components/icons";
 import { useTheme, type Theme } from "@/theme";
-
-type Icon = typeof IconSettings;
-
-function Row({
-  icon: I,
-  label,
-  detail,
-  onPress,
-  danger,
-  value,
-  last,
-}: {
-  icon?: Icon;
-  label: string;
-  detail?: string;
-  onPress?: () => void;
-  danger?: boolean;
-  /** Shown on the right (a count, a plan). */
-  value?: string;
-  last?: boolean;
-}) {
-  const theme = useTheme();
-  const s = styles(theme);
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={!onPress}
-      style={({ pressed }) => [s.row, last && s.rowLast, pressed && s.pressed]}
-      accessibilityRole={onPress ? "button" : "text"}
-    >
-      {I ? <I size={20} strokeWidth={1.8} color={danger ? theme.colors.dangerStrong : theme.colors.ink3} /> : null}
-      <View style={{ flex: 1 }}>
-        <Text style={[s.label, danger && s.danger]}>{label}</Text>
-        {detail ? <Text style={s.detail}>{detail}</Text> : null}
-      </View>
-      {value ? <Text style={s.value}>{value}</Text> : null}
-      {onPress && !danger ? <IconChevronRight size={18} color={theme.colors.ink5} /> : null}
-    </Pressable>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  const theme = useTheme();
-  const s = styles(theme);
-  return (
-    <>
-      <Text style={s.section} accessibilityRole="header">
-        {title}
-      </Text>
-      <View style={s.group}>{children}</View>
-    </>
-  );
-}
 
 /** "3 of 10" / "3" (unlimited). */
 function ofLimit(n: number, max: number): string {
@@ -97,9 +37,6 @@ export default function Settings() {
   const theme = useTheme();
   const s = styles(theme);
   const [busy, setBusy] = useState(false);
-  const [devTaps, setDevTaps] = useState(0);
-  const [hapticInfo, setHapticInfo] = useState("");
-  const devMenu = __DEV__ || devTaps >= 7;
   const others = auth.accounts.accounts.length - (auth.activeId ? 1 : 0);
   const plan = notes.plan;
   const email = auth.activeEmail;
@@ -197,45 +134,13 @@ export default function Settings() {
           label={versionLine({
             version: Constants.expoConfig?.version,
             build: (Constants.expoConfig?.extra as { build?: number } | undefined)?.build,
-            commit: (Constants.expoConfig?.extra as { commit?: string | null } | undefined)?.commit,
           })}
-          onPress={devMenu ? undefined : () => setDevTaps((t) => t + 1)}
+          detail="Privacy, terms, support and licences"
+          onPress={() => router.push("/about")}
+          testID="settings-about"
+          last
         />
-        <Row icon={IconServer} label="Server" detail={env.apiUrl} last />
       </Section>
-
-      {devMenu ? (
-        <Section title="Testing">
-          <Row
-            icon={IconVibration}
-            label="Haptics: tap, tick, warning"
-            detail={hapticInfo || "Plays the task-tick tap, then a tick, then the conflict warning. Shows how they were played."}
-            onPress={() => {
-              haptics.tap();
-              const first = haptics.lastHaptic;
-              setTimeout(() => haptics.select(), 700);
-              setTimeout(() => {
-                haptics.warn();
-                setHapticInfo(`${first} · ${haptics.lastHaptic}`);
-              }, 1400);
-            }}
-          />
-          <Row
-            icon={IconBug}
-            label="Crash the editor"
-            detail={
-              Platform.OS === "android"
-                ? "Kills the editor's WebView renderer (chrome://crash). The open note should come back with everything you typed."
-                : "Simulates the WebView content process ending (iOS can't kill it from the app). The open note should come back with everything you typed."
-            }
-            onPress={() => {
-              crashEditorForTest();
-              router.back();
-            }}
-            last
-          />
-        </Section>
-      ) : null}
     </ScrollView>
   );
 }
@@ -243,19 +148,6 @@ export default function Settings() {
 const styles = ({ colors, space, type, radius }: Theme) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.canvas },
-    section: { color: colors.ink4, fontSize: type.label, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.6, marginTop: space.xl, marginBottom: space.sm, marginHorizontal: space.lg },
-    group: { marginHorizontal: space.lg, backgroundColor: colors.raised, borderRadius: radius.lg, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline },
-    row: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: space.md,
-      paddingHorizontal: space.lg,
-      paddingVertical: space.md,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.hairline,
-    },
-    rowLast: { borderBottomWidth: 0 },
-    value: { color: colors.ink3, fontSize: type.meta },
     profile: { flexDirection: "row", alignItems: "center", gap: space.md, marginHorizontal: space.lg, marginTop: space.lg },
     avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.accentFill, alignItems: "center", justifyContent: "center" },
     avatarGuest: { backgroundColor: colors.raisedSoft },
@@ -274,8 +166,4 @@ const styles = ({ colors, space, type, radius }: Theme) =>
       borderRadius: radius.sm,
       overflow: "hidden",
     },
-    pressed: { backgroundColor: colors.raisedSoft },
-    label: { color: colors.ink, fontSize: type.body },
-    detail: { color: colors.ink4, fontSize: type.meta, marginTop: 2 },
-    danger: { color: colors.dangerStrong },
   });

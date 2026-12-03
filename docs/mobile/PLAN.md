@@ -486,7 +486,7 @@ The app's version follows the milestones: **minor per milestone, patch for every
 | 1.0 | later |
 
 - **One source of truth:** the version is `apps/mobile/package.json` `version`; `app.config.js` reads it. The build number is `apps/mobile/build-number.json` (Android `versionCode`, iOS `buildNumber`): every build takes the next one (`scripts/build-apk.mjs` does it), and it is never reused. EAS builds use the same numbers (`eas.json` `appVersionSource: "local"`): take the next one before `eas build`.
-- **Settings › About** shows "Version X.Y.Z (build N) · commit abc1234" (seven taps open the Testing menu).
+- **Settings › About** shows "Version X.Y.Z (build N)" and opens the About screen (privacy policy, terms, support, open-source licences). Seven taps on the version there open the Testing menu, which shows the commit and the server.
 - **`npm run mobile:version <patch|minor>`** bumps the version, adds its heading to `apps/mobile/CHANGELOG.md` (`-- --note "…"` adds lines), commits, tags `app-vX.Y.Z` and pushes the tag. Every APK gets a new patch version: the build script refuses a second production APK of the same version and adds its own CHANGELOG line ("Android APK build N (prod) from <commit>").
 
 ---
