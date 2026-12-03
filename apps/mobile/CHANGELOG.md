@@ -5,6 +5,10 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.4.3 (2026-12-03)
+
+- Google Play upload build: includes the in-app purchase library (RevenueCat), so Play Console allows Scribe subscriptions. In-app purchase stays off until the server switches it on.
+
 ## 0.4.2 (2026-12-03)
 
 - Settings › About shows the version and build and opens an About screen: privacy policy, terms, support, open-source licences.
