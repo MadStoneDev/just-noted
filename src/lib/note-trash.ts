@@ -9,7 +9,7 @@
 
 // A service-role Supabase client (loosely typed — the concrete builder's chain
 // types vary and don't matter here). Tests pass a small chainable fake.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+
 type SvcLike = { from: (table: string) => any };
 
 // True when the note is trashed or missing. Redis-stored notes have no

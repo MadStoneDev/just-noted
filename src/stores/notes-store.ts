@@ -1,7 +1,7 @@
 // src/stores/notes-store.ts
 import { create } from "zustand";
 import { subscribeWithSelector } from "zustand/middleware";
-import { CombinedNote, NoteSource } from "@/types/combined-notes";
+import { CombinedNote } from "@/types/combined-notes";
 import { Notebook } from "@/types/notebook";
 import { Tag } from "@/types/tag";
 import { TocHeading } from "@/lib/toc-parser";

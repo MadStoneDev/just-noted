@@ -37,7 +37,7 @@ import {
 } from "@/utils/background-conflict";
 
 export interface NoteDb {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
   supabase: SupabaseClient<any, any, any>;
   userId: string;
 }

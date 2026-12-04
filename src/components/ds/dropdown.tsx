@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useCallback } from "react";
 import { useEscapeLayer } from "@/utils/escape-stack";
 import {
   useFloating,

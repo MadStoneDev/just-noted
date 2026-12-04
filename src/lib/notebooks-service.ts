@@ -106,7 +106,6 @@ export async function createNotebook(auth: NoteAuth, input: CreateNotebookInput)
     const coverType = input.coverType || DEFAULT_COVER_TYPE;
     const coverValue = input.coverValue || DEFAULT_COVER_VALUE;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const insertData: Record<string, any> = {
       owner: userId,
       name,

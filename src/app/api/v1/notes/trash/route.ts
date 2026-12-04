@@ -15,7 +15,7 @@ export async function GET(req: Request) {
     const [r, retention] = await Promise.all([notes.getTrashedNotes(async () => db), getTrashRetention(db)]);
     if (!r.success) return fail(500, "Failed to load trash");
     const graceAnchor = retention.graceAnchor ? new Date(retention.graceAnchor).getTime() : null;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
     const all = (r.notes as any[]).map(supabaseToCombi);
     return json({
       success: true,

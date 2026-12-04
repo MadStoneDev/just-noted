@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures/no-conflicts";
 import { seededAccounts, signIn } from "./fixtures/auth";
 import { makeSharedNote, serverNote, safetyVersions, SHARED_BODY } from "./fixtures/collab";

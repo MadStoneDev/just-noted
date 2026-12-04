@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { configErrorMessage, supabaseConfigProblems } from "./src/lib/supabase-config-check";
+import pkg from "./package.json";
 
 // At build time too: NEXT_PUBLIC_* values are baked into this build, so a bad
 // one is worth seeing in the build log, before it's deployed.
@@ -10,6 +11,12 @@ import { configErrorMessage, supabaseConfigProblems } from "./src/lib/supabase-c
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // The version and build Sentry reports (lib/sentry-config.ts). Coolify sets
+  // SOURCE_COMMIT when "Include source commit in build" is on.
+  env: {
+    NEXT_PUBLIC_APP_VERSION: pkg.version,
+    NEXT_PUBLIC_BUILD_COMMIT: (process.env.SOURCE_COMMIT || process.env.NEXT_PUBLIC_BUILD_COMMIT || "").slice(0, 7),
+  },
   // This is important for MDXEditor to work properly
   // @justnoted/core and @justnoted/editor-web ship TypeScript source (no build step), so Next compiles them.
   transpilePackages: ["@mdxeditor/editor", "@justnoted/core", "@justnoted/editor-web"],

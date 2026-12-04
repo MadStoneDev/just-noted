@@ -14,6 +14,11 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
     // Log the error to console
     console.error("Global application error:", error);
 
+    // Sentry (only when configured: lib/sentry-config.ts).
+    if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
+      void import("@sentry/nextjs").then((Sentry) => Sentry.captureException(error, { tags: { errorType: "global-error" } }));
+    }
+
     // Log to LogRocket
     try {
       LogRocket.captureException(error, {

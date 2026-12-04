@@ -8,7 +8,6 @@
 // binary at FFMPEG_PATH. Without it the original is kept (it still plays on
 // Android and desktop browsers) and the server log says why, once.
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";

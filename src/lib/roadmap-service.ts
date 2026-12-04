@@ -24,13 +24,12 @@ export interface RoadmapBoardItem {
 }
 
 // The service-role Supabase client, typed loosely so tests can pass a fake.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+
 export type RoadmapDb = { from: (table: string) => any };
 
 export const SUGGESTION_TITLE_MAX = 120;
 export const SUGGESTION_BODY_MAX = 2000;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function byVoter(q: any, voter: RoadmapVoter) {
   return "userId" in voter ? q.eq("user_id", voter.userId) : q.eq("voter_key", voter.voterKey);
 }

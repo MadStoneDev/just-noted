@@ -36,6 +36,8 @@ export const env = {
    */
   revenueCatIosKey: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY ?? "",
   revenueCatAndroidKey: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY ?? "",
+  /** Sentry crash reporting (a public DSN, like the website's). Empty = off. */
+  sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN ?? "",
 };
 
 /** Which backend this is (badge, storage separation). See backend.ts. */

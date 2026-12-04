@@ -11,7 +11,7 @@ import {
   NOTEBOOK_COVER_COLOURS,
   notebookDotColour,
   type Notebook,
-  type NotebookColour,
+
 } from "@justnoted/core";
 import {
   IconArrowBackUp,

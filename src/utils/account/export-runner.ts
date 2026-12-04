@@ -57,7 +57,7 @@ function buildMarkdownZip(g: Awaited<ReturnType<typeof gather>>): Uint8Array {
   const used = new Set<string>();
 
   const put = (folder: string, title: string, content: string) => {
-    let base = `${folder}/${safeName(title, "Untitled")}`;
+    const base = `${folder}/${safeName(title, "Untitled")}`;
     let path = `${base}.md`;
     let i = 2;
     while (used.has(path)) path = `${base} (${i++}).md`;

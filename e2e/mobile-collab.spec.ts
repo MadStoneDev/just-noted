@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { test, expect } from "./fixtures/no-conflicts";
-import { mintSession, seededAccounts, signIn, type SeededAccount } from "./fixtures/auth";
+import { mintSession, seededAccounts, signIn } from "./fixtures/auth";
 import { makeSharedNote, serverNote, SHARED_BODY } from "./fixtures/collab";
 import { adminClient } from "./fixtures/admin";
 

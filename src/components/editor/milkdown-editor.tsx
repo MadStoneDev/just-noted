@@ -21,7 +21,6 @@ import { indent, indentConfig } from "@milkdown/plugin-indent";
 import { cursor } from "@milkdown/plugin-cursor";
 import { Milkdown, MilkdownProvider, useEditor } from "@milkdown/react";
 import { $prose } from "@milkdown/utils";
-import { keymap } from "@milkdown/prose/keymap";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/prose/state";
 import { Slice, type Node as ProseNode } from "@milkdown/prose/model";
 import {

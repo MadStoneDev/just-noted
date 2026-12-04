@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useEscapeLayer } from "@/utils/escape-stack";
 import {
   getSharedWithMe,
   getSharedByMe,

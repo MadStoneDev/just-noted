@@ -87,7 +87,7 @@ function pairHighlightMarks(children: MdastNode[]): MdastNode[] {
 // unified plugin (regular function so `this` is the processor): registers the
 // stringify handler and returns the parse transform. Typed loosely because the
 // mdast `Root` types don't unify with our structural MdastNode.
-/* eslint-disable @typescript-eslint/no-explicit-any */
+
 function remarkHighlightMarkPlugin(this: any) {
   const data = this.data();
   const toMarkdownExtensions =
@@ -111,7 +111,6 @@ function remarkHighlightMarkPlugin(this: any) {
     walk(tree as MdastNode);
   };
 }
-/* eslint-enable @typescript-eslint/no-explicit-any */
 
 export const remarkHighlightMark = $remark(
   "remarkHighlightMark",

@@ -134,7 +134,7 @@ export function Drawer({
       previousFocusRef.current?.focus();
     };
     // Only re-run when the drawer opens/closes — not on every parent render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [open]);
 
   if (!rendered) return null;

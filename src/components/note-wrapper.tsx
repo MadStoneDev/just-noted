@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import Sidebar from "@/components/sidebar";
@@ -13,7 +13,6 @@ import HelpModal from "@/components/help-modal";
 import SearchModal from "@/components/search-modal";
 import TrashView from "@/components/trash-view";
 import NotificationsView from "@/components/notifications-view";
-import NotebookBreadcrumb from "@/components/notebook-breadcrumb";
 import SharedNoteInline from "@/components/shared-note-inline";
 import NotebooksGrid from "@/components/notebooks-grid";
 import NotebookView from "@/components/notebook-view";
@@ -504,7 +503,6 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
       window.removeEventListener("justnoted:flush", handleForceSave);
     };
   }, [handleForceSave]);
-
 
   const handleSaveNotebook = useCallback(async (data: {
     name: string;

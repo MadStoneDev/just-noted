@@ -57,11 +57,10 @@ import {
   VISIBLE_REFRESH_INTERVAL,
   MIN_REFRESH_GAP,
   AUTH_TIMEOUT,
-  AUTH_MAX_RETRIES,
+
   INIT_RETRY_DELAYS,
   LAST_ACCESS_DEBOUNCE,
 } from "@/constants/app";
-
 
 const DEFAULT_TITLE_PATTERN = /^New Note #\d+$/;
 
@@ -193,7 +192,6 @@ async function pushNoteToServer(
     return false;
   }
 }
-
 
 /**
  * Settle this device's pending deletes against a fresh server list (see
@@ -554,7 +552,7 @@ export function useNotesSync() {
             ? supabaseResult.value.notes
             : [];
 
-        let allNotes: CombinedNote[] = [];
+        const allNotes: CombinedNote[] = [];
         if (redisOk) {
           allNotes.push(...redisNotes);
         } else {

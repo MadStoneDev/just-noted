@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import Link from "next/link";
 import DeviceNotesSection from "@/components/settings/device-notes-section";
 import RemovedAccountNotesSection from "@/components/settings/removed-account-notes-section";
 import { createClient } from "@/utils/supabase/client";

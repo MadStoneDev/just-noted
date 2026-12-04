@@ -25,7 +25,7 @@ import {
   IconPlus,
   IconSearch,
   IconAdjustmentsHorizontal,
-  IconTag,
+
   IconTrash,
   IconX,
   IconChecks,
@@ -46,7 +46,6 @@ import { DEFAULT_LIST } from "@/lib/notes";
 import { notebookCapLabel, pruneTagFilter, tagsOfNote } from "@/lib/notebook-rules";
 import { useDrawer } from "@/navigation/drawer";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
-import { useSharedNotes } from "@/collab/shared-notes";
 import { useTheme, type Theme } from "@/theme";
 import { showAlert } from "@/components/dialog";
 import { NoteStatusDot } from "@/components/note-status-dot";
@@ -67,7 +66,6 @@ import {
   type FilterSource,
   type SortBy,
 } from "@/lib/list-filter";
-
 
 export function NotesPanel({
   notebookId,
@@ -413,9 +411,6 @@ export function NotesPanel({
     </View>
   );
 }
-
-
-
 
 /**
  * Where local notes live, at the top of the list: not signed in, the notice

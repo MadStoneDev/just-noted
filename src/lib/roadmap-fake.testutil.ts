@@ -1,6 +1,5 @@
 // In-memory roadmap tables for the roadmap service and /api/v1/roadmap tests.
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
 
 // A small in-memory roadmap: select/eq/order/maybeSingle, insert, delete, and

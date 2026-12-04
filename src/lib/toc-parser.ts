@@ -38,7 +38,7 @@ function parseMarkdownHeadings(markdown: string): TocHeading[] {
 
     const level = match[1].length as 1 | 2 | 3 | 4 | 5 | 6;
 
-    let baseId = generateSlug(text);
+    const baseId = generateSlug(text);
     let id = baseId;
     let counter = 1;
     while (usedIds.has(id)) {
@@ -70,7 +70,7 @@ function parseHtmlHeadings(htmlContent: string): TocHeading[] {
 
     const level = parseInt(el.tagName[1]) as 1 | 2 | 3 | 4 | 5 | 6;
 
-    let baseId = generateSlug(text);
+    const baseId = generateSlug(text);
     let id = baseId;
     let counter = 1;
     while (usedIds.has(id)) {

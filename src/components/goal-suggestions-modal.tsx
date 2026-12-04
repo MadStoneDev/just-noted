@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import { Modal } from "@/components/ds/modal";
-import { IconTarget } from "@tabler/icons-react";
 
 interface GoalSuggestionsModalProps {
   open: boolean;

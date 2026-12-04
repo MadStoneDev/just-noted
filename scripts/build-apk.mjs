@@ -122,6 +122,7 @@ async function prodEnv() {
     // them the build works, and buying Scribe says it isn't available.
     EXPO_PUBLIC_REVENUECAT_IOS_KEY: e.EXPO_PUBLIC_REVENUECAT_IOS_KEY || "",
     EXPO_PUBLIC_REVENUECAT_ANDROID_KEY: e.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY || "",
+    EXPO_PUBLIC_SENTRY_DSN: e.EXPO_PUBLIC_SENTRY_DSN || "",
   };
 }
 
@@ -178,6 +179,7 @@ Object.assign(env, backend, { EXPO_NO_DOTENV: "1", NODE_ENV: "production", EXPO_
 log(`API ${backend.EXPO_PUBLIC_API_URL} · Supabase ${backend.EXPO_PUBLIC_SUPABASE_URL}`);
 if (variant === "prod") {
   log(`RevenueCat Android key: ${backend.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY ? "set" : "NOT SET (in-app purchase unavailable in this build)"}`);
+  log(`Sentry DSN: ${backend.EXPO_PUBLIC_SENTRY_DSN ? "set" : "NOT SET (no crash reports from this build)"}`);
 }
 
 // The editor bundle, then android/ for this variant (package name, plugins).

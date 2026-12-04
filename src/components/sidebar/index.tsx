@@ -28,7 +28,6 @@ import NotebookModal from "@/components/notebook-modal";
 import TagFilter, { useNotesViewTagChoices } from "@/components/tag-filter";
 import { bulkGetNoteTags } from "@/app/actions/tagActions";
 import BulkActionBar from "@/components/bulk-action-bar";
-import { getCoverPreviewStyle } from "@/lib/notebook-covers";
 import NotebookMoveMenu from "@/components/notebook-move-menu";
 import AccountMenu from "@/components/account-menu";
 import NotebookTree from "@/components/sidebar/notebook-tree";
@@ -46,7 +45,7 @@ import {
   IconSquare,
   IconSquareCheck,
   IconDeviceDesktop,
-  IconDots,
+
   IconTrash,
   IconNotebook,
   IconGripVertical,
@@ -58,7 +57,7 @@ import {
   IconLayoutKanban,
   IconShieldCog,
   IconNote,
-  IconTag,
+
   IconShare,
   IconBell,
 } from "@tabler/icons-react";
@@ -86,7 +85,6 @@ interface SidebarProps {
   /** Open/toggle the notifications main-area view (owned by NoteWrapper). */
   onOpenNotifications?: () => void;
 }
-
 
 export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMoveNote, onOpenTrash, onNewNote, onOpenShared, onTogglePin, onTransferNote, onReorderNote, activeShortcode, notificationsActive, notifUnread = 0, onOpenNotifications }: SidebarProps) {
   const { sc: shortcutLabel } = useShortcut();
@@ -427,7 +425,6 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
     if (!sidebarOpen) setFilterSheetOpen(false);
   }, [sidebarOpen]);
 
-
   const handleNoteClick = useCallback(
     (noteId: string) => {
       setActiveNoteId(noteId);
@@ -579,7 +576,6 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
       console.error("Failed to delete notebook:", error);
     }
   }, [removeNotebook, recalculateNotebookCounts]);
-
 
   const handleSaveNotebook = useCallback(async (data: {
     name: string;

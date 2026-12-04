@@ -7,6 +7,8 @@ import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from
 import { ABOUT_LINKS, aboutLinkUrl, commitLine, DEV_MENU_TAPS, versionLine, type AboutLink } from "@/lib/app-info";
 import { crashEditorForTest } from "@/editor/recovery";
 import { env } from "@/lib/env";
+import { crashForTest, sendTestError, sentryEnabled } from "@/lib/sentry";
+import { showAlert } from "@/components/dialog";
 import * as haptics from "@/lib/haptics";
 import { Row, Section } from "@/components/settings-rows";
 import {
@@ -34,6 +36,7 @@ export default function About() {
   const extra = Constants.expoConfig?.extra as { build?: number; commit?: string | null } | undefined;
   const [taps, setTaps] = useState(0);
   const [hapticInfo, setHapticInfo] = useState("");
+  const [sentryInfo, setSentryInfo] = useState("");
   const devMenu = __DEV__ || taps >= DEV_MENU_TAPS;
 
   return (
@@ -97,7 +100,36 @@ export default function About() {
               crashEditorForTest();
               router.dismissAll();
             }}
+          />
+          <Row
+            icon={IconBug}
+            label="Send a test error to Sentry"
+            detail={
+              !sentryEnabled
+                ? "Crash reporting is off in this build (no EXPO_PUBLIC_SENTRY_DSN)."
+                : sentryInfo || "Reports a handled error with this version and build. It shows in Sentry within a minute."
+            }
+            disabled={!sentryEnabled}
+            onPress={() => {
+              const id = sendTestError();
+              setSentryInfo(id ? `Sent: event ${id.slice(0, 8)}` : "Not sent");
+            }}
+            testID="testing-sentry-error"
+          />
+          <Row
+            icon={IconBug}
+            label="Crash the app (test crash)"
+            danger
+            detail={sentryEnabled ? "Closes the app with a native crash. Open it again: the crash report is sent then." : "Crash reporting is off in this build."}
+            disabled={!sentryEnabled}
+            onPress={() =>
+              showAlert("Crash the app?", "JustNoted closes straight away. Your notes are saved. Open it again to send the report.", [
+                { text: "Cancel", style: "cancel" },
+                { text: "Crash", style: "destructive", onPress: crashForTest },
+              ])
+            }
             last
+            testID="testing-sentry-crash"
           />
         </Section>
       ) : null}

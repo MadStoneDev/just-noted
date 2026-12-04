@@ -16,7 +16,6 @@ import {
   updateNote as updateSupabaseNote,
   updateNoteTitle as updateSupabaseNoteTitle,
   createNote as createSupabaseNote,
-  getNotesByUserId as getSupabaseNotesByUserId,
   getNoteById as getSupabaseNoteById,
   restoreNote as restoreSupabaseNote,
 } from "@/app/actions/supabaseActions";
@@ -32,7 +31,7 @@ import {
 } from "@/types/combined-notes";
 import { generateNoteId } from "@/utils/general/notes";
 import { withNoteLock, broadcastNoteUpdate, broadcastNoteDeleted, broadcastNotesChanged } from "@/utils/cross-tab";
-import { saveNoteToLocal, saveAllNotesToLocal, deleteLocalNote, setLocalNoteVersion, saveLocalEditNow } from "@/utils/notes-idb-cache";
+import { saveNoteToLocal, deleteLocalNote, setLocalNoteVersion, saveLocalEditNow } from "@/utils/notes-idb-cache";
 import {
   enqueue,
   dropQueuedOps,
@@ -1057,7 +1056,7 @@ export function useNotesOperations(
           // adopted version.
           let pinnedBase = opts?.baseVersion;
           // Loop so a single conflict resolves + retries once.
-          // eslint-disable-next-line no-constant-condition
+
           while (true) {
             const storeVersion = useNotesStore.getState().notes.find((n) => n.id === noteId)?.version;
             const baseVersion = pinnedBase !== undefined ? pinnedBase : storeVersion;

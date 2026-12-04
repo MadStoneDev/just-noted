@@ -42,6 +42,8 @@ test.describe("when I open JustNoted (web)", () => {
     await expect(page.getByText("Reopen me").first()).toBeVisible();
 
     await page.goto("/settings");
+    // The cookie banner sits over the lower half of Settings.
+    await page.getByRole("button", { name: "Decline" }).first().click({ timeout: 5_000 }).catch(() => {});
     const group = page.getByTestId("startup-pref");
     await expect(group.getByRole("radio", { name: /Reopen my last note/ })).toHaveAttribute("aria-checked", "true");
     await group.getByRole("radio", { name: /Start fresh/ }).click();

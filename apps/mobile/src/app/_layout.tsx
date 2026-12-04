@@ -11,6 +11,9 @@ import { BillingProvider } from "@/billing/billing-provider";
 import { DialogHost } from "@/components/dialog";
 import { DeletionGate } from "@/components/deletion-gate";
 import { useTheme } from "@/theme";
+import { initSentry, wrapRoot } from "@/lib/sentry";
+
+initSentry();
 
 // Guests use the app without an account (PLAN.md §4), so the notes screen is
 // always there; signing in is a screen on top of it.
@@ -66,7 +69,7 @@ function RootStack() {
   );
 }
 
-export default function RootLayout() {
+function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
@@ -79,3 +82,5 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+export default wrapRoot(RootLayout);
