@@ -5,6 +5,10 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.1 (2026-12-05)
+
+- 
+
 ## 0.5.0 (2026-12-03)
 
 - Milestone (f): in-app purchase of Scribe (Google Play and the App Store, through RevenueCat), alongside Stripe on the web.
