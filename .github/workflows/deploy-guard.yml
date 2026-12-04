@@ -1,0 +1,101 @@
+# Deploy guard: production must never silently miss a web deploy.
+#
+# On every push to main that changes the web (anything outside apps/mobile,
+# docs, Markdown and E2E; scripts/ci/web-changed.mjs), this notes production's
+# build id (/api/version) straight away, then waits for it to change. Coolify
+# normally deploys on its own; if the build id hasn't changed after the wait
+# (Coolify skipped the push, e.g. watch paths judged it app-only), the guard
+# asks Coolify to deploy through its API, waits again, and fails the run either
+# way, so GitHub emails you that it had to step in (or that it couldn't).
+#
+# Repository secrets (Settings › Secrets and variables › Actions):
+#   COOLIFY_URL        e.g. https://coolify.example.com (no trailing slash)
+#   COOLIFY_API_TOKEN  Coolify › Keys & Tokens › API tokens (permission: deploy)
+#   COOLIFY_APP_UUID   the web app's UUID (in its Coolify URL)
+# Without them the guard still detects a missed deploy and fails the run.
+name: Deploy guard
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-guard
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SITE: https://justnoted.app
+      # How long a normal Coolify build may take before we call it missed.
+      WAIT_MINUTES: 25
+    steps:
+      - name: Note production's build id now
+        id: before
+        run: |
+          id=$(curl -fsS -m 20 "$SITE/api/version" | jq -r .buildId || echo unknown)
+          echo "Production build before this push: $id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Does this push change the web?
+        id: web
+        run: |
+          before="${{ github.event.before }}"
+          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$before" 2>/dev/null; then
+            echo "No usable 'before' commit: treating the push as a web change."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --name-only "$before" "${{ github.sha }}" > changed.txt
+          echo "Changed files in the whole push (all commits, not just the last):"
+          cat changed.txt
+          echo "changed=$(node scripts/ci/web-changed.mjs < changed.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for Coolify's deploy
+        id: wait
+        if: steps.web.outputs.changed == 'true'
+        run: |
+          deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            now=$(curl -fsS -m 20 "$SITE/api/version" | jq -r .buildId || echo unknown)
+            if [ "$now" != "unknown" ] && [ "$now" != "${{ steps.before.outputs.id }}" ]; then
+              echo "Deployed: build $now"
+              echo "deployed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::warning::Production still runs build ${{ steps.before.outputs.id }} after $WAIT_MINUTES minutes: Coolify didn't deploy this push."
+          echo "deployed=false" >> "$GITHUB_OUTPUT"
+
+      - name: Missed: ask Coolify to deploy
+        if: steps.web.outputs.changed == 'true' && steps.wait.outputs.deployed == 'false'
+        env:
+          COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
+          COOLIFY_API_TOKEN: ${{ secrets.COOLIFY_API_TOKEN }}
+          COOLIFY_APP_UUID: ${{ secrets.COOLIFY_APP_UUID }}
+        run: |
+          if [ -z "$COOLIFY_URL" ] || [ -z "$COOLIFY_API_TOKEN" ] || [ -z "$COOLIFY_APP_UUID" ]; then
+            echo "::error::Coolify didn't deploy this push and the COOLIFY_* secrets aren't set. Deploy it in Coolify by hand."
+            exit 1
+          fi
+          curl -fsS -m 30 -H "Authorization: Bearer $COOLIFY_API_TOKEN" "$COOLIFY_URL/api/v1/deploy?uuid=$COOLIFY_APP_UUID&force=false"
+          echo
+          deadline=$(( $(date +%s) + WAIT_MINUTES * 60 ))
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            now=$(curl -fsS -m 20 "$SITE/api/version" | jq -r .buildId || echo unknown)
+            if [ "$now" != "unknown" ] && [ "$now" != "${{ steps.before.outputs.id }}" ]; then
+              echo "::error::Coolify missed this push; the guard deployed it (build $now). Check Coolify's watch paths (docs/deploy-guard.md)."
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "::error::The guard asked Coolify to deploy, but production still runs the old build. Check Coolify's deployment log."
+          exit 1
