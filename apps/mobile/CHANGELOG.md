@@ -9,6 +9,8 @@ adds a heading here; each APK build adds its line.
 
 - In-app purchase can be tested on Android: this build carries the RevenueCat key (Google Play).
 - Manage subscription opens the Play subscription justnoted_scribe.
+- Android APK build 6 (prod) from 92b2168, 2026-12-05.
+- Android App Bundle build 7 (prod, for Google Play) from 92b2168, 2026-12-05.
 
 ## 0.5.0 (2026-12-03)
 
