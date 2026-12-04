@@ -4,7 +4,10 @@
 // (notes-provider createNotebook / updateNotebook / deleteNotebook): they need
 // a connection, and a Draft account at its cap is refused by the server.
 import {
+  goalProgress,
   isPrivateNotebook,
+  parseWordGoal,
+  wordsIn,
   NOTEBOOK_COVER_COLOURS,
   notebookDotColour,
   type Notebook,
@@ -18,8 +21,10 @@ import {
   IconLock,
   IconLockOpen,
   IconPalette,
+  IconTarget,
   IconTrash,
 } from "@/components/icons";
+import { CoverPicker } from "@/components/cover-picker";
 import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { BottomSheet } from "@/components/bottom-sheet";
@@ -143,7 +148,7 @@ export function NewNotebookSheet({ visible, onClose, showPrivate }: { visible: b
   );
 }
 
-type Mode = "menu" | "rename" | "colour" | "move";
+type Mode = "menu" | "rename" | "cover" | "goal" | "move";
 
 export function NotebookActionsSheet({
   notebook,
@@ -163,6 +168,7 @@ export function NotebookActionsSheet({
   const s = styles(theme);
   const [mode, setMode] = useState<Mode>("menu");
   const [name, setName] = useState("");
+  const [goalText, setGoalText] = useState("");
   const [busy, setBusy] = useState(false);
   // Keep showing the last notebook while the sheet slides away.
   const [shown, setShown] = useState<Notebook | null>(notebook);
@@ -171,6 +177,7 @@ export function NotebookActionsSheet({
       setShown(notebook);
       setMode("menu");
       setName(notebook.name);
+      setGoalText(notebook.wordGoal ? String(notebook.wordGoal) : "");
     }
   }, [notebook]);
 
@@ -243,25 +250,48 @@ export function NotebookActionsSheet({
         </View>
       </>
     );
-  } else if (mode === "colour") {
+  } else if (mode === "cover") {
     body = (
       <>
-        {(() => {
-          const current = nb.coverType === "color" && nb.coverValue ? nb.coverValue : null;
-          const choices = colourChoices(current);
-          return (
-            <Swatches
-              values={choices}
-              value={choices.find((h) => sameHex(current, h)) ?? null}
-              onChange={(hex) => void update({ coverType: "color", coverValue: hex })}
-              colourOf={(h) => h}
-              labelOf={colourName}
-            />
-          );
-        })()}
+        <CoverPicker notebook={nb} onDone={onClose} />
         <View style={s.actions}>
           <Pressable onPress={() => setMode("menu")} accessibilityRole="button" hitSlop={8}>
             <Text style={s.cancel}>Back</Text>
+          </Pressable>
+        </View>
+      </>
+    );
+  } else if (mode === "goal") {
+    const parsed = parseWordGoal(goalText);
+    const ok = parsed !== null && parsed !== (nb.wordGoal || 0);
+    const words = wordsIn([nb.id], notes.notes);
+    const progress = goalProgress(words, nb.wordGoal);
+    body = (
+      <>
+        <Text style={s.hint}>
+          A target for the words in this notebook&apos;s notes, as on the website. Now: {words.toLocaleString("en-US")} {words === 1 ? "word" : "words"}
+          {progress ? ` (${progress.label})` : ""}. Leave it empty for no goal.
+        </Text>
+        <TextInput
+          value={goalText}
+          onChangeText={setGoalText}
+          autoFocus
+          keyboardType="number-pad"
+          placeholder="e.g. 50000"
+          placeholderTextColor={theme.colors.ink4}
+          style={s.input}
+          returnKeyType="done"
+          onSubmitEditing={() => ok && void update({ wordGoal: parsed! })}
+          accessibilityLabel="Word goal"
+          testID="word-goal-input"
+        />
+        {parsed === null ? <Text style={[s.hint, s.warn, { marginTop: theme.space.xs }]}>A whole number of words, up to 10,000,000.</Text> : null}
+        <View style={s.actions}>
+          <Pressable onPress={() => setMode("menu")} accessibilityRole="button" hitSlop={8}>
+            <Text style={s.cancel}>Back</Text>
+          </Pressable>
+          <Pressable onPress={() => void update({ wordGoal: parsed! })} disabled={!ok || busy} accessibilityRole="button" style={[s.primary, (!ok || busy) && s.disabled]}>
+            <Text style={s.primaryText}>Save</Text>
           </Pressable>
         </View>
       </>
@@ -292,7 +322,13 @@ export function NotebookActionsSheet({
     body = (
       <>
         <Row icon={<IconEdit size={20} color={theme.colors.ink3} />} label="Rename" onPress={() => setMode("rename")} />
-        <Row icon={<IconPalette size={20} color={theme.colors.ink3} />} label="Colour" onPress={() => setMode("colour")} />
+        <Row icon={<IconPalette size={20} color={theme.colors.ink3} />} label="Cover" hint="Colour, gradient, photo or your own" onPress={() => setMode("cover")} />
+        <Row
+          icon={<IconTarget size={20} color={theme.colors.ink3} />}
+          label="Word goal"
+          hint={nb.wordGoal ? `${nb.wordGoal.toLocaleString("en-US")} words` : "No goal set"}
+          onPress={() => setMode("goal")}
+        />
         <Row
           icon={priv ? <IconLockOpen size={20} color={theme.colors.ink3} /> : <IconLock size={20} color={theme.colors.ink3} />}
           label={priv ? "Make public" : "Make private"}
@@ -315,12 +351,12 @@ export function NotebookActionsSheet({
   }
 
   return (
-    <BottomSheet visible={!!notebook} onClose={onClose} accessibilityLabel={`${nb.name} actions`}>
+    <BottomSheet visible={!!notebook} onClose={onClose} accessibilityLabel={`${nb.name} actions`} maxHeight="90%">
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={s.headRow}>
           <View style={[s.dot, { backgroundColor: notebookDotColour(nb) ?? theme.colors.accentFill }]} />
           <Text style={[s.title, { flex: 1, marginBottom: 0 }]} numberOfLines={1} accessibilityRole="header">
-            {mode === "rename" ? "Rename" : mode === "colour" ? "Colour" : mode === "move" ? "Move under…" : nb.name}
+            {mode === "rename" ? "Rename" : mode === "cover" ? "Cover" : mode === "goal" ? "Word goal" : mode === "move" ? "Move under…" : nb.name}
           </Text>
           {busy ? <ActivityIndicator size="small" color={theme.colors.accentText} /> : null}
         </View>

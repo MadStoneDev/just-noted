@@ -23,6 +23,7 @@ import {
   IconShare,
   IconTag,
   IconTrash,
+  IconChecks,
 } from "@/components/icons";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { MoveToNotebookSheet } from "@/components/move-to-notebook";
@@ -37,7 +38,18 @@ import { printNote, shareNotePdf } from "@/lib/print";
 type Icon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 type Sheet = null | "menu" | "info" | "source" | "export" | "move" | "tags" | "share";
 
-export function NoteMenu({ note, visible, onClose }: { note: CombinedNote; visible: boolean; onClose: () => void }) {
+export function NoteMenu({
+  note,
+  visible,
+  onClose,
+  onSelect,
+}: {
+  note: CombinedNote;
+  visible: boolean;
+  onClose: () => void;
+  /** The Notes panel: "Select" starts selecting several notes, beginning with this one. */
+  onSelect?: () => void;
+}) {
   const notes = useNotes();
   const theme = useTheme();
   const s = styles(theme);
@@ -102,6 +114,7 @@ export function NoteMenu({ note, visible, onClose }: { note: CombinedNote; visib
           {note.title || "Untitled"}
         </Text>
         <ScrollView>
+          {onSelect ? <Item icon={IconChecks} label="Select" hint="Select several notes to move, tag, pin or delete them together" onPress={() => (closeAll(), onSelect())} /> : null}
           {account && notes.signedIn ? <Item icon={IconShare} label="Share…" onPress={() => openSub("share")} /> : null}
           {account ? (
             <Item icon={IconHistory} label="Version history" onPress={() => (closeAll(), router.push({ pathname: "/history", params: { noteId: note.id } }))} />

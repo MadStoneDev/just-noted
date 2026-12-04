@@ -153,6 +153,22 @@ export async function deleteTag(supabase: SupabaseClient, userId: string, id: st
   }
 }
 
+/** Tag (or untag) several notes in one request each way. */
+export async function setNotesTag(supabase: SupabaseClient, noteIds: string[], tagId: string, on: boolean): Promise<Res> {
+  if (!noteIds.length) return { ok: true };
+  try {
+    const { error } = on
+      ? await supabase.from("note_tags").upsert(
+          noteIds.map((note_id) => ({ note_id, tag_id: tagId })),
+          { onConflict: "note_id,tag_id", ignoreDuplicates: true },
+        )
+      : await supabase.from("note_tags").delete().in("note_id", noteIds).eq("tag_id", tagId);
+    return error ? { ok: false, error: error.message } : { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function setNoteTag(supabase: SupabaseClient, noteId: string, tagId: string, on: boolean): Promise<Res> {
   try {
     const { error } = on

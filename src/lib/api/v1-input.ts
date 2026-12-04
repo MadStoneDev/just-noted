@@ -3,6 +3,7 @@
 // the plan's caps) are the services' (lib/notebooks-service.ts,
 // lib/versions-service.ts), the same code the web runs.
 import { isCoverHex } from "@justnoted/core/notebook-tree";
+import { COVER_GRADIENTS, COVER_PHOTOS } from "@justnoted/core/notebook-covers";
 import {
   NOTEBOOK_COLOURS,
   type CreateNotebookInput,
@@ -41,12 +42,21 @@ function common(b: Body, out: CreateNotebookInput | UpdateNotebookInput): string
     if (typeof b.isPrivate !== "boolean") return "Invalid isPrivate";
     out.isPrivate = b.isPrivate;
   }
-  // A flat colour cover (the web editor's colour swatches). Gradient, photo
-  // and uploaded covers stay on the web for now.
+  // A cover from the pickers (web and app): a colour, one of the gradients or
+  // one of the stock photos. An uploaded cover goes through
+  // POST /api/v1/notebooks/:id/cover, which stores the image first.
   if (b.coverType !== undefined || b.coverValue !== undefined) {
-    if (b.coverType !== "color" || !isCoverHex(b.coverValue)) return "Invalid cover colour";
-    out.coverType = "color";
-    out.coverValue = b.coverValue;
+    if (b.coverType === "color") {
+      if (!isCoverHex(b.coverValue)) return "Invalid cover colour";
+    } else if (b.coverType === "gradient") {
+      if (!COVER_GRADIENTS.some((g) => g.value === b.coverValue)) return "Invalid cover gradient";
+    } else if (b.coverType === "photo") {
+      if (!COVER_PHOTOS.some((p) => p.path === b.coverValue)) return "Invalid cover photo";
+    } else {
+      return "Invalid cover";
+    }
+    out.coverType = b.coverType;
+    out.coverValue = b.coverValue as string;
   }
   if (b.description !== undefined) {
     if (b.description !== null && typeof b.description !== "string") return "Invalid description";
@@ -89,6 +99,11 @@ export function parseUpdateNotebook(b: Body | undefined): Parsed<UpdateNotebookI
   if (b.displayOrder !== undefined) {
     if (!isOrder(b.displayOrder)) return { ok: false, error: "Invalid displayOrder" };
     out.displayOrder = b.displayOrder;
+  }
+  // The web's word goal (a total for the notebook's notes); 0 clears it.
+  if (b.wordGoal !== undefined) {
+    if (!isOrder(b.wordGoal) || b.wordGoal > 10_000_000) return { ok: false, error: "Invalid wordGoal" };
+    out.wordGoal = b.wordGoal;
   }
   // The legacy "hidden" flag (the web's notebook modal still sets it): "Make
   // public" on the phone clears it with isPrivate, so the notebook shows.

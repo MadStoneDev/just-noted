@@ -35,7 +35,7 @@ import { noteSyncView, type NoteSyncView } from "./sync-status";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "@/lib/auth";
-import { createTag, DEFAULT_LIST, deleteTag, fetchAccountList, setNoteTag, updateTag } from "@/lib/notes";
+import { createTag, DEFAULT_LIST, deleteTag, fetchAccountList, setNoteTag, setNotesTag, updateTag } from "@/lib/notes";
 import { accountClient } from "@/lib/supabase";
 import { accountActionError, withAuthRetry } from "@/lib/api-errors";
 
@@ -157,6 +157,8 @@ export interface NotesApi {
   /** Notebooks (account; need a connection): the web's rules and plan cap, through /api/v1. */
   createNotebook: (input: CreateNotebookInput) => Promise<NotebookResult>;
   updateNotebook: (id: string, patch: UpdateNotebookInput) => Promise<NotebookResult>;
+  /** Upload a picked image as the notebook's cover (the web's R2 upload; needs a connection). */
+  uploadNotebookCover: (id: string, file: { uri: string; mime: string; name: string }) => Promise<NotebookResult>;
   deleteNotebook: (id: string) => Promise<NotebookResult>;
   /**
    * Manual order: move `draggedId` to where `targetId` is (the web's drag to
@@ -175,6 +177,8 @@ export interface NotesApi {
   updateTag: (id: string, patch: { name?: string; color?: string }) => Promise<{ ok: true } | { ok: false; error: string }>;
   deleteTag: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   setNoteTag: (note: CombinedNote, tagId: string, on: boolean) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Tag or untag several account notes at once (bulk actions; needs a connection). */
+  setNotesTag: (notes: CombinedNote[], tagId: string, on: boolean) => Promise<{ ok: true } | { ok: false; error: string }>;
   /** The account's plan and limits (cached for offline). Null without an account or before the first answer. */
   plan: PlanInfo | null;
   refreshPlan: () => Promise<PlanInfo | null>;
@@ -640,6 +644,18 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         await account.refresh();
         return { ok: true, notebook: r.notebook };
       },
+      uploadNotebookCover: async (id, file) => {
+        if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
+        const r = await withAuthRetry(() => {
+          const form = new FormData();
+          // React Native's FormData takes a file as {uri, type, name}.
+          form.append("file", { uri: file.uri, type: file.mime, name: file.name } as unknown as Blob);
+          return accountApi(accountId).notebooks.uploadCover(id, form);
+        }, refreshToken(accountId));
+        if (!r.ok) return { ok: false, error: accountActionError(r, "Uploading a cover needs a connection.") };
+        await account.refresh();
+        return { ok: true };
+      },
       deleteNotebook: async (id) => {
         if (!account || !accountId) return { ok: false, error: "Sign in to use notebooks." };
         const r = await withAuthRetry(() => accountApi(accountId).notebooks.remove(id), refreshToken(accountId));
@@ -699,6 +715,23 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         const r = await setNoteTag(accountClient(accountId), n.id, tagId, on);
         await account.refresh();
         return r.ok ? r : { ok: false, error: `${r.error}\n\nTagging a note needs a connection.` };
+      },
+      setNotesTag: async (list, tagId, on) => {
+        const ids = list.filter((n) => n.source === "supabase").map((n) => n.id);
+        if (!account || !accountId || !ids.length) return { ok: false, error: "Tags are for notes in your account." };
+        const cur = account.store.tags();
+        const next = { ...cur.noteTags };
+        for (const id of ids) {
+          const set = new Set(next[id] ?? []);
+          if (on) set.add(tagId);
+          else set.delete(tagId);
+          next[id] = [...set];
+        }
+        account.store.replaceTags(cur.tags, next);
+        bump();
+        const r = await setNotesTag(accountClient(accountId), ids, tagId, on);
+        await account.refresh();
+        return r.ok ? r : { ok: false, error: `${r.error}\n\nTagging notes needs a connection.` };
       },
       plan,
       refreshPlan,

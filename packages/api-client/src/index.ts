@@ -12,7 +12,7 @@ import type { ConflictCopySpec } from "@justnoted/core/background-conflict";
 import type { Notebook, NotebookColour, NotebookGoal } from "@justnoted/core/notebook";
 import type { SubscriptionTier } from "@justnoted/core/subscription";
 
-export type Fetch = (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
+export type Fetch = (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string | FormData; signal?: AbortSignal }) => Promise<{
   status: number;
   json(): Promise<unknown>;
 }>;
@@ -80,9 +80,14 @@ export interface CreateNotebookInput {
 }
 
 export interface UpdateNotebookInput {
-  /** A flat colour cover (one of core's NOTEBOOK_COVER_COLOURS, or any hex set on the web). */
-  coverType?: "color";
+  /**
+   * A cover from the pickers: a colour (a hex), one of core's COVER_GRADIENTS
+   * values, or one of COVER_PHOTOS' paths. Uploads use notebooks.uploadCover.
+   */
+  coverType?: "color" | "gradient" | "photo";
   coverValue?: string;
+  /** The web's word goal for the notebook's notes; 0 clears it. */
+  wordGoal?: number;
   name?: string;
   colour?: NotebookColour;
   isPrivate?: boolean;
@@ -280,7 +285,9 @@ export function createApiClient(cfg: ClientConfig) {
     body?: unknown,
   ): Promise<ApiResult<T>> {
     const headers: Record<string, string> = { Accept: "application/json" };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    // A FormData body (an image upload) sets its own multipart Content-Type.
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+    if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
     const token = await cfg.accessToken();
     if (!token) return { ok: false, status: 401, error: "User not authenticated" };
     headers.Authorization = `Bearer ${token}`;
@@ -290,7 +297,7 @@ export function createApiClient(cfg: ClientConfig) {
       const res = await cfg.fetch(`${cfg.baseUrl}/api/v1${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body),
         signal: controller?.signal,
       });
       let data: Record<string, unknown> = {};
@@ -359,6 +366,8 @@ export function createApiClient(cfg: ClientConfig) {
         call<{ notebook: Notebook }>("PATCH", `/notebooks/${id(notebookId)}`, updates),
       /** Its notes become loose. Removing one that's already gone succeeds. */
       remove: (notebookId: string) => call<object>("DELETE", `/notebooks/${id(notebookId)}`),
+      /** Upload a cover image (form field `file`); the notebook's cover becomes it. */
+      uploadCover: (notebookId: string, form: FormData) => call<{ url: string }>("POST", `/notebooks/${id(notebookId)}/cover`, form),
     },
     me: {
       plan: () => call<PlanInfo>("GET", "/me/plan"),

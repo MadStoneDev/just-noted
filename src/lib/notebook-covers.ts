@@ -1,40 +1,22 @@
 import { CoverType } from "@/types/notebook";
 import { NOTEBOOK_COVER_COLOURS } from "@justnoted/core/notebook-tree";
+import {
+  COVER_GRADIENTS as CORE_GRADIENTS,
+  COVER_PHOTOS as CORE_PHOTOS,
+  DEFAULT_COVER_TYPE as CORE_DEFAULT_TYPE,
+  DEFAULT_COVER_VALUE as CORE_DEFAULT_VALUE,
+} from "@justnoted/core/notebook-covers";
 
 // Predefined solid colors for notebook covers: one list, shared with the app
 // (packages/core NOTEBOOK_COVER_COLOURS), in the picker's order.
 export const COVER_COLORS: string[] = NOTEBOOK_COVER_COLOURS.map((c) => c.hex);
 
-// Predefined gradients for notebook covers
-export const COVER_GRADIENTS = [
-  { name: "sunset", value: "linear-gradient(135deg, #f97316, #ec4899)" },
-  { name: "ocean", value: "linear-gradient(135deg, #3b82f6, #14b8a6)" },
-  { name: "forest", value: "linear-gradient(135deg, #22c55e, #14b8a6)" },
-  { name: "twilight", value: "linear-gradient(135deg, #8b5cf6, #ec4899)" },
-  { name: "sunrise", value: "linear-gradient(135deg, #eab308, #f97316)" },
-  { name: "midnight", value: "linear-gradient(135deg, #1f2937, #4b5563)" },
-  { name: "berry", value: "linear-gradient(135deg, #ec4899, #8b5cf6)" },
-  { name: "mint", value: "linear-gradient(135deg, #14b8a6, #22c55e)" },
-  { name: "fire", value: "linear-gradient(135deg, #ef4444, #f97316)" },
-  { name: "ice", value: "linear-gradient(135deg, #3b82f6, #8b5cf6)" },
-  { name: "earth", value: "linear-gradient(135deg, #78716c, #57534e)" },
-  { name: "aurora", value: "linear-gradient(135deg, #22c55e, #8b5cf6)" },
-];
-
-// Stock photos/images for notebook covers (in public/covers/)
-export const COVER_PHOTOS = [
-  { name: "mountains", path: "/covers/mountains.jpg" },
-  { name: "forest", path: "/covers/forest.jpg" },
-  { name: "ocean", path: "/covers/ocean.jpg" },
-  { name: "stars", path: "/covers/stars.jpg" },
-  // { name: "books", path: "/covers/books.jpg" },
-  { name: "desk", path: "/covers/desk.jpg" },
-  { name: "coffee", path: "/covers/coffee.jpg" },
-];
-
-// Default cover values
-export const DEFAULT_COVER_TYPE: CoverType = "color";
-export const DEFAULT_COVER_VALUE = "#6366f1"; // Indigo
+// Gradients, stock photos and the default cover: one list, shared with the
+// app (packages/core notebook-covers), so both pickers offer the same covers.
+export const COVER_GRADIENTS = CORE_GRADIENTS.map(({ name, value }) => ({ name, value }));
+export const COVER_PHOTOS = CORE_PHOTOS;
+export const DEFAULT_COVER_TYPE: CoverType = CORE_DEFAULT_TYPE;
+export const DEFAULT_COVER_VALUE = CORE_DEFAULT_VALUE; // Indigo
 
 // Helper to get CSS background style from cover type and value
 // Photos get a faded/muted treatment so they're not too loud

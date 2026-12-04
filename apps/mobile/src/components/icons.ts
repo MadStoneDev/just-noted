@@ -88,6 +88,7 @@ export { default as IconPlayerPlayFilled } from "@tabler/icons-react-native/Icon
 export { default as IconPlayerPauseFilled } from "@tabler/icons-react-native/IconPlayerPauseFilled";
 export { default as IconQuote } from "@tabler/icons-react-native/IconQuote";
 export { default as IconPhoto } from "@tabler/icons-react-native/IconPhoto";
+export { default as IconTarget } from "@tabler/icons-react-native/IconTarget";
 export { default as IconArrowsSort } from "@tabler/icons-react-native/IconArrowsSort";
 export { default as IconShieldLock } from "@tabler/icons-react-native/IconShieldLock";
 export { default as IconGavel } from "@tabler/icons-react-native/IconGavel";
@@ -98,3 +99,8 @@ export { default as IconReceipt } from "@tabler/icons-react-native/IconReceipt";
 export { default as IconCreditCard } from "@tabler/icons-react-native/IconCreditCard";
 export { default as IconCrown } from "@tabler/icons-react-native/IconCrown";
 export { default as IconCalendarEvent } from "@tabler/icons-react-native/IconCalendarEvent";
+export { default as IconMinus } from "@tabler/icons-react-native/IconMinus";
+export { default as IconPinnedOff } from "@tabler/icons-react-native/IconPinnedOff";
+export { default as IconCircleCheckFilled } from "@tabler/icons-react-native/IconCircleCheckFilled";
+export { default as IconCircle } from "@tabler/icons-react-native/IconCircle";
+export { default as IconChecks } from "@tabler/icons-react-native/IconChecks";

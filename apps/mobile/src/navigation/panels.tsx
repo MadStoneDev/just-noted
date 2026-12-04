@@ -28,7 +28,12 @@ import {
   IconTag,
   IconTrash,
   IconX,
+  IconChecks,
+  IconCircle,
+  IconCircleCheckFilled,
 } from "@/components/icons";
+import { BulkBar } from "@/components/bulk-actions";
+import { pruneSelection, selectedNotes, toggleId } from "@/lib/bulk-select";
 import { NewNotebookSheet, NotebookActionsSheet } from "@/components/notebook-sheets";
 import { TagChip } from "@/components/tag-picker";
 import * as haptics from "@/lib/haptics";
@@ -82,6 +87,8 @@ export function NotesPanel({
   const [refreshing, setRefreshing] = useState(false);
   const [menuNote, setMenuNote] = useState<CombinedNote | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Selection mode (bulk actions): the selected note ids, or null when not selecting.
+  const [selecting, setSelecting] = useState<Set<string> | null>(null);
   // Sort and the tag filter: remembered per account (the web's keys, in
   // this phone's prefs); source and pinned last for the session, as on the web.
   const drawer = useDrawer();
@@ -113,7 +120,7 @@ export function NotesPanel({
   // without moving opens its menu, as a long-press does in the other sorts.
   const manual = sort === "manual";
   const drag = useDragReorder<CombinedNote>({
-    enabled: manual,
+    enabled: manual && !selecting,
     onDrop: (id, targetId) => notes.reorder(id, targetId),
     onHold: (id) => {
       const n = notes.getNote(id);
@@ -162,17 +169,53 @@ export function NotesPanel({
   }, [missing]);
   const notebookName =
     notebookId === "loose" ? "Loose notes" : notebookId ? notes.notebooks.find((nb) => nb.id === notebookId)?.name ?? "Notebook" : null;
+  // Selected notes that left the list (deleted, filtered away) drop out; another account ends selecting.
+  useEffect(() => {
+    setSelecting((sel) => (sel ? pruneSelection(sel, list) : sel));
+  }, [list]);
+  useEffect(() => setSelecting(null), [account]);
+  const selectedList = selecting ? selectedNotes(list, selecting) : [];
 
   return (
     <View style={s.panel}>
-      <View style={s.head}>
-        <Text style={s.heading} accessibilityRole="header">
-          {notebookName ?? "Notes"}
-        </Text>
-        <Pressable onPress={onNewNote} accessibilityRole="button" accessibilityLabel="New note" hitSlop={8} style={s.headBtn}>
-          <IconPlus size={22} color={theme.colors.accentText} strokeWidth={2} />
-        </Pressable>
-      </View>
+      {selecting ? (
+        <View style={s.head}>
+          <Pressable onPress={() => setSelecting(null)} accessibilityRole="button" accessibilityLabel="Stop selecting" hitSlop={8} style={s.headBtn} testID="bulk-cancel">
+            <IconX size={22} color={theme.colors.ink2} />
+          </Pressable>
+          <Text style={s.heading} accessibilityRole="header" accessibilityLiveRegion="polite">
+            {selecting.size} selected
+          </Text>
+          <Pressable
+            onPress={() => setSelecting(selecting.size === list.length ? new Set() : new Set(list.map((n) => n.id)))}
+            accessibilityRole="button"
+            hitSlop={8}
+            style={s.headBtn}
+          >
+            <Text style={s.selectAll}>{selecting.size === list.length && list.length > 0 ? "None" : "All"}</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <View style={s.head}>
+          <Text style={s.heading} accessibilityRole="header">
+            {notebookName ?? "Notes"}
+          </Text>
+          <Pressable
+            onPress={() => (haptics.select(), setSelecting(new Set()))}
+            accessibilityRole="button"
+            accessibilityLabel="Select notes"
+            hitSlop={8}
+            style={s.headBtn}
+            disabled={list.length === 0}
+            testID="notes-select"
+          >
+            <IconChecks size={22} color={list.length ? theme.colors.ink3 : theme.colors.ink5} strokeWidth={1.8} />
+          </Pressable>
+          <Pressable onPress={onNewNote} accessibilityRole="button" accessibilityLabel="New note" hitSlop={8} style={s.headBtn}>
+            <IconPlus size={22} color={theme.colors.accentText} strokeWidth={2} />
+          </Pressable>
+        </View>
+      )}
       {notebookName ? (
         <Pressable onPress={onClearNotebook} style={s.chip} accessibilityRole="button" accessibilityLabel="Show all notes">
           <Text style={s.chipText}>All notes</Text>
@@ -306,24 +349,35 @@ export function NotesPanel({
         renderItem={({ item }) => {
           const active = item.id === notes.activeNoteId;
           const tags = item.source === "supabase" ? tagsOfNote(item.id, notes.noteTags, notes.tags) : [];
+          const checked = !!selecting?.has(item.id);
           return (
             <DragRow id={item.id}>
             <Pressable
-              onPress={() => onOpen(item)}
+              onPress={selecting ? () => (haptics.select(), setSelecting(toggleId(selecting, item.id))) : () => onOpen(item)}
               onLongPress={
-                manual
+                selecting
+                  ? undefined
+                  : manual
                   ? undefined
                   : () => {
                       setMenuNote(item);
                       setMenuOpen(true);
                     }
               }
-              style={({ pressed }) => [s.row, active && s.rowActive, pressed && s.rowPressed]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              accessibilityHint={manual ? "Hold and drag to reorder; hold for actions" : "Long press for actions"}
+              style={({ pressed }) => [s.row, (selecting ? checked : active) && s.rowActive, pressed && s.rowPressed]}
+              accessibilityRole={selecting ? "checkbox" : "button"}
+              accessibilityState={selecting ? { checked } : { selected: active }}
+              accessibilityHint={selecting ? undefined : manual ? "Hold and drag to reorder; hold for actions" : "Long press for actions"}
+              testID={`note-row-${item.id}`}
             >
               <View style={s.rowTop}>
+                {selecting ? (
+                  checked ? (
+                    <IconCircleCheckFilled size={20} color={theme.colors.accentText} />
+                  ) : (
+                    <IconCircle size={20} color={theme.colors.ink4} strokeWidth={1.6} />
+                  )
+                ) : null}
                 <NoteStatusDot note={item} />
                 {item.isPinned ? <IconPin size={14} color={theme.colors.accentText} accessibilityLabel="Pinned" /> : null}
                 <Text style={s.title} numberOfLines={1}>
@@ -347,7 +401,15 @@ export function NotesPanel({
       />
       </DragReorderProvider>
       </View>
-      {menuNote ? <NoteMenu note={notes.getNote(menuNote.id) ?? menuNote} visible={menuOpen} onClose={() => setMenuOpen(false)} /> : null}
+      {selecting ? <BulkBar selected={selectedList} onDone={() => setSelecting(null)} /> : null}
+      {menuNote ? (
+        <NoteMenu
+          note={notes.getNote(menuNote.id) ?? menuNote}
+          visible={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          onSelect={() => setSelecting(new Set([menuNote.id]))}
+        />
+      ) : null}
     </View>
   );
 }
@@ -658,6 +720,7 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     head: { flexDirection: "row", alignItems: "center", paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.sm },
     heading: { flex: 1, color: colors.ink, fontSize: type.heading, fontWeight: "700" },
     headBtn: { padding: space.xs },
+    selectAll: { color: colors.accentText, fontSize: type.body, fontWeight: "600" },
     chip: {
       flexDirection: "row",
       alignItems: "center",

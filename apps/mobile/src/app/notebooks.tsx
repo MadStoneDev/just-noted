@@ -10,8 +10,10 @@
 import {
   allNotesStats,
   formatWhen,
+  goalBarColour,
+  goalProgress,
   isPrivateNotebook,
-  notebookDotColour,
+  wordsIn,
   notebookStats,
   notePreview,
   notesCountLabel,
@@ -25,6 +27,7 @@ import { router, Stack, usePreventRemove } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { NotebookActionsSheet } from "@/components/notebook-sheets";
+import { NotebookCover } from "@/components/notebook-cover";
 import { SideSheet } from "@/components/side-sheet";
 import { TagChip } from "@/components/tag-picker";
 import { chunk, gridLevel, notebookStatsRows, tagsOfNote, type GridNotebook } from "@/lib/notebook-rules";
@@ -137,6 +140,7 @@ export default function NotebooksGridScreen() {
 
 type Item =
   | { kind: "mode"; key: string }
+  | { kind: "banner"; key: string; notebook: Notebook }
   | { kind: "header"; key: string; label: string }
   | { kind: "nbs"; key: string; items: GridNotebook[] }
   | { kind: "notes"; key: string; items: CombinedNote[] }
@@ -169,6 +173,8 @@ function Level({
     const lv = gridLevel(parentId, notes.notebooks, notes.notes, { showPrivate, everything: !top || everything });
     const out: Item[] = [];
     if (top) out.push({ kind: "mode", key: "mode" });
+    const self = parentId ? notes.notebooks.find((n) => n.id === parentId) : null;
+    if (self) out.push({ kind: "banner", key: "banner", notebook: self });
     if (lv.notebooks.length) {
       if (!top) out.push({ kind: "header", key: "h-nb", label: "Sub-notebooks" });
       chunk(lv.notebooks, 2).forEach((row, i) => out.push({ kind: "nbs", key: `nb-${i}`, items: row }));
@@ -220,6 +226,7 @@ function Level({
             </View>
           );
         }
+        if (item.kind === "banner") return <NotebookHeader notebook={item.notebook} />;
         if (item.kind === "header") return <Text style={s.sectionHead}>{item.label}</Text>;
         if (item.kind === "empty") return <Text style={s.empty}>{item.text}</Text>;
         if (item.kind === "nbs") {
@@ -250,7 +257,10 @@ function NotebookCard({ g, onPress, onLongPress }: { g: GridNotebook; onPress: (
   const s = styles(theme);
   const nb = g.notebook;
   const priv = isPrivateNotebook(nb);
-  const colour = notebookDotColour(nb) ?? theme.colors.accentFill;
+  const colour = goalBarColour(nb) ?? theme.colors.accentFill;
+  const notes = useNotes();
+  // The web's grid: words in the notebook's own notes.
+  const words = useMemo(() => wordsIn([nb.id], notes.notes), [nb.id, notes.notes]);
   return (
     <Pressable
       onPress={onPress}
@@ -263,21 +273,58 @@ function NotebookCard({ g, onPress, onLongPress }: { g: GridNotebook; onPress: (
       accessibilityLabel={`${nb.name}${priv ? ", private" : ""}, ${notesCountLabel(g.count)}${g.subNotebooks ? `, ${g.subNotebooks} sub-notebooks` : ""}`}
       accessibilityHint="Long press for actions"
     >
-      <View style={[s.cover, { backgroundColor: colour }]}>
+      <NotebookCover notebook={nb} style={s.cover}>
         {priv ? (
           <View style={s.lockBadge}>
             <IconLock size={14} color="#FFFFFF" />
           </View>
         ) : null}
-      </View>
+      </NotebookCover>
       <View style={s.cardBody}>
         <Text style={s.cardTitle} numberOfLines={2}>
           {nb.name}
         </Text>
-        <Text style={s.meta}>{notesCountLabel(g.count)}</Text>
+        <Text style={s.meta}>
+          {notesCountLabel(g.count)} · {words.toLocaleString("en-US")}w
+        </Text>
         {g.subNotebooks ? <Text style={s.meta}>{g.subNotebooks === 1 ? "1 sub-notebook" : `${g.subNotebooks} sub-notebooks`}</Text> : null}
+        <GoalBar words={words} notebook={nb} colour={colour} short />
       </View>
     </Pressable>
+  );
+}
+
+/** Progress towards a notebook's word goal, as on the web ("no goal set" when there's none). */
+function GoalBar({ words, notebook, colour, short }: { words: number; notebook: Notebook; colour: string; short?: boolean }) {
+  const theme = useTheme();
+  const s = styles(theme);
+  const p = goalProgress(words, notebook.wordGoal);
+  if (!p) return <Text style={s.meta}>no goal set</Text>;
+  return (
+    <View style={s.goalRow} accessible accessibilityLabel={`Word goal: ${p.label}`}>
+      <View style={s.goalTrack}>
+        <View style={[s.goalFill, { width: `${p.pct}%`, backgroundColor: colour }]} />
+      </View>
+      <Text style={s.meta}>{short ? `${p.pct}%` : p.label}</Text>
+    </View>
+  );
+}
+
+/** The open notebook's banner: its cover, words (with its sub-notebooks, as the web) and goal. */
+function NotebookHeader({ notebook }: { notebook: Notebook }) {
+  const notes = useNotes();
+  const theme = useTheme();
+  const s = styles(theme);
+  const ids = [notebook.id, ...notes.notebooks.filter((n) => n.parentId === notebook.id).map((n) => n.id)];
+  const words = wordsIn(ids, notes.notes);
+  return (
+    <View style={s.nbHeader}>
+      <NotebookCover notebook={notebook} style={s.nbHeaderCover} />
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={s.meta}>{words.toLocaleString("en-US")} words</Text>
+        <GoalBar words={words} notebook={notebook} colour={goalBarColour(notebook) ?? theme.colors.accentFill} />
+      </View>
+    </View>
   );
 }
 
@@ -360,7 +407,12 @@ const styles = ({ colors, space, type, radius }: Theme) =>
       overflow: "hidden",
     },
     pressed: { opacity: 0.8 },
-    cover: { height: 64, alignItems: "flex-end", padding: space.sm },
+    cover: { aspectRatio: 4 / 3, alignItems: "flex-end", padding: space.sm },
+    goalRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 },
+    goalTrack: { flex: 1, height: 3, borderRadius: 2, backgroundColor: colors.hairline, overflow: "hidden" },
+    goalFill: { height: "100%", borderRadius: 2 },
+    nbHeader: { flexDirection: "row", alignItems: "center", gap: space.md, marginBottom: space.md, paddingHorizontal: space.xs },
+    nbHeaderCover: { width: 72, height: 72, borderRadius: radius.md },
     lockBadge: { backgroundColor: "rgba(0,0,0,0.3)", borderRadius: 10, padding: 3 },
     cardBody: { padding: space.md, gap: 2 },
     cardTitle: { flexShrink: 1, color: colors.ink, fontSize: type.body, fontWeight: "600" },

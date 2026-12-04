@@ -23,7 +23,13 @@ describe("v1 input parsing", () => {
     expect(parseUpdateNotebook({ isPrivate: false, isHidden: false })).toEqual({ ok: true, value: { isPrivate: false, isHidden: false } });
     expect(parseUpdateNotebook({ isHidden: "no" })).toEqual({ ok: false, error: "Invalid isHidden" });
     expect(parseUpdateNotebook({ coverType: "color", coverValue: "#14b8a6" })).toEqual({ ok: true, value: { coverType: "color", coverValue: "#14b8a6" } });
-    expect(parseUpdateNotebook({ coverType: "photo", coverValue: "/covers/x.jpg" })).toEqual({ ok: false, error: "Invalid cover colour" });
+    expect(parseUpdateNotebook({ coverType: "photo", coverValue: "/covers/x.jpg" })).toEqual({ ok: false, error: "Invalid cover photo" });
+    expect(parseUpdateNotebook({ coverType: "photo", coverValue: "/covers/ocean.jpg" })).toEqual({ ok: true, value: { coverType: "photo", coverValue: "/covers/ocean.jpg" } });
+    expect(parseUpdateNotebook({ coverType: "gradient", coverValue: "linear-gradient(135deg, #f97316, #ec4899)" }).ok).toBe(true);
+    expect(parseUpdateNotebook({ coverType: "gradient", coverValue: "url(evil)" })).toEqual({ ok: false, error: "Invalid cover gradient" });
+    expect(parseUpdateNotebook({ coverType: "custom", coverValue: "https://x/y.jpg" })).toEqual({ ok: false, error: "Invalid cover" });
+    expect(parseUpdateNotebook({ wordGoal: 50000 })).toEqual({ ok: true, value: { wordGoal: 50000 } });
+    expect(parseUpdateNotebook({ wordGoal: -1 })).toEqual({ ok: false, error: "Invalid wordGoal" });
     expect(parseUpdateNotebook({ coverType: "color", coverValue: "red; drop" })).toEqual({ ok: false, error: "Invalid cover colour" });
     expect(parseUpdateNotebook({ sortIndex: -1 })).toEqual({ ok: false, error: "Invalid sortIndex" });
     expect(parseUpdateNotebook({ goal: 5 })).toEqual({ ok: false, error: "Invalid goal" });

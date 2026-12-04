@@ -35,7 +35,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "JustNoted uses your photos so you can send pictures in a note's chat.",
+          "photosPermission": "JustNoted uses your photos so you can send pictures in a note's chat and choose notebook covers.",
           "cameraPermission": false,
           "microphonePermission": false
         }
