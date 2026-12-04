@@ -24,10 +24,11 @@ describe("About screen links", () => {
     expect(by.support).toBe("https://justnoted.app/contact");
   });
 
-  it("pages that don't exist yet have no link", () => {
+  it("terms link to the website; licences open the app's own screen", () => {
     const by = Object.fromEntries(ABOUT_LINKS.map((l) => [l.key, aboutLinkUrl("https://justnoted.app", l)]));
-    expect(by.terms).toBeNull();
+    expect(by.terms).toBe("https://justnoted.app/terms");
     expect(by.licences).toBeNull();
+    expect(ABOUT_LINKS.find((l) => l.key === "licences")?.route).toBe("/licences");
   });
 
   it("lists privacy, terms, support and licences once each", () => {

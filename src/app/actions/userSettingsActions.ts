@@ -2,6 +2,7 @@
 
 import { createClient } from "@/utils/supabase/server";
 import { sanitizeNotificationPrefs, type ChannelPref } from "@/lib/notifications";
+import { sanitizeOnOpen, withOnOpen, type OnOpen } from "@justnoted/core";
 
 // user_settings holds only non-privileged preferences (notification frequencies
 // + editor prefs). Plan-gated values are never stored or read here.
@@ -9,6 +10,8 @@ import { sanitizeNotificationPrefs, type ChannelPref } from "@/lib/notifications
 export interface UserSettings {
   notifications: Record<string, ChannelPref>;
   editor: { spellcheck: boolean };
+  /** "When I open JustNoted" (also read by the app, straight from user_settings). */
+  startup: { onOpen: OnOpen };
 }
 
 const DEFAULT_EDITOR = { spellcheck: true };
@@ -21,12 +24,13 @@ function sanitizeEditor(input: unknown): { spellcheck: boolean } {
 export async function getUserSettings(): Promise<UserSettings> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return { notifications: {}, editor: { ...DEFAULT_EDITOR } };
+  if (!user) return { notifications: {}, editor: { ...DEFAULT_EDITOR }, startup: { onOpen: sanitizeOnOpen(null) } };
   const { data } = await supabase.from("user_settings").select("settings").eq("user_id", user.id).maybeSingle();
   const s = ((data as any)?.settings ?? {}) as any;
   return {
     notifications: sanitizeNotificationPrefs(s.notifications),
     editor: sanitizeEditor(s.editor),
+    startup: { onOpen: sanitizeOnOpen(s) },
   };
 }
 
@@ -52,4 +56,9 @@ export async function updateNotificationPrefs(prefs: unknown): Promise<{ success
 export async function updateEditorPrefs(prefs: unknown): Promise<{ success: boolean }> {
   const clean = sanitizeEditor(prefs);
   return writeSettings((current) => ({ ...current, editor: clean }));
+}
+
+export async function updateStartupPref(onOpen: unknown): Promise<{ success: boolean }> {
+  const clean = sanitizeOnOpen({ startup: { onOpen } });
+  return writeSettings((current) => withOnOpen(current, clean));
 }

@@ -9,6 +9,7 @@ import { NotesProvider } from "@/sync/notes-provider";
 import { SharedNotesProvider } from "@/collab/shared-notes";
 import { BillingProvider } from "@/billing/billing-provider";
 import { DialogHost } from "@/components/dialog";
+import { DeletionGate } from "@/components/deletion-gate";
 import { useTheme } from "@/theme";
 
 // Guests use the app without an account (PLAN.md §4), so the notes screen is
@@ -54,7 +55,10 @@ function RootStack() {
         <Stack.Screen name="roadmap" options={{ title: "Roadmap" }} />
         <Stack.Screen name="notebooks" options={{ title: "Notebooks" }} />
         <Stack.Screen name="tags" options={{ title: "Tags" }} />
+        <Stack.Screen name="delete-account" options={{ title: "Delete account" }} />
+        <Stack.Screen name="licences" options={{ title: "Open-source licences" }} />
       </Stack>
+      <DeletionGate />
       <DialogHost />
       </BillingProvider>
       </SharedNotesProvider>

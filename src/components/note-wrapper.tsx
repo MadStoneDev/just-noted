@@ -25,6 +25,7 @@ import { captureCurrentAccount, SWITCH_MARKER_KEY, type SwitchMarker } from "@/u
 import { AccountSwitchTransition } from "@/components/account-switch-modal";
 import { createClient } from "@/utils/supabase/client";
 import { currentAccount, readPlace, sharedToRestore, writePlace } from "@/utils/account-place";
+import { bootOnOpen } from "@/utils/startup-pref";
 import NotebookModal from "@/components/notebook-modal";
 import UndoDeleteToast from "@/components/ui/undo-toast";
 import OfflineIndicator from "@/components/ui/offline-indicator";
@@ -228,9 +229,11 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
   useEffect(() => {
     let cancelled = false;
     const pathAtLoad = window.location.pathname;
-    currentAccount().then((account) => {
+    currentAccount().then(async (account) => {
+      // "Start fresh" (Settings › Appearance): nothing reopens on load.
+      const onOpen = await bootOnOpen(account);
       if (cancelled) return;
-      const sc = sharedToRestore(readPlace(account), pathAtLoad);
+      const sc = onOpen === "fresh" ? null : sharedToRestore(readPlace(account), pathAtLoad);
       // Never over a note opened while the session was read.
       if (sc && window.location.pathname === "/") {
         restoredSharedRef.current = sc;

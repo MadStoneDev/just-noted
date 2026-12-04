@@ -7,7 +7,9 @@ import { confirmSignOut, statusLine } from "@/components/account-actions";
 import { useAuth } from "@/lib/auth";
 import { LOCAL_NOTES_NOTICE, useNotes } from "@/sync/notes-provider";
 import { accountName } from "@/components/account-sheet";
-import { Row, Section } from "@/components/settings-rows";
+import { ChoiceRow, GroupCaption, Row, Section } from "@/components/settings-rows";
+import { ON_OPEN_OPTIONS, ON_OPEN_TITLE } from "@justnoted/core";
+import { showAlert } from "@/components/dialog";
 import { useBilling } from "@/billing/billing-provider";
 import {
   IconAlertTriangle,
@@ -24,6 +26,7 @@ import {
   IconSunMoon,
   IconTrash,
   IconUser,
+  IconUserX,
 } from "@/components/icons";
 import { useTheme, type Theme } from "@/theme";
 
@@ -76,9 +79,9 @@ export default function Settings() {
               icon={IconLogout}
               label={busy ? "Syncing before signing out…" : "Sign out"}
               danger
-              last
               onPress={busy ? undefined : () => confirmSignOut(auth, notes, setBusy, () => router.back())}
             />
+            <Row icon={IconUserX} label="Delete account" danger last onPress={() => router.push("/delete-account")} testID="settings-delete-account" />
           </>
         ) : (
           <>
@@ -132,8 +135,29 @@ export default function Settings() {
         ) : null}
       </Section>
 
-      <Section title="Appearance">
-        <Row icon={IconSunMoon} label="Theme" detail="Light or dark follows your phone's setting." last />
+      <Section title="Appearance" footer={auth.activeId ? "Saved to your account, so the website does the same." : undefined}>
+        <Row icon={IconSunMoon} label="Theme" detail="Light or dark follows your phone's setting." last={!auth.activeId} />
+        {auth.activeId ? (
+          <View testID="startup-pref">
+            <GroupCaption text={ON_OPEN_TITLE} />
+            {ON_OPEN_OPTIONS.map((opt, i) => (
+              <ChoiceRow
+                key={opt.value}
+                label={opt.label}
+                detail={opt.detail}
+                selected={notes.onOpen === opt.value}
+                testID={`on-open-${opt.value}`}
+                last={i === ON_OPEN_OPTIONS.length - 1}
+                onPress={() => {
+                  if (notes.onOpen === opt.value) return;
+                  void notes.setOnOpen(opt.value).then((r) => {
+                    if (!r.ok) showAlert("Not saved", r.error);
+                  });
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
       </Section>
 
       <Section title="About">

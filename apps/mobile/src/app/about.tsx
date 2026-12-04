@@ -51,14 +51,16 @@ export default function About() {
       <Section title="Legal & support">
         {ABOUT_LINKS.map((link, i) => {
           const url = aboutLinkUrl(env.webUrl, link);
+          const route = link.route;
           return (
             <Row
               key={link.key}
               icon={LINK_ICONS[link.key]}
               label={link.label}
-              detail={url ? link.detail : "Coming soon"}
-              disabled={!url}
-              onPress={url ? () => void Linking.openURL(url).catch(() => {}) : undefined}
+              detail={url || route ? link.detail : "Coming soon"}
+              disabled={!url && !route}
+              onPress={route ? () => router.push(route) : url ? () => void Linking.openURL(url).catch(() => {}) : undefined}
+              testID={`about-${link.key}`}
               last={i === ABOUT_LINKS.length - 1}
             />
           );

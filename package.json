@@ -31,7 +31,8 @@
     "mobile:apk:lan": "node scripts/build-apk.mjs lan",
     "mobile:apk:prod": "node scripts/build-apk.mjs prod",
     "mobile:aab:prod": "node scripts/build-apk.mjs prod --aab",
-    "mobile:version": "node scripts/mobile-version.mjs"
+    "mobile:version": "node scripts/mobile-version.mjs",
+    "mobile:licences": "node scripts/generate-licences.mjs"
   },
   "dependencies": {
     "@justnoted/core": "*",

@@ -30,6 +30,13 @@ export default function GlobalFooter() {
         Privacy Policy
       </Link>
       {" · "}
+      <Link
+        href={`/terms`}
+        className={`hover:text-[var(--color-accent)] transition-all duration-300 ease-in-out`}
+      >
+        Terms
+      </Link>
+      {" · "}
       <CookieSettingsLink className="hover:text-[var(--color-accent)] transition-all duration-300 ease-in-out" />
     </footer>
   );

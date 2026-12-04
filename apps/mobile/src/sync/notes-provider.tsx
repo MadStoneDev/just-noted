@@ -47,6 +47,8 @@ import { editTarget, writeParkedEdit } from "./route-edit";
 import { prepareSignOut, prepareSwitch, type SignOutCheck } from "./session-flow";
 import { myTags } from "@/lib/list-filter";
 import { ACTIVE_NOTE_KEY, resolvePlace, switchSettled, type NotePlace } from "./account-place";
+import { cachedOnOpen, fetchOnOpen, launchesFresh, ON_OPEN_META, saveOnOpen } from "@/lib/startup-pref";
+import type { OnOpen } from "@justnoted/core";
 import type { FieldsPatch } from "./space-store";
 import { moveLocalNotesToAccount } from "./move-local";
 import { accountStore, localStore } from "./sqlite";
@@ -71,6 +73,12 @@ export interface NotesApi {
   accountId: string | null;
   activeNoteId: string | null;
   setActiveNoteId: (id: string | null) => void;
+  /** This launch started fresh (Settings › When I open JustNoted) and nothing has been opened yet. */
+  startedFresh: boolean;
+  /** The account's "When I open JustNoted" choice (local notes: always "last"). */
+  onOpen: OnOpen;
+  /** Save it to the account (needs a connection). */
+  setOnOpen: (v: OnOpen) => Promise<{ ok: boolean; error?: string }>;
   getNote: (id: string) => CombinedNote | null;
   syncState: (note: CombinedNote) => SyncState;
   /** Create a note (in the account when signed in, else a local note). Returns its id. */
@@ -234,7 +242,16 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   // start and overwrote the remembered note (round 5, Q7).
   const spaceKey = accountId ?? "local";
   const readPlace = () => (account ?? guest).store.getMeta(ACTIVE_NOTE_KEY);
-  const [place, setPlace] = useState<NotePlace>(() => ({ key: spaceKey, id: readPlace() }));
+  // "Start fresh": this launch opens nothing (the stored place is kept, so
+  // switching back to "Reopen my last note" still finds it).
+  const [startedFresh, setStartedFresh] = useState(() => launchesFresh(!!account, account?.store.getMeta(ON_OPEN_META) ?? null));
+  const [place, setPlace] = useState<NotePlace>(() => ({ key: spaceKey, id: startedFresh ? null : readPlace() }));
+  // Fresh applies to the launch only: another account opens its own place.
+  const launchAccount = useRef(accountId);
+  useEffect(() => {
+    if (accountId !== launchAccount.current) setStartedFresh(false);
+  }, [accountId]);
+  const [onOpen, setOnOpenState] = useState<OnOpen>(() => cachedOnOpen(account?.store.getMeta(ON_OPEN_META) ?? null));
   const activeNoteId = resolvePlace(place, spaceKey, readPlace);
   const appActive = useRef(AppState.currentState === "active");
   const [online, setOnline] = useState(true);
@@ -322,10 +339,48 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   // even if the app is killed straight after.
   const setActiveNoteId = useCallback(
     (id: string | null) => {
+      if (id) setStartedFresh(false);
       setPlace({ key: spaceKey, id });
       (account ?? guest).store.setMeta(ACTIVE_NOTE_KEY, id);
     },
     [account, guest, spaceKey],
+  );
+
+  // "When I open JustNoted": the account's choice, cached for the next cold
+  // start; re-read on every return to the foreground (it may change on the web).
+  useEffect(() => {
+    if (!account || !accountId) {
+      setOnOpenState("last");
+      return;
+    }
+    setOnOpenState(cachedOnOpen(account.store.getMeta(ON_OPEN_META)));
+    const read = () =>
+      void fetchOnOpen(accountClient(accountId), accountId)
+        .then((v) => {
+          if (!v) return;
+          account.store.setMeta(ON_OPEN_META, v);
+          setOnOpenState(v);
+        })
+        .catch(() => {});
+    read();
+    const sub = AppState.addEventListener("change", (st) => st === "active" && read());
+    return () => sub.remove();
+  }, [account, accountId]);
+  const setOnOpen = useCallback(
+    async (v: OnOpen): Promise<{ ok: boolean; error?: string }> => {
+      if (!account || !accountId) return { ok: false, error: "Sign in to save this to your account." };
+      const before = onOpen;
+      setOnOpenState(v);
+      account.store.setMeta(ON_OPEN_META, v);
+      const ok = await saveOnOpen(accountClient(accountId), accountId, v).catch(() => false);
+      if (!ok) {
+        setOnOpenState(before);
+        account.store.setMeta(ON_OPEN_META, before);
+        return { ok: false, error: "Couldn't save that. Saving settings needs a connection." };
+      }
+      return { ok: true };
+    },
+    [account, accountId, onOpen],
   );
 
   // Realtime (account).
@@ -420,6 +475,9 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       accountId,
       activeNoteId,
       setActiveNoteId,
+      startedFresh,
+      onOpen,
+      setOnOpen,
       getNote: (id) => {
         const n = account?.store.getNote(id) ?? guest.store.getNote(id);
         return n && !n.deletedAt ? n : null;
@@ -653,7 +711,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     };
     // tick: re-read the stores whenever an engine reports a change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick, account, guest, accountId, activeNoteId, setActiveNoteId, firstFetchDone, engineFor, online, auth, plan, refreshPlan, switchTarget]);
+  }, [tick, account, guest, accountId, activeNoteId, setActiveNoteId, startedFresh, onOpen, setOnOpen, firstFetchDone, engineFor, online, auth, plan, refreshPlan, switchTarget]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

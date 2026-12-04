@@ -2,7 +2,7 @@
 // Plan, Scribe), so they all look the same.
 import type React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { IconChevronRight, type IconSettings } from "@/components/icons";
+import { IconCheck, IconChevronRight, type IconSettings } from "@/components/icons";
 import { useTheme, type Theme } from "@/theme";
 
 export type RowIcon = typeof IconSettings;
@@ -52,6 +52,52 @@ export function Row({
   );
 }
 
+/** One option of a choice (a radio): a tick on the chosen one. */
+export function ChoiceRow({
+  label,
+  detail,
+  selected,
+  onPress,
+  last,
+  testID,
+}: {
+  label: string;
+  detail?: string;
+  selected: boolean;
+  onPress: () => void;
+  last?: boolean;
+  testID?: string;
+}) {
+  const theme = useTheme();
+  const s = rowStyles(theme);
+  return (
+    <Pressable
+      onPress={onPress}
+      testID={testID}
+      style={({ pressed }) => [s.row, s.choice, last && s.rowLast, pressed && s.pressed]}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+    >
+      <View style={{ flex: 1 }}>
+        <Text style={s.label}>{label}</Text>
+        {detail ? <Text style={s.detail}>{detail}</Text> : null}
+      </View>
+      {selected ? <IconCheck size={20} color={theme.colors.accentText} strokeWidth={2.2} /> : <View style={{ width: 20 }} />}
+    </Pressable>
+  );
+}
+
+/** A small heading inside a group, above a set of ChoiceRows. */
+export function GroupCaption({ text }: { text: string }) {
+  const theme = useTheme();
+  const s = rowStyles(theme);
+  return (
+    <Text style={s.caption} accessibilityRole="header">
+      {text}
+    </Text>
+  );
+}
+
 export function Section({ title, children, footer }: { title: string; children: React.ReactNode; footer?: string }) {
   const theme = useTheme();
   const s = rowStyles(theme);
@@ -81,6 +127,8 @@ export const rowStyles = ({ colors, space, type, radius }: Theme) =>
       borderBottomColor: colors.hairline,
     },
     rowLast: { borderBottomWidth: 0 },
+    choice: { paddingLeft: space.lg + 20 + space.md },
+    caption: { color: colors.ink2, fontSize: type.meta, fontWeight: "600", paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: 2 },
     value: { color: colors.ink3, fontSize: type.meta },
     pressed: { backgroundColor: colors.raisedSoft },
     label: { color: colors.ink, fontSize: type.body },

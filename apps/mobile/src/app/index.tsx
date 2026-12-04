@@ -43,11 +43,12 @@ export default function Main() {
   // A last note that has since been deleted is NOT replaced by another one:
   // the empty state says how to pick or make one (reopen where I left off).
   useEffect(() => {
-    if (notes.activeNoteId || notes.loading || notes.switchingTo) return;
+    // "Start fresh" (Settings › When I open JustNoted): nothing until the user picks.
+    if (notes.activeNoteId || notes.loading || notes.switchingTo || notes.startedFresh) return;
     const first = firstNoteToOpen(notes.notes, notes.signedIn, notes.accountLoading);
     if (first) notes.setActiveNoteId(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notes.activeNoteId, notes.loading, notes.notes.length, notes.accountLoading, notes.switchingTo]);
+  }, [notes.activeNoteId, notes.loading, notes.notes.length, notes.accountLoading, notes.switchingTo, notes.startedFresh]);
 
   // Another account: its own place, so no notebook filter carried over.
   useEffect(() => {
@@ -439,12 +440,19 @@ function EditorScreen({
   );
 }
 
-/** "Select a note from the [☰] notes panel, or [+] create a new one." Both icons are buttons. */
+/**
+ * "Select a note from the [☰] notes panel, or [+] create a new one." Both icons
+ * are buttons. Centred in the space between the header and the bottom of the
+ * screen (above the navigation bar), and a rightward swipe on it opens the
+ * drawer, as on a note.
+ */
 function NoNoteOpen({ onOpenNotes, onNewNote }: { onOpenNotes: () => void; onNewNote: () => void }) {
   const theme = useTheme();
   const s = styles(theme);
-  return (
-    <View style={s.empty}>
+  const drawer = useDrawer();
+  const insets = useSafeAreaInsets();
+  const body = (
+    <View style={[s.empty, { paddingBottom: insets.bottom }]} collapsable={false} testID="no-note-open">
       <View style={s.emptyLine}>
         <Text style={s.emptyText}>Select a note from the </Text>
         <Pressable onPress={onOpenNotes} accessibilityRole="button" accessibilityLabel="Open the notes panel" hitSlop={10} style={s.inlineBtn}>
@@ -458,6 +466,8 @@ function NoNoteOpen({ onOpenNotes, onNewNote }: { onOpenNotes: () => void; onNew
       </View>
     </View>
   );
+  if (!drawer.openGestures) return body;
+  return <GestureDetector gesture={drawer.openGestures.content}>{body}</GestureDetector>;
 }
 
 const styles = ({ colors, space, type, radius }: Theme) =>

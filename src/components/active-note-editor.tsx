@@ -5,6 +5,8 @@ import React, { useCallback, useState, useRef, useEffect, useLayoutEffect, useMe
 import { Shortcut } from "@/components/ui/shortcut";
 import { useShortcut } from "@/utils/shortcut-label";
 import { currentAccount, isSwitchBoot, ownNoteToRestore, readPlace, writePlace } from "@/utils/account-place";
+import { bootOnOpen } from "@/utils/startup-pref";
+import type { OnOpen } from "@justnoted/core";
 
 import LazyTextBlock from "@/components/lazy-text-block";
 import type { CollabEditorConfig } from "@/components/editor/milkdown-editor";
@@ -132,18 +134,30 @@ export default function ActiveNoteEditor({
   // open, with the standard Notes panel.
   const hasServerSynced = useNotesStore((s) => s.hasServerSynced);
   const [account, setAccount] = useState<string | null>(null);
+  // "When I open JustNoted" (Settings › Appearance), read once per page load.
+  const [onOpen, setOnOpen] = useState<OnOpen | null>(null);
   useEffect(() => {
     let alive = true;
-    currentAccount().then((a) => {
-      if (alive) setAccount(a);
+    currentAccount().then(async (a) => {
+      const pref = await bootOnOpen(a);
+      if (!alive) return;
+      setOnOpen(pref);
+      setAccount(a);
     });
     return () => {
       alive = false;
     };
   }, []);
   const switchRestoreDone = useRef(false);
+  // "Start fresh" keeps the page load empty until a note is opened; a note
+  // closed after that (deleted, say) is replaced as before.
+  const openedOnce = useRef(false);
   useEffect(() => {
-    if (activeNoteId || !account) return;
+    if (activeNoteId) openedOnce.current = true;
+  }, [activeNoteId]);
+  useEffect(() => {
+    if (activeNoteId || !account || !onOpen) return;
+    if (onOpen === "fresh" && !openedOnce.current) return;
     const afterSwitch = isSwitchBoot();
     if (afterSwitch ? !hasServerSynced : noteCount === 0) return;
 
@@ -159,7 +173,7 @@ export default function ActiveNoteEditor({
       if (!pick && place.noteId && !place.shared) window.dispatchEvent(new Event("justnoted:show-notes"));
     }
     if (pick) setActiveNoteId(pick);
-  }, [activeNoteId, noteCount, account, hasServerSynced, setActiveNoteId]);
+  }, [activeNoteId, noteCount, account, onOpen, hasServerSynced, setActiveNoteId]);
 
   // Remember the open note for this account.
   useEffect(() => {

@@ -362,6 +362,12 @@ export function createApiClient(cfg: ClientConfig) {
     },
     me: {
       plan: () => call<PlanInfo>("GET", "/me/plan"),
+      /** In-app account deletion (the web's: 30-day grace, Stripe cancelled; store plans are not). */
+      deletion: {
+        get: () => call<{ pending: boolean; purgeAt: string | null }>("GET", "/me/deletion"),
+        request: (confirm: string) => call<{ purgeAt: string | null }>("POST", "/me/deletion", { confirm }),
+        restore: () => call<Record<string, never>>("DELETE", "/me/deletion"),
+      },
     },
     /**
      * Server settings the app follows: whether presence and live-editing

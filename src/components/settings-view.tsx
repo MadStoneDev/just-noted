@@ -43,6 +43,7 @@ import NotificationPrefsSection from "@/components/settings/notification-prefs-s
 import SecuritySection from "@/components/settings/security-section";
 import { useSignOut } from "@/components/sign-out-dialog";
 import EditorPrefsSection from "@/components/settings/editor-prefs-section";
+import StartupPrefSection from "@/components/settings/startup-pref-section";
 import { getTrashState, setScribeRetentionDays } from "@/app/actions/supabaseActions";
 import { SCRIBE_RETENTION_OPTIONS, DRAFT_RETENTION_DAYS } from "@/lib/retention";
 
@@ -635,6 +636,8 @@ export default function SettingsView({ onClose, initialSection }: SettingsViewPr
                   <span>{FONT_SIZE_MAX}</span>
                 </div>
               </div>
+
+              <StartupPrefSection />
             </div>
           ) : section === "Account" ? (
             <div className="space-y-8">

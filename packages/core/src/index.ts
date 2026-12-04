@@ -27,3 +27,4 @@ export * from "./roadmap-tabs";
 export * from "./notebook-stats";
 export * from "./list-options";
 export * from "./collab-people";
+export * from "./startup-setting";

@@ -93,6 +93,7 @@ export { default as IconShieldLock } from "@tabler/icons-react-native/IconShield
 export { default as IconGavel } from "@tabler/icons-react-native/IconGavel";
 export { default as IconLifebuoy } from "@tabler/icons-react-native/IconLifebuoy";
 export { default as IconLicense } from "@tabler/icons-react-native/IconLicense";
+export { default as IconUserX } from "@tabler/icons-react-native/IconUserX";
 export { default as IconReceipt } from "@tabler/icons-react-native/IconReceipt";
 export { default as IconCreditCard } from "@tabler/icons-react-native/IconCreditCard";
 export { default as IconCrown } from "@tabler/icons-react-native/IconCrown";

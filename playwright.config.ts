@@ -77,7 +77,9 @@ export default defineConfig({
         // deployed env (e.g. the leave-save drop cookie, see
         // src/app/api/notes/leave-save/route.ts). Only ever set here.
         env: { ...serverEnv(), E2E_TEST_HOOKS: "1" },
-        timeout: useDevServer ? 120_000 : 300_000,
+        // E2E_SERVER_TIMEOUT_MS: more time for the build when the machine is busy
+        // (another project's Gradle build can push `next build` past 5 minutes).
+        timeout: Number(process.env.E2E_SERVER_TIMEOUT_MS) || (useDevServer ? 120_000 : 300_000),
         reuseExistingServer: !process.env.CI,
       },
 });
