@@ -7,7 +7,8 @@ adds a heading here; each APK build adds its line.
 
 ## 0.5.1 (2026-12-05)
 
-- 
+- In-app purchase can be tested on Android: this build carries the RevenueCat key (Google Play).
+- Manage subscription opens the Play subscription justnoted_scribe.
 
 ## 0.5.0 (2026-12-03)
 
