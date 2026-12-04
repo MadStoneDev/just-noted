@@ -6,7 +6,7 @@ const NOW = new Date("2026-12-04T00:00:00Z").getTime();
 const FUTURE = "2027-01-04T00:00:00Z";
 const ON = { ios: true, android: true };
 const store = (source: "app_store" | "play_store", extra: Partial<SourceRow> = {}): SourceRow => ({
-  user_id: "u", source, tier: "scribe", status: "active", period_end: FUTURE, will_renew: true, product_id: source === "app_store" ? "scribe_monthly" : "scribe:yearly", ...extra,
+  user_id: "u", source, tier: "scribe", status: "active", period_end: FUTURE, will_renew: true, product_id: source === "app_store" ? "justnoted_scribe_monthly" : "justnoted_scribe:yearly", ...extra,
 });
 
 describe("iapConfig / platformOf", () => {
@@ -44,7 +44,7 @@ describe("billingStatusFor: the paywall guard (no double billing)", () => {
     const row = { tier: "scribe", status: "active", plan_source: "app_store", current_period_end: FUTURE };
     const s = billingStatusFor({ row, sources: [store("app_store")], platform: "android", iap: ON, now: NOW });
     expect(s).toMatchObject({ owner: "app_store", canPurchase: false, block: "already_scribe" });
-    expect(s.plan).toMatchObject({ interval: "month", productId: "scribe_monthly" });
+    expect(s.plan).toMatchObject({ interval: "month", productId: "justnoted_scribe_monthly" });
   });
 
   it("a comped account can't buy", () => {

@@ -26,7 +26,7 @@ const req = (method: string, path: string, body?: unknown, token: string | null 
   });
 
 const rcSubscriber = (expires = FUTURE) => ({
-  subscriber: { subscriptions: { scribe_monthly: { store: "play_store", expires_date: expires, period_type: "normal" } } },
+  subscriber: { subscriptions: { justnoted_scribe_monthly: { store: "play_store", expires_date: expires, period_type: "normal" } } },
 });
 
 beforeEach(() => {

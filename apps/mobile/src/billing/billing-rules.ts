@@ -29,11 +29,11 @@ export interface BillingStatusLike {
 /** The RevenueCat entitlement and the store product ids (set up the same in both stores). */
 export const ENTITLEMENT = "scribe";
 export const PRODUCTS = {
-  ios: { month: "scribe_monthly", year: "scribe_yearly" },
-  // Play: one subscription "scribe" with base plans "monthly" and "yearly".
-  android: { month: "scribe:monthly", year: "scribe:yearly" },
+  ios: { month: "justnoted_scribe_monthly", year: "justnoted_scribe_yearly" },
+  // Play: one subscription "justnoted_scribe" with base plans "monthly" and "yearly".
+  android: { month: "justnoted_scribe:monthly", year: "justnoted_scribe:yearly" },
 } as const;
-export const PLAY_SUBSCRIPTION_ID = "scribe";
+export const PLAY_SUBSCRIPTION_ID = "justnoted_scribe";
 
 /** "4 Jan 2027". */
 export function fmtDate(iso: string | null | undefined): string {

@@ -20,15 +20,15 @@ const PAST = "2026-11-01T00:00:00Z";
 const ENV = { REVENUECAT_WEBHOOK_SECRET: "whsec_rc", REVENUECAT_ALLOW_SANDBOX: "" };
 
 const monthlyIos = (extra: Record<string, unknown> = {}): RcSubscriber => ({
-  subscriptions: { scribe_monthly: { store: "app_store", expires_date: FUTURE, period_type: "normal", is_sandbox: false, store_transaction_id: "tx1", ...extra } },
-  entitlements: { scribe: { product_identifier: "scribe_monthly", expires_date: FUTURE } },
+  subscriptions: { justnoted_scribe_monthly: { store: "app_store", expires_date: FUTURE, period_type: "normal", is_sandbox: false, store_transaction_id: "tx1", ...extra } },
+  entitlements: { scribe: { product_identifier: "justnoted_scribe_monthly", expires_date: FUTURE } },
 });
 
 describe("storeRowsFromSubscriber", () => {
   const now = NOW.getTime();
   it("an active App Store monthly → Scribe on app_store, nothing on Play", () => {
     const r = storeRowsFromSubscriber(U, monthlyIos(), { now });
-    expect(r.app_store).toMatchObject({ source: "app_store", tier: "scribe", status: "active", period_end: FUTURE, will_renew: true, product_id: "scribe_monthly" });
+    expect(r.app_store).toMatchObject({ source: "app_store", tier: "scribe", status: "active", period_end: FUTURE, will_renew: true, product_id: "justnoted_scribe_monthly" });
     expect(r.play_store).toBeNull();
   });
 
@@ -51,8 +51,18 @@ describe("storeRowsFromSubscriber", () => {
   });
 
   it("Play yearly (subscription:base-plan id)", () => {
-    const sub: RcSubscriber = { subscriptions: { "scribe:yearly": { store: "play_store", expires_date: FUTURE, period_type: "normal" } } };
-    expect(storeRowsFromSubscriber(U, sub, { now }).play_store).toMatchObject({ tier: "scribe", product_id: "scribe:yearly" });
+    const sub: RcSubscriber = { subscriptions: { "justnoted_scribe:yearly": { store: "play_store", expires_date: FUTURE, period_type: "normal" } } };
+    expect(storeRowsFromSubscriber(U, sub, { now }).play_store).toMatchObject({ tier: "scribe", product_id: "justnoted_scribe:yearly" });
+  });
+
+  it("recognises justnoted_scribe* products with no entitlement attached; bare scribe* still works; lookalikes don't", () => {
+    const only = (pid: string, store: "play_store" | "app_store") =>
+      storeRowsFromSubscriber(U, { subscriptions: { [pid]: { store, expires_date: FUTURE, period_type: "normal" } } }, { now })[store];
+    expect(only("justnoted_scribe:monthly", "play_store")).toMatchObject({ tier: "scribe" });
+    expect(only("justnoted_scribe_yearly", "app_store")).toMatchObject({ tier: "scribe" });
+    expect(only("scribe:monthly", "play_store")).toMatchObject({ tier: "scribe" });
+    expect(only("justnoted_scribbles", "play_store")).toBeNull();
+    expect(only("other_justnoted_scribe", "app_store")).toBeNull();
   });
 
   it("sandbox purchases count only when allowed", () => {
@@ -63,11 +73,11 @@ describe("storeRowsFromSubscriber", () => {
   it("the latest of several subscriptions in one store wins (monthly → yearly)", () => {
     const sub: RcSubscriber = {
       subscriptions: {
-        scribe_monthly: { store: "app_store", expires_date: PAST },
-        scribe_yearly: { store: "app_store", expires_date: "2027-12-01T00:00:00Z" },
+        justnoted_scribe_monthly: { store: "app_store", expires_date: PAST },
+        justnoted_scribe_yearly: { store: "app_store", expires_date: "2027-12-01T00:00:00Z" },
       },
     };
-    expect(storeRowsFromSubscriber(U, sub, { now }).app_store).toMatchObject({ product_id: "scribe_yearly", tier: "scribe" });
+    expect(storeRowsFromSubscriber(U, sub, { now }).app_store).toMatchObject({ product_id: "justnoted_scribe_yearly", tier: "scribe" });
   });
 
   it("ignores Stripe/promotional entries and other products", () => {
@@ -78,8 +88,8 @@ describe("storeRowsFromSubscriber", () => {
 
 describe("intervalOf", () => {
   it("month / year from the product id", () => {
-    expect(intervalOf("scribe_monthly")).toBe("month");
-    expect(intervalOf("scribe:yearly")).toBe("year");
+    expect(intervalOf("justnoted_scribe_monthly")).toBe("month");
+    expect(intervalOf("justnoted_scribe:yearly")).toBe("year");
     expect(intervalOf(null)).toBeNull();
   });
 });
@@ -211,7 +221,7 @@ describe("revenueCatFetcher", () => {
   it("GETs /v1/subscribers/{id} with the secret key", async () => {
     const f = vi.fn(async () => new Response(JSON.stringify({ subscriber: monthlyIos() }), { status: 200 }));
     const fetcher = revenueCatFetcher({ REVENUECAT_SECRET_API_KEY: "sk_test" }, f as unknown as typeof fetch)!;
-    expect((await fetcher(U)).subscriptions?.scribe_monthly?.store).toBe("app_store");
+    expect((await fetcher(U)).subscriptions?.justnoted_scribe_monthly?.store).toBe("app_store");
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`https://api.revenuecat.com/v1/subscribers/${U}`);
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk_test");

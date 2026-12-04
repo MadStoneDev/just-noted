@@ -32,13 +32,13 @@ describe("planModel: what each kind of subscriber sees (PLAN.md §5)", () => {
 
   it("Play subscriber on Android: monthly, renew date, manage in Google Play", () => {
     const m = planModel(
-      status({ tier: "scribe", owner: "play_store", block: "already_scribe", plan: plan({ interval: "month", productId: "scribe:monthly", periodEnd: "2027-01-04T00:00:00Z", willRenew: true }) }),
+      status({ tier: "scribe", owner: "play_store", block: "already_scribe", plan: plan({ interval: "month", productId: "justnoted_scribe:monthly", periodEnd: "2027-01-04T00:00:00Z", willRenew: true }) }),
       "android",
       PKG,
     );
     expect(m.title).toBe("Scribe");
     expect(m.lines).toEqual(["Monthly, billed through Google Play.", "Renews 4 Jan 2027."]);
-    expect(m.manage).toEqual({ kind: "play_store", url: `https://play.google.com/store/account/subscriptions?sku=scribe&package=${PKG}` });
+    expect(m.manage).toEqual({ kind: "play_store", url: `https://play.google.com/store/account/subscriptions?sku=justnoted_scribe&package=${PKG}` });
     expect(m.manageLabel).toBe("Manage in Google Play");
     expect(m.showUpgrade).toBe(false);
   });
@@ -124,8 +124,8 @@ describe("small print and helpers", () => {
     expect(yearlySaving(7, 90)).toBeNull();
   });
   it("Play manage link from a subscription:base-plan id", () => {
-    expect(playManageUrl("scribe:yearly", PKG)).toContain("sku=scribe&");
-    expect(playManageUrl(null, PKG)).toContain("sku=scribe&");
+    expect(playManageUrl("justnoted_scribe:yearly", PKG)).toContain("sku=justnoted_scribe&");
+    expect(playManageUrl(null, PKG)).toContain("sku=justnoted_scribe&");
   });
   it("dates", () => {
     expect(fmtDate("2027-01-04T10:00:00Z")).toBe("4 Jan 2027");

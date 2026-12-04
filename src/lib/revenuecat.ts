@@ -46,13 +46,17 @@ export const isAccountId = (v: unknown): v is string => typeof v === "string" &&
 const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : NaN);
 const later = (a?: string | null, b?: string | null) => (!a ? b ?? null : !b ? a : ms(a) >= ms(b) ? a : b);
 
-/** Whether Scribe is sold here: the "scribe" entitlement, or a scribe_* / scribe:* product. */
+/**
+ * Whether Scribe is sold here: the "scribe" entitlement's product, or a product
+ * id starting justnoted_scribe (Play: justnoted_scribe:monthly / :yearly; App
+ * Store: justnoted_scribe_monthly / _yearly). Bare scribe* ids are accepted too.
+ */
 function isScribeProduct(productId: string, sub: RcSubscriber, entitlement: string): boolean {
   if (sub.entitlements?.[entitlement]?.product_identifier === productId) return true;
-  return /^scribe([_:.]|$)/i.test(productId);
+  return /^(justnoted_)?scribe([_:.]|$)/i.test(productId);
 }
 
-/** "month" / "year" from a product id (scribe_monthly, scribe:yearly …), else null. */
+/** "month" / "year" from a product id (justnoted_scribe_monthly, justnoted_scribe:yearly …), else null. */
 export function intervalOf(productId: string | null | undefined): "month" | "year" | null {
   if (!productId) return null;
   if (/year|annual|12m/i.test(productId)) return "year";

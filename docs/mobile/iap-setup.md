@@ -1,6 +1,6 @@
 # In-app purchase (milestone f): what to set up, in order
 
-_Written 2026-12-04 with app 0.5.0. Code: `src/lib/subscription-sources.ts`, `src/lib/revenuecat.ts`,
+_Written 2026-12-04 with app 0.5.0; product IDs updated 2026-12-05 (Play `justnoted_scribe`). Code: `src/lib/subscription-sources.ts`, `src/lib/revenuecat.ts`,
 `src/lib/billing-status.ts`, `src/app/api/webhooks/revenuecat`, `src/app/api/v1/billing/*`,
 `apps/mobile/src/billing/*`, `apps/mobile/src/app/plan.tsx`, `apps/mobile/src/app/scribe.tsx`._
 
@@ -9,9 +9,9 @@ _Written 2026-12-04 with app 0.5.0. Code: `src/lib/subscription-sources.ts`, `sr
 | What | Value |
 |---|---|
 | Android package / iOS bundle ID | `com.madstonedev.justnoted` |
-| Google Play subscription | product ID `scribe`, base plans `monthly` (1 month, **A$6.99**) and `yearly` (1 year, **A$69.99**). RevenueCat shows them as `scribe:monthly` / `scribe:yearly` |
-| App Store subscriptions | group **Scribe**; `scribe_monthly` (1 month, **A$6.99**) and `scribe_yearly` (1 year, **A$69.99**), same level |
-| RevenueCat entitlement | `scribe`, attached to all four products |
+| Google Play subscription | product ID `justnoted_scribe`, base plans `monthly` (1 month, **A$6.99**) and `yearly` (1 year, **A$69.99**). RevenueCat shows them as `justnoted_scribe:monthly` / `justnoted_scribe:yearly` |
+| App Store subscriptions | group **Scribe**; product IDs `justnoted_scribe_monthly` (1 month, **A$6.99**) and `justnoted_scribe_yearly` (1 year, **A$69.99**), same level. Apple product IDs can never be reused, even after deletion, so type them exactly |
+| RevenueCat entitlement | `scribe` (not `justnoted_scribe`), attached to all four products |
 | RevenueCat offering | `default` (current), packages **Monthly** (`$rc_monthly`) and **Annual** (`$rc_annual`) |
 | RevenueCat app user ID | the Supabase user id (the app logs in with it; nothing to set up) |
 | Webhook URL | `https://justnoted.app/api/webhooks/revenuecat` |
@@ -66,7 +66,7 @@ Without the key a build works normally and the Scribe screen says buying isn't a
    list, roll out the release. Internal testing has no review.
    Play only lets you create subscriptions once a bundle with the billing library is uploaded; 0.4.3 has it.
 6. **Create the subscription**: Monetise › Products › Subscriptions › Create subscription: product ID
-   `scribe`, name "Scribe". Add base plan `monthly` (auto-renewing, billing period 1 month, price
+   `justnoted_scribe`, name "Scribe". Add base plan `monthly` (auto-renewing, billing period 1 month, price
    A$6.99 in Australia, "Update other countries' prices" from it) and base plan `yearly` (1 year,
    A$69.99). **Activate** both base plans. No free trial or offers. Leave grace period and account hold
    at Play's defaults (the server treats grace as still Scribe).
@@ -87,9 +87,10 @@ Without the key a build works normally and the Scribe screen says buying isn't a
     service-account JSON from step 8. Then **Google developer notifications**: connect, copy the Pub/Sub
     topic RevenueCat shows, and paste it in Play Console › Monetisation setup › Real-time developer
     notifications (send a test notification there).
-11. **Products, entitlement, offering**: Product catalog › Products: import `scribe:monthly` and
-    `scribe:yearly` from Play. Entitlements › + `scribe`, attach both products. Offerings › + `default`
-    (make it current), packages **Monthly** → `scribe:monthly`, **Annual** → `scribe:yearly`.
+11. **Products, entitlement, offering**: Product catalog › Products: import `justnoted_scribe:monthly`
+    and `justnoted_scribe:yearly` from Play. Entitlements › + `scribe`, attach both products. Offerings ›
+    + `default` (make it current), packages **Monthly** → `justnoted_scribe:monthly`, **Annual** →
+    `justnoted_scribe:yearly`.
 12. **API keys**: Project settings › API keys:
     - the **Play app's public SDK key** (`goog_…`) → `apps/mobile/.env.local` as
       `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY`;
@@ -116,14 +117,14 @@ Without the key a build works normally and the Scribe screen says buying isn't a
 17. **Small Business Program**: enrol (15%).
 18. **App record**: My Apps › + New App, bundle ID `com.madstonedev.justnoted` (In-App Purchase is on by
     default for the identifier).
-19. **Subscriptions**: the app › Monetisation › Subscriptions: group **Scribe**; `scribe_monthly`
-    (1 month) and `scribe_yearly` (1 year) at the same level; price A$6.99 / A$69.99 with Australia as
+19. **Subscriptions**: the app › Monetisation › Subscriptions: group **Scribe**;
+    `justnoted_scribe_monthly` (1 month) and `justnoted_scribe_yearly` (1 year) at the same level; price A$6.99 / A$69.99 with Australia as
     the base country (let Apple equalise the rest); display name and description; a review screenshot of
     the app's Scribe screen. They go to review with the first iOS build that contains them.
 20. **In-App Purchase key**: Users and Access › Integrations › In-App Purchase › generate a key (.p8).
     In RevenueCat › + New › App Store app: bundle ID, upload the .p8 with its Key ID and Issuer ID. Copy
     RevenueCat's **App Store Server Notifications** URL into the app's App Information › App Store Server
-    Notifications (Production and Sandbox, version 2). Import `scribe_monthly` / `scribe_yearly`,
+    Notifications (Production and Sandbox, version 2). Import `justnoted_scribe_monthly` / `justnoted_scribe_yearly`,
     attach them to entitlement `scribe` and to the `default` offering's Monthly / Annual packages.
 21. **iOS key**: the App Store app's public SDK key (`appl_…`) → `apps/mobile/.env.local` as
     `EXPO_PUBLIC_REVENUECAT_IOS_KEY` (the EAS build in (g) needs it too: `eas env:create`).
@@ -142,6 +143,9 @@ Without the key a build works normally and the Scribe screen says buying isn't a
   `play_store`); each source only writes its own row. `subscriptions` (what every gate reads) is
   recomputed from them: Scribe if any source is active; if the owning source lapses while another is
   active, ownership moves and the account stays Scribe; Draft only when none is active.
+- The server counts a store purchase as Scribe when it's the `scribe` entitlement's product or its ID starts
+  `justnoted_scribe` (`src/lib/revenuecat.ts`). A product named anything else won't give Scribe, so keep
+  new store products on that prefix and attached to the entitlement.
 - The RevenueCat webhook ignores the event body and re-reads the subscriber from RevenueCat's API, so a
   late or repeated event can't put the plan in the wrong state. The app calls `POST /api/v1/billing/sync`
   right after a purchase or restore, so Scribe shows at once.

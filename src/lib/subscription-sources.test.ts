@@ -137,7 +137,7 @@ describe("backfill: recomputing an existing row gives it back unchanged", () => 
 describe("writeSource", () => {
   it("a store purchase on a Draft account makes it Scribe, owned by the store", async () => {
     const db = fakeSupabase({ subscriptions: [{ user_id: U, tier: "draft", status: "canceled", plan_source: "stripe", stripe_customer_id: "cus_1" }] });
-    await writeSource(db.client, src("app_store", { product_id: "scribe_monthly" }), { now: NOW, prefer: "app_store" });
+    await writeSource(db.client, src("app_store", { product_id: "justnoted_scribe_monthly" }), { now: NOW, prefer: "app_store" });
     expect(db.row("subscriptions", U)).toMatchObject({ tier: "scribe", status: "active", plan_source: "app_store", stripe_customer_id: "cus_1", current_period_end: FUTURE });
     expect(db.rows("subscription_sources").map((r) => r.source).sort()).toEqual(["app_store", "stripe"]);
   });
@@ -160,7 +160,7 @@ describe("writeSource", () => {
 
   it("creates the subscriptions row for a user who never had one", async () => {
     const db = fakeSupabase({ subscriptions: [] });
-    await writeSource(db.client, src("play_store", { product_id: "scribe:yearly" }), { now: NOW });
+    await writeSource(db.client, src("play_store", { product_id: "justnoted_scribe:yearly" }), { now: NOW });
     expect(db.row("subscriptions", U)).toMatchObject({ tier: "scribe", plan_source: "play_store" });
   });
 
