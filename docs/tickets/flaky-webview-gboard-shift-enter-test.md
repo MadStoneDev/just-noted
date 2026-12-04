@@ -1,6 +1,7 @@
 # Flaky editor test: "12: Gboard's Shift+Enter … in a paragraph and a bullet"
 
-- **Status:** open. Found 2026-12-01 while adding the list/task key tests.
+- **Status:** fixed 2026-12-05 (the suggested fix below: the caret is set with a Range at the end of the line and its offset checked before the beforeinput; 300+ stressed runs clean). The same pass fixed the Ctrl+Enter test, which looked for the short-lived tick-animation class after the fact, and the bridge-version test, which still expected version 4.
+- Found 2026-12-01 while adding the list/task key tests.
 - **Severity:** low (test only). The behaviour under test works; the test's
   caret setup is unreliable. It does hide real regressions in soft breaks
   inside bullets while it flakes.

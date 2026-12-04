@@ -5,6 +5,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BRIDGE_VERSION } from "../src/bridge";
 
 const html = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../dist/editor.html"), "utf8");
 
@@ -51,7 +52,7 @@ const SAMPLE = [
 
 test("reports ready with the bridge version", async ({ page }) => {
   await open(page);
-  expect((await msgs(page)).find((m) => m.type === "ready")).toEqual({ type: "ready", version: 4 });
+  expect((await msgs(page)).find((m) => m.type === "ready")).toEqual({ type: "ready", version: BRIDGE_VERSION });
 });
 
 test("opening a note sends no change, and flush reports nothing new", async ({ page }) => {
@@ -279,8 +280,19 @@ test("12: Gboard's Shift+Enter (beforeinput insertLineBreak) is a soft break in 
     ["- one", /^- one(\\| {2})\n {2}two$/],
   ] as const) {
     await loadNote(page, md, `n-${md}`);
-    await page.click(".ProseMirror");
-    await page.keyboard.press("End");
+    // The caret at the end of the one line, set directly (click + End raced the
+    // selection change after loading a second note: docs/tickets/flaky-webview-gboard-shift-enter-test.md).
+    await page.waitForFunction(() => document.querySelector(".ProseMirror p")?.textContent === "one");
+    await page.evaluate(() => {
+      const p = document.querySelector(".ProseMirror p")!;
+      const r = document.createRange();
+      r.setStart(p.firstChild!, (p.textContent ?? "").length);
+      r.collapse(true);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(r);
+    });
+    await page.focus(".ProseMirror");
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.anchorOffset)).toBe(3);
     await page.evaluate(() => {
       const pm = document.querySelector(".ProseMirror")!;
       pm.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true }));
@@ -374,12 +386,21 @@ test("Ctrl+Enter ticks and unticks the task at the caret, reporting input first"
   await open(page);
   await loadNote(page, "- [ ] one\n- [ ] two\n\nplain");
   await caretInItem(page, 1, 1);
+  // The tick animation's class is short-lived: record that it appeared, rather
+  // than looking for it afterwards (a slow run had already removed it).
+  await page.evaluate(() => {
+    const w = window as unknown as { __ticked: boolean };
+    w.__ticked = false;
+    new MutationObserver(() => {
+      if (document.querySelector("li.jn-task-ticked")) w.__ticked = true;
+    }).observe(document.querySelector(".ProseMirror")!, { subtree: true, attributes: true, attributeFilter: ["class"], childList: true });
+  });
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => lastMd(page)).toBe("- [ ] one\n- [x] two\n\nplain");
   const all = await msgs(page);
   expect(all.findIndex((m) => m.type === "inputSeen")).toBeLessThan(all.findIndex((m) => m.type === "change"));
   // The tick animation runs, as for a tap.
-  expect(await page.evaluate(() => !!document.querySelector("li.jn-task-ticked"))).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __ticked: boolean }).__ticked)).toBe(true);
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => lastMd(page)).toBe("- [ ] one\n- [ ] two\n\nplain");
   // The caret stayed put, and the text is untouched.

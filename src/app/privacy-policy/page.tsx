@@ -82,7 +82,7 @@ export default async function PrivacyPolicyPage() {
             </span>
           </h1>
           <p className="mt-3 text-[var(--color-text-secondary)]">
-            <span className="font-medium">Last updated:</span> 20 Nov 2026
+            <span className="font-medium">Last updated:</span> 5 Dec 2026
           </p>
 
           {/* Who we are */}
@@ -261,8 +261,14 @@ export default async function PrivacyPolicyPage() {
                   "Canada and Australia (Sydney)",
                 ],
                 ["Our server (Valkey)", "Local notes, security rate limits", "Canada"],
-                ["Cloudflare R2", "Chat media and temporary account exports", "Oceania"],
+                ["Cloudflare R2", "Chat media, notebook covers and temporary account exports", "Oceania"],
                 ["Stripe", "Scribe payments", "United States and other countries"],
+                [
+                  "Apple App Store, Google Play and RevenueCat",
+                  "Scribe bought in the app: the store takes the payment; RevenueCat tells us your plan",
+                  "United States and other countries",
+                ],
+                ["Sentry", "Crash and error reports (no notes, no email)", "United States"],
                 ["Resend", "Account and export emails", "United States"],
                 [
                   "Google Analytics",
