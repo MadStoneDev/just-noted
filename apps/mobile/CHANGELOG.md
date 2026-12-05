@@ -5,6 +5,10 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.2 (2026-12-05)
+
+- Notebook covers (colours, gradients, photos, your own), word goals, and selecting several notes to move, tag, pin or delete
+
 ## 0.5.1 (2026-12-05)
 
 - In-app purchase can be tested on Android: this build carries the RevenueCat key (Google Play).
