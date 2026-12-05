@@ -22,7 +22,7 @@ import { cursor } from "@milkdown/plugin-cursor";
 import { Milkdown, MilkdownProvider, useEditor } from "@milkdown/react";
 import { $prose } from "@milkdown/utils";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/prose/state";
-import { Slice, type Node as ProseNode } from "@milkdown/prose/model";
+import { type Node as ProseNode } from "@milkdown/prose/model";
 import {
   ySyncPluginKey,
   absolutePositionToRelativePosition,

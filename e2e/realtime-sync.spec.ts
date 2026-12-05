@@ -198,7 +198,6 @@ test.describe("(2) realtime authz", () => {
   test("notes-realtime is scoped by RLS; private presence refuses an outsider", async () => {
     test.setTimeout(90_000);
     const [accA, accB] = seededAccounts();
-    const shared = seedState()?.sharedNote;
 
     // A note only A can see.
     const { data: mine, error } = await adminClient()

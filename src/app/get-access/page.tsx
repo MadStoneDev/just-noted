@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { handleAuth, verifyOtp } from "./actions";
 import { IconArrowLeft, IconMail, IconUserPlus } from "@tabler/icons-react";
 import Turnstile from "@/components/turnstile";
@@ -13,7 +12,8 @@ export default function GetAccessPage() {
   const [email, setEmail] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
-  const [activeInput, setActiveInput] = useState(0);
+  const [, setActiveInput] = useState(0);
+
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -28,7 +28,6 @@ export default function GetAccessPage() {
     setCaptchaKey((k) => k + 1);
   };
 
-  const router = useRouter();
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isAddMode, setIsAddMode] = useState(false);
 

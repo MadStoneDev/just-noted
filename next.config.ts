@@ -28,9 +28,8 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: false,
   },
   eslint: {
-    // No ESLint config is set up in this project yet, so linting during build
-    // would fail/hang. Left disabled until a config is added (follow-up), at
-    // which point flip this to false.
+    // Lint runs on its own (`npm run lint`, eslint.config.mjs), not inside the
+    // production build, so a lint rule can never block a Coolify deploy.
     ignoreDuringBuilds: true,
   },
   experimental: {

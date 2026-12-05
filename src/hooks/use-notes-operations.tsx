@@ -3,16 +3,14 @@
 
 import { useCallback, useRef, useEffect, useMemo } from "react";
 import { useNotesStore } from "@/stores/notes-store";
-import { sortNotes, normaliseOrdering, sameNoteContent } from "@/utils/notes-utils";
+import { sortNotes, sameNoteContent } from "@/utils/notes-utils";
 import { noteOperation } from "@/app/actions/notes";
 import { saveVersion } from "@/app/actions/versionActions";
 import {
   updateNotePinStatus as updateSupabaseNotePinStatus,
   updateNotePrivacyStatus as updateSupabaseNotePrivacyStatus,
-  updateNoteCollapsedStatus as updateSupabaseNoteCollapsedStatus,
   deleteNote as deleteSupabaseNote,
   updateSupabaseNoteOrder,
-  batchUpdateNoteOrders,
   updateNote as updateSupabaseNote,
   updateNoteTitle as updateSupabaseNoteTitle,
   createNote as createSupabaseNote,
@@ -120,7 +118,7 @@ export function useNotesOperations(
   userId: string | null,
   isAuthenticated: boolean,
   refreshNotes: () => Promise<void>,
-  noteFlushFunctions: React.MutableRefObject<Map<string, () => void>>,
+  _noteFlushFunctions: React.MutableRefObject<Map<string, () => void>>,
 ) {
   const {
     notes,
@@ -132,8 +130,6 @@ export function useNotesOperations(
     setNewNoteId,
     setReordering,
     setTransferring,
-    transferringNoteId,
-    setCreationError,
     setTransferError,
     setSaving,
   } = useNotesStore();
@@ -350,142 +346,6 @@ export function useNotesOperations(
     [userId, notes, optimisticUpdateNote],
   );
 
-  // Update Collapsed Status
-  const updateCollapsedStatus = useCallback(
-    async (noteId: string, isCollapsed: boolean) => {
-      if (!userId) return;
-
-      const targetNote = notes.find((note) => note.id === noteId);
-      if (!targetNote) return;
-
-      // Optimistic update
-      optimisticUpdateNote(noteId, { isCollapsed });
-
-      // Persist to IDB cache
-      saveNoteToLocal({ ...targetNote, isCollapsed, updatedAt: Date.now() }).catch(() => {});
-
-      // Clear existing timeout
-      const existingTimeout = debouncedTimeouts.current.get(noteId);
-      if (existingTimeout) {
-        clearTimeout(existingTimeout);
-      }
-
-      // Background save with debounce
-      const timeoutId = setTimeout(async () => {
-        try {
-          if (targetNote.source === "redis") {
-            await noteOperation("redis", {
-              operation: "updateCollapsed",
-              userId,
-              noteId,
-              isCollapsed,
-            });
-          } else {
-            await updateSupabaseNoteCollapsedStatus(noteId, isCollapsed);
-          }
-        } catch (error) {
-          console.error("Failed to update collapsed status, queuing for retry:", error);
-          enqueue({
-            type: "updateCollapsed",
-            noteId,
-            source: targetNote.source,
-            userId,
-            isCollapsed,
-          });
-        } finally {
-          debouncedTimeouts.current.delete(noteId);
-        }
-      }, 500);
-
-      debouncedTimeouts.current.set(noteId, timeoutId);
-    },
-    [userId, notes, optimisticUpdateNote],
-  );
-
-  // Reorder Note
-  const reorderNote = useCallback(
-    async (noteId: string, direction: "up" | "down") => {
-      if (!userId) return;
-
-      setReordering(true);
-
-      try {
-        const targetNote = notes.find((note) => note.id === noteId);
-        if (!targetNote) return;
-
-        // Get notes with same pin status
-        const sameStatusNotes = notes.filter(
-          (note) => note.isPinned === targetNote.isPinned,
-        );
-        const sortedNotes = sortNotes(sameStatusNotes, null);
-
-        const targetIndex = sortedNotes.findIndex((note) => note.id === noteId);
-        let swapIndex = -1;
-
-        if (direction === "up" && targetIndex > 0) {
-          swapIndex = targetIndex - 1;
-        } else if (
-          direction === "down" &&
-          targetIndex < sortedNotes.length - 1
-        ) {
-          swapIndex = targetIndex + 1;
-        }
-
-        if (swapIndex === -1) return;
-
-        const swapNote = sortedNotes[swapIndex];
-        const targetOrder = targetNote.order;
-        const swapOrder = swapNote.order;
-
-        // Optimistic update
-        const updatedNotes = notes.map((note) => {
-          if (note.id === targetNote.id) return { ...note, order: swapOrder };
-          if (note.id === swapNote.id) return { ...note, order: targetOrder };
-          return note;
-        });
-        optimisticReorderNotes(
-          sortNotes(updatedNotes, useNotesStore.getState().newNoteId),
-        );
-
-        // Background save
-        const updates = [];
-        if (targetNote.source === "redis") {
-          updates.push(
-            noteOperation("redis", {
-              operation: "updateOrder",
-              userId,
-              noteId: targetNote.id,
-              order: swapOrder,
-            }),
-          );
-        } else {
-          updates.push(updateSupabaseNoteOrder(targetNote.id, swapOrder));
-        }
-
-        if (swapNote.source === "redis") {
-          updates.push(
-            noteOperation("redis", {
-              operation: "updateOrder",
-              userId,
-              noteId: swapNote.id,
-              order: targetOrder,
-            }),
-          );
-        } else {
-          updates.push(updateSupabaseNoteOrder(swapNote.id, targetOrder));
-        }
-
-        await Promise.all(updates);
-      } catch (error) {
-        console.error("Failed to reorder note:", error);
-        await refreshNotes();
-      } finally {
-        setReordering(false);
-      }
-    },
-    [userId, notes, optimisticReorderNotes, setReordering, refreshNotes],
-  );
-
   const reorderByDrag = useCallback(
     async (draggedId: string, targetId: string) => {
       if (!userId) return;
@@ -644,91 +504,6 @@ export function useNotesOperations(
       refreshNotes,
     ],
   );
-
-  // Sync and Renumber Notes — fetches fresh data from server, then renumbers
-  const syncAndRenumberNotes = useCallback(async () => {
-    if (!userId) return;
-
-    setReordering(true);
-
-    try {
-      // Flush all pending saves before fetching
-      const flushPromises: Promise<void>[] = [];
-      noteFlushFunctions.current.forEach((flushFn, noteId) => {
-        flushPromises.push(
-          new Promise<void>((resolve) => {
-            try {
-              flushFn();
-              setTimeout(resolve, 100);
-            } catch (error) {
-              console.error(`Flush failed for note ${noteId}:`, error);
-              resolve();
-            }
-          }),
-        );
-      });
-
-      if (flushPromises.length > 0) {
-        await Promise.allSettled(flushPromises);
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-
-      // Fetch fresh data from server (Redis + Supabase)
-      await refreshNotes();
-
-      // Read the now-fresh notes from the store
-      const freshNotes = useNotesStore.getState().notes;
-
-      // Normalize ordering on fresh data
-      const renumberedNotes = normaliseOrdering(freshNotes);
-      const sortedNotes = sortNotes(renumberedNotes);
-
-      // Optimistic update
-      optimisticReorderNotes(sortedNotes);
-
-      // Batch update backend with renumbered orders
-      const redisUpdates = sortedNotes
-        .filter((note) => note.source === "redis")
-        .map((note) => ({ id: note.id, order: note.order }));
-
-      const supabaseUpdates = sortedNotes
-        .filter((note) => note.source === "supabase")
-        .map((note) => ({ id: note.id, order: note.order }));
-
-      const updates = [];
-
-      if (redisUpdates.length > 0) {
-        updates.push(
-          noteOperation("redis", {
-            operation: "batchUpdateOrders",
-            userId,
-            updates: redisUpdates,
-          }),
-        );
-      }
-
-      if (supabaseUpdates.length > 0) {
-        updates.push(batchUpdateNoteOrders(supabaseUpdates));
-      }
-
-      const results = await Promise.allSettled(updates);
-      const failures = results.filter((r) => r.status === "rejected");
-
-      if (failures.length > 0) {
-        console.warn(`${failures.length} sync operations failed`);
-      }
-    } catch (error) {
-      console.error("Failed to sync and renumber notes:", error);
-    } finally {
-      setReordering(false);
-    }
-  }, [
-    userId,
-    optimisticReorderNotes,
-    setReordering,
-    noteFlushFunctions,
-    refreshNotes,
-  ]);
 
   // The server delete call of each note deleted in this undo window, and how it
   // ended: "deleted" (the server has it deleted) or "queued" (it failed and the

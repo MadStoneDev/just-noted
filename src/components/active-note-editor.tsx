@@ -271,7 +271,6 @@ export default function ActiveNoteEditor({
 
   const handleSwapPanes = useCallback(() => {
     if (!splitNote || !note) return;
-    const currentSplitId = splitNoteId;
     setActiveNoteId(splitNote.id);
     setSplitNoteId(note.id);
   }, [note, splitNote, splitNoteId, setActiveNoteId]);
@@ -1547,16 +1546,6 @@ export function NoteEditor({
     setGoalTarget(target);
     saveAsOwner(note.id, content, target, goalType);
   }, [goalInput, note.id, content, goalType, notesOperations]);
-
-  const handleGoalTypeChange = useCallback(
-    (type: "words" | "characters") => {
-      const target = parseInt(goalInput) || 0;
-      setGoalTarget(target);
-      setGoalType(type);
-      saveAsOwner(note.id, content, target, type);
-    },
-    [goalInput, note.id, content, notesOperations],
-  );
 
   const isNoteEmpty = !content || content.trim() === "";
 

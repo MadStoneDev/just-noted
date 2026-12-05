@@ -34,7 +34,7 @@ export function useStatusMessage(defaultDelay = 2000) {
     (
       msg: string,
       statusIcon: React.ReactNode,
-      isError = false,
+      _isError = false,
       delay = defaultDelay,
     ) => {
       clearStatusTimeout();

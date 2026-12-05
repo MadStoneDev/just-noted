@@ -44,7 +44,6 @@ export function colourChoices(current: string | null): string[] {
   if (!current || PRESET_HEX.some((h) => h.toLowerCase() === current.toLowerCase())) return PRESET_HEX;
   return [...PRESET_HEX, current];
 }
-const sameHex = (a: string | null, b: string) => !!a && a.toLowerCase() === b.toLowerCase();
 
 /** A refused change: the plan's cap gets its own title; the server's message either way. */
 export function alertNotebookError(title: string, res: Extract<NotebookResult, { ok: false }>) {

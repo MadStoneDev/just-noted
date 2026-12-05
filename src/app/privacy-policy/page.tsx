@@ -12,7 +12,7 @@ export const metadata = {
 
 const H2 =
   "mt-8 pb-2 border-b border-[var(--color-border-primary)] font-semibold text-base";
-const H3 = "mt-4 font-semibold text-[15px]";
+
 const A =
   "text-[var(--color-accent)] font-medium hover:px-1 hover:bg-[var(--color-accent)] hover:text-white transition-all duration-200";
 

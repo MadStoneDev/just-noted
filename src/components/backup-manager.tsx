@@ -66,7 +66,7 @@ export default function BackupManager({
     getReadableBackupContent,
   } = useNotesBackup(onRestoreNote);
 
-  const { showSuccess, showError, showWarning } = useToast();
+  const { showSuccess, showError } = useToast();
 
   // Consolidated state
   const [state, setState] = useState({

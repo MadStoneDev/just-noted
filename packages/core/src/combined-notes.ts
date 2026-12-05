@@ -83,8 +83,6 @@ export function redisToCombi(note: RedisNote): CombinedNote {
   }
   const now = Date.now();
 
-  // Validate goal_type
-  const validGoalTypes = ["words", "characters", ""];
   const goalType: "words" | "characters" | "" =
     note.goal_type === "words" || note.goal_type === "characters"
       ? note.goal_type
@@ -136,8 +134,6 @@ export function supabaseToCombi(note: SupabaseNote): CombinedNote {
   }
   const now = Date.now();
 
-  // Validate goal_type from database
-  const validGoalTypes = ["words", "characters", ""];
   const goalType: "words" | "characters" | "" =
     note.goal_type === "words" || note.goal_type === "characters"
       ? note.goal_type

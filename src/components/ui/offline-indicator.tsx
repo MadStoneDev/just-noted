@@ -8,7 +8,6 @@ import { useToast } from "@/components/ui/toast";
 
 export default function OfflineIndicator() {
   const { isOnline } = useOnlineStatus();
-  const { pendingCount } = useOfflineQueue();
   const { showError } = useToast();
   const [showBanner, setShowBanner] = useState(false);
   const [confirmedOffline, setConfirmedOffline] = useState(false);

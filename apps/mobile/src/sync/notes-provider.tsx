@@ -468,7 +468,6 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     const empty = all.length === 0;
     const loading = empty && !(firstFetchDone.guest && (!account || firstFetchDone.account));
     const accountLoading = !!account && !firstFetchDone.account && account.notes().length === 0;
-    const byId = (id: string) => all.find((n) => n.id === id) ?? null;
     const eng = (n: CombinedNote) => (n.source === "supabase" ? account : guest);
     return {
       notes,

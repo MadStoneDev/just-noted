@@ -50,7 +50,7 @@ export default async function ProfilePage() {
     redirect("/get-access");
   }
 
-  const { data: authorData, error: authorError } = await supabase
+  const { data: authorData } = await supabase
     .from("authors")
     .select("*")
     .eq("id", user.id)

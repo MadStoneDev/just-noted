@@ -23,9 +23,8 @@ export const DEFAULT_COVER_VALUE = CORE_DEFAULT_VALUE; // Indigo
 export function getCoverStyle(
   coverType: CoverType,
   coverValue: string,
-  options?: { faded?: boolean },
+  _options?: { faded?: boolean },
 ): React.CSSProperties {
-  const applyFade = options?.faded !== false; // Default to faded for photos
 
   switch (coverType) {
     case "color":

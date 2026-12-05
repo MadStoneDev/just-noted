@@ -24,7 +24,7 @@ export async function handleAuth(formData: FormData): Promise<AuthResponse> {
 
     const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3045";
 
-    const { data, error } = await supabase.auth.signInWithOtp({
+    const { error } = await supabase.auth.signInWithOtp({
       email,
       options: {
         shouldCreateUser: true,

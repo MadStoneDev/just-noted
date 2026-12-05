@@ -56,9 +56,6 @@ export function countCharactersNoSpaces(s: string): number {
   return countGraphemes(s.replace(/\s+/gu, ""));
 }
 
-// Abbreviations whose trailing dot must not end a sentence.
-const ABBREVIATIONS = ["mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "a.m", "p.m"];
-
 // Mask dots that aren't sentence terminators (decimals, abbreviations) so the
 // terminator split doesn't break on them.
 function maskNonTerminators(s: string): string {

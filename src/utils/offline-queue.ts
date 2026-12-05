@@ -36,7 +36,6 @@ import { v4 as uuidv4 } from "uuid";
 import { OFFLINE_QUEUE_DB_NAME, OFFLINE_QUEUE_DB_VERSION, OFFLINE_QUEUE_STORE_NAME } from "@/constants/app";
 import {
   collapseQueued,
-  contentReplaces,
   deleteAlreadyDone,
   isSyncProblem,
   QueuePassGate,
@@ -178,10 +177,6 @@ export function subscribe(cb: Listener): () => void {
 // Drop notification channel — fires when an op is permanently discarded
 type DropListener = (payload: QueuedOperationPayload) => void;
 const dropListeners = new Set<DropListener>();
-
-function notifyDropListeners(payload: QueuedOperationPayload) {
-  dropListeners.forEach((cb) => cb(payload));
-}
 
 export function subscribeDrops(cb: DropListener): () => void {
   dropListeners.add(cb);
@@ -432,16 +427,6 @@ async function readOpsByNoteId(noteId: string): Promise<QueuedOperation[]> {
 // ===========================
 // ENQUEUE (with dedup + collapse)
 // ===========================
-
-/**
- * A newer queued edit replaces an older one for the same note only when both
- * were made from the same server version (or the older one predates versioned
- * entries). An older entry on a different base is kept: it replays first and,
- * if the server has moved on, becomes a conflicted copy instead of vanishing.
- */
-function replacesUpdate(older: QueuedUpdateOp, newer: QueuedUpdateOp): boolean {
-  return contentReplaces(older.baseVersion, newer.baseVersion);
-}
 
 // Strictly increasing within this tab: ops replay (and collapse) in timestamp
 // order, and a note can hold more than one update, so two ops queued in the

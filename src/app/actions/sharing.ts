@@ -820,7 +820,7 @@ export async function sharingOperation(params: SharingOperationParams) {
       }
 
       case "saveSharedNote": {
-        const { shortcode, title, content, contentFormat, currentUserId } = params;
+        const { shortcode, title, content, contentFormat } = params;
 
         // Anonymous editing is not supported — a real session is required.
         if (!authenticatedUserId) {

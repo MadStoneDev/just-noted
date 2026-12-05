@@ -7,7 +7,6 @@ dotenv.config({ path: ".env.local" });
 
 // Configuration
 const sitemapUrl = `${process.env.NEXT_PUBLIC_APP_URL}/sitemap.xml`;
-const host = process.env.NEXT_PUBLIC_APP_URL.replace(/^https?:\/\//, ""); // Remove protocol
 const key = process.env.INDEXNOW_API;
 
 const modifiedSinceDate = new Date(process.argv[2] || "1970-01-01");
@@ -62,89 +61,6 @@ function filterUrlsByDate(sitemap, date) {
     .map((url) => url.loc[0]);
 }
 
-async function submitToIndexNow(urls) {
-  if (urls.length === 0) {
-    console.log("No URLs to submit");
-    return;
-  }
-
-  // For a single URL
-  if (urls.length === 1) {
-    const singleUrlOptions = {
-      hostname: "api.indexnow.org",
-      port: 443,
-      path: `/indexnow?url=${encodeURIComponent(urls[0])}&key=${key}`,
-      method: "GET",
-    };
-
-    return new Promise((resolve, reject) => {
-      https
-        .get(singleUrlOptions, (res) => {
-          let data = "";
-
-          res.on("data", (chunk) => {
-            data += chunk;
-          });
-
-          res.on("end", () => {
-            console.log(`IndexNow Response for single URL: ${res.statusCode}`);
-            console.log(data);
-            resolve({ statusCode: res.statusCode, data });
-          });
-        })
-        .on("error", (error) => {
-          console.error("Error submitting to IndexNow:", error);
-          reject(error);
-        });
-    });
-  }
-
-  // For multiple URLs
-  const payload = {
-    host,
-    key,
-    urlList: urls,
-    keyLocation: `${key}.txt`,
-  };
-
-  console.log("Sending payload to IndexNow:");
-  console.log(JSON.stringify(payload, null, 2));
-
-  const options = {
-    hostname: "api.indexnow.org",
-    port: 443,
-    path: "/indexnow",
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-  };
-
-  return new Promise((resolve, reject) => {
-    const req = https.request(options, (res) => {
-      let data = "";
-
-      res.on("data", (chunk) => {
-        data += chunk;
-      });
-
-      res.on("end", () => {
-        console.log(`IndexNow Response: ${res.statusCode}`);
-        console.log(data);
-        resolve({ statusCode: res.statusCode, data });
-      });
-    });
-
-    req.on("error", (error) => {
-      console.error("Error submitting to IndexNow:", error);
-      reject(error);
-    });
-
-    req.write(JSON.stringify(payload));
-    req.end();
-  });
-}
-
 // Process URLs in batches to avoid error
 async function submitUrlsBatched(urls, batchSize = 10) {
   console.log(`Submitting ${urls.length} URLs in batches of ${batchSize}`);
@@ -160,7 +76,7 @@ async function submitUrlsBatched(urls, batchSize = 10) {
       method: "GET",
     };
 
-    await new Promise((resolve, reject) => {
+    await new Promise((resolve) => {
       https
         .get(options, (res) => {
           let data = "";

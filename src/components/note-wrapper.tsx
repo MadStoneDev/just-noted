@@ -32,7 +32,6 @@ import { updateNotebook, deleteNotebook } from "@/app/actions/notebookActions";
 import { uploadNotebookCover } from "@/utils/storage/cover-upload";
 import { CoverType } from "@/types/notebook";
 
-import { CombinedNote } from "@/types/combined-notes";
 import { NotesErrorBoundary } from "@/components/error-boundary";
 import { useNotesSync } from "@/hooks/use-notes-sync";
 import { useNotesOperations } from "@/hooks/use-notes-operations";
@@ -84,9 +83,9 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
   );
 
   const sidebarOpen = useNotesStore((s) => s.sidebarOpen);
-  const toggleSidebar = useNotesStore((s) => s.toggleSidebar);
+
   const setSidebarOpen = useNotesStore((s) => s.setSidebarOpen);
-  const activeNoteId = useNotesStore((s) => s.activeNoteId);
+
   const notes = useNotesStore((s) => s.notes);
   const updateNotebookInStore = useNotesStore((s) => s.updateNotebook);
   const removeNotebook = useNotesStore((s) => s.removeNotebook);

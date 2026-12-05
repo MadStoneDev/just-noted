@@ -61,7 +61,7 @@ import {
   IconShare,
   IconBell,
 } from "@tabler/icons-react";
-import { Dropdown, DropdownItem, DropdownSeparator, DropdownLabel } from "@/components/ds/dropdown";
+import { Dropdown, DropdownItem } from "@/components/ds/dropdown";
 import { ConfirmModal, Modal } from "@/components/ds/modal";
 
 interface SidebarProps {
@@ -282,9 +282,6 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
   // Drag to reorder only where the order shown IS the manual order.
   const canReorder = sortBy === DEFAULT_SORT && !selectMode && !!onReorderNote;
   const hasActiveFilters = searchQuery || filterSource !== "all" || filterPinned !== "all" || activeNotebookId !== null || filterTagIds.length > 0;
-  // Count of active filter dimensions (for the rail badge)
-  const activeFilterCount =
-    (filterSource !== "all" ? 1 : 0) +
     (filterPinned !== "all" ? 1 : 0) +
     (filterTagIds.length > 0 ? 1 : 0);
   // Label for the notes-view header (current notebook context)

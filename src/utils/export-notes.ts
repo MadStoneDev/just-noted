@@ -1,14 +1,6 @@
 import type { CombinedNote } from "@/types/combined-notes";
 import { formatDate } from "@/utils/format-date";
 
-function sanitizeFilename(name: string): string {
-  return name
-    .replace(/[^a-zA-Z0-9\s\-_]/g, "")
-    .replace(/\s+/g, "-")
-    .toLowerCase()
-    .slice(0, 50) || "untitled";
-}
-
 export function exportAsMarkdownZip(notes: CombinedNote[]) {
   // We'll create a simple concatenated file since we can't use JSZip without adding a dep.
   // Instead, export as a single JSON file with all notes, or individual downloads.
