@@ -30,7 +30,9 @@
     "mobile:local-stack": "node scripts/mobile-local-stack.mjs",
     "mobile:apk:lan": "node scripts/build-apk.mjs lan",
     "mobile:apk:prod": "node scripts/build-apk.mjs prod",
-    "mobile:aab:prod": "node scripts/build-apk.mjs prod --aab",
+    "mobile:aab:prod": "node scripts/build-apk.mjs prod",
+    "mobile:release": "node scripts/build-apk.mjs prod --upload",
+    "mobile:play:upload": "node scripts/build-apk.mjs prod --upload-only",
     "mobile:version": "node scripts/mobile-version.mjs",
     "mobile:licences": "node scripts/generate-licences.mjs",
     "mobile:ios": "node scripts/build-ios.mjs"

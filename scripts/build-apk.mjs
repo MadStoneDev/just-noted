@@ -7,17 +7,27 @@
 //                             Turnstile test key; package com.madstonedev.justnoted.lan)
 //   npm run mobile:apk:prod   production: the standalone app. Works with no
 //                             PC, network or server; sign-in (optional) syncs
-//                             through https://justnoted.app/api/v1 once deployed
+//                             through https://justnoted.app/api/v1 once deployed.
+//                             Every production build makes both an APK (for
+//                             side-loading) and an Android App Bundle (.aab, for
+//                             Google Play) with one new build number. Same
+//                             signing (the upload key; Play re-signs).
+//                             (mobile:aab:prod is the same command.)
 //
-//   npm run mobile:aab:prod   production, as an Android App Bundle (.aab) for
-//                             Google Play (internal testing track and up).
-//                             Same signing (the upload key; Play re-signs).
+//   npm run mobile:release    a production build, then its .aab uploaded to
+//                             Google Play's Internal testing track with the
+//                             version's CHANGELOG lines as release notes
+//   npm run mobile:play:upload  upload this version's newest .aab only (after a
+//                             failed upload, say); no build
+//
+// Uploads use Gradle Play Publisher (plugins/with-play-publisher.js) and a
+// release-only service account: docs/mobile/play-release.md.
 //
 // Options: LAN_IP=192.168.x.y to pick the address yourself; APK_ABIS=arm64-v8a
 // for a smaller APK with only the architecture current phones use.
 //
 // Output: apps/mobile/build/apk/JustNoted-<variant>-<version>-b<build>.apk
-//         (or .aab with --aab)
+//         (and .aab for prod)
 // Signing: the upload key in ~/.justnoted/keystore/justnoted-release.jks (back
 // it up), with its passwords as JUSTNOTED_UPLOAD_* in ~/.gradle/gradle.properties.
 //
@@ -29,18 +39,21 @@ import os from "node:os";
 import path from "node:path";
 import dotenv from "dotenv";
 import { localStackEnv, ROOT } from "./local-stack-env.mjs";
-import { addChangelogLine, CHANGELOG, hasProdApk, localDate, nextBuildNumber, readAppVersion, versionSection } from "./lib/app-version.mjs";
+import { addChangelogLine, CHANGELOG, hasProdApk, localDate, nextBuildNumber, playReleaseNotes, readAppVersion, readBuildNumber, versionSection } from "./lib/app-version.mjs";
 
 const variant = process.argv[2];
-const aab = process.argv.includes("--aab");
+const upload = process.argv.includes("--upload");
+const uploadOnly = process.argv.includes("--upload-only");
 if (variant !== "lan" && variant !== "prod") {
-  console.error("usage: node scripts/build-apk.mjs lan|prod [--aab]");
+  console.error("usage: node scripts/build-apk.mjs lan|prod [--upload | --upload-only]");
   process.exit(2);
 }
-if (aab && variant !== "prod") {
-  console.error("an App Bundle is for Google Play: prod only");
+if ((upload || uploadOnly) && variant !== "prod") {
+  console.error("Google Play uploads are for prod only");
   process.exit(2);
 }
+// Every production build makes the App Bundle too (--aab is accepted for the old command).
+const aab = variant === "prod";
 const MOBILE = path.join(ROOT, "apps/mobile");
 const OUT_DIR = path.join(MOBILE, "build/apk");
 const UPLOAD_PROPS = ["STORE_FILE", "STORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD"].map((k) => `JUSTNOTED_UPLOAD_${k}`);
@@ -132,6 +145,59 @@ async function prodEnv() {
 // itself; plugins/with-release-signing.js points the release build at them and
 // refuses to build a release without them. Here we only check, to fail early.
 
+// ── 2b. The Google Play service account (outside the repo) ─────────────────
+// JUSTNOTED_PLAY_CREDENTIALS in ~/.gradle/gradle.properties: the JSON key of a
+// service account that may only release to testing tracks
+// (docs/mobile/play-release.md). Checked before any build work.
+
+function gradleProps() {
+  const file = path.join(os.homedir(), ".gradle/gradle.properties");
+  return fs.existsSync(file) ? dotenv.parse(fs.readFileSync(file, "utf8")) : {};
+}
+
+function checkPlayCredentials() {
+  const key = gradleProps().JUSTNOTED_PLAY_CREDENTIALS;
+  const how = "see docs/mobile/play-release.md";
+  if (!key) fail(`Google Play uploads aren't set up: add JUSTNOTED_PLAY_CREDENTIALS=<path to the service account's JSON key> to ~/.gradle/gradle.properties (${how})`);
+  const abs = path.resolve(key);
+  if (!fs.existsSync(abs)) fail(`JUSTNOTED_PLAY_CREDENTIALS (${abs}) doesn't exist (${how})`);
+  if (abs.startsWith(ROOT + path.sep)) fail(`the Play service account key must live outside the repo, not at ${abs} (${how})`);
+  try {
+    const j = JSON.parse(fs.readFileSync(abs, "utf8"));
+    if (j.type !== "service_account" || !j.client_email) fail(`${abs} isn't a service account JSON key (${how})`);
+    log(`Google Play: uploading as ${j.client_email}`);
+  } catch (e) {
+    fail(`couldn't read ${abs} as JSON: ${e.message}`);
+  }
+  if ((fs.statSync(abs).mode & 0o077) !== 0) log(`NOTE: ${abs} is readable by other users: chmod 600 it`);
+}
+
+/** Play's release notes for this version, where Gradle Play Publisher reads them (android/ must exist). */
+function writeReleaseNotes(version) {
+  const notes = playReleaseNotes(versionSection(fs.readFileSync(CHANGELOG, "utf8"), version));
+  if (!notes) fail(`apps/mobile/CHANGELOG.md has no change lines under ${version} for the release notes`);
+  const locale = process.env.PLAY_LOCALE || gradleProps().JUSTNOTED_PLAY_LOCALE || "en-US";
+  const dir = path.join(MOBILE, "android/app/src/main/play/release-notes", locale);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "internal.txt"), notes + "\n");
+  log(`release notes (${locale}, ${notes.length}/500 characters):\n${notes}`);
+}
+
+/** Upload one .aab to the internal track (android/ prebuilt for prod, with GPP). */
+function uploadBundle(file, version, build, env) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "justnoted-aab-"));
+  try {
+    fs.copyFileSync(file, path.join(dir, path.basename(file)));
+    writeReleaseNotes(version);
+    log(`uploading ${path.basename(file)} to Google Play (Internal testing)…`);
+    run("./gradlew", ["publishReleaseBundle", "--artifact-dir", dir], { cwd: path.join(MOBILE, "android"), env });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, `Uploaded to Google Play internal testing (build ${build}), ${localDate()}.`));
+  log(`build ${build} is on Google Play's Internal testing track: commit apps/mobile/CHANGELOG.md`);
+}
+
 function checkSigning() {
   const file = path.join(os.homedir(), ".gradle/gradle.properties");
   const props = fs.existsSync(file) ? dotenv.parse(fs.readFileSync(file, "utf8")) : {};
@@ -157,7 +223,7 @@ const version = readAppVersion();
 const changelog = fs.readFileSync(CHANGELOG, "utf8");
 const section = versionSection(changelog, version);
 if (section === null) fail(`apps/mobile/CHANGELOG.md has no ${version} heading: run npm run mobile:version patch (or minor)`);
-if (variant === "prod" && !aab && hasProdApk(section) && process.env.ALLOW_REBUILD !== "1") {
+if (variant === "prod" && !uploadOnly && hasProdApk(section) && process.env.ALLOW_REBUILD !== "1") {
   fail(`${version} already has a production APK. Every APK gets a new patch version: npm run mobile:version patch -- --note "what changed"`);
 }
 
@@ -169,9 +235,34 @@ function headCommit() {
   return sha ? `${sha}${dirty.length ? "+" : ""}` : "unknown";
 }
 
+if (upload || uploadOnly) checkPlayCredentials();
 const backend = variant === "lan" ? lanEnv() : await prodEnv();
-checkSigning();
+if (!uploadOnly) checkSigning();
 const commit = headCommit();
+
+if (uploadOnly) {
+  // This version's newest bundle, as built (its build number is inside it).
+  const re = new RegExp(`^JustNoted-prod-${version.replace(/\./g, "\\.")}-b(\\d+)\\.aab$`);
+  const found = (fs.existsSync(OUT_DIR) ? fs.readdirSync(OUT_DIR) : [])
+    .map((f) => ({ f, b: Number(re.exec(f)?.[1]) }))
+    .filter((x) => x.b)
+    .sort((a, b) => b.b - a.b)[0];
+  if (!found) fail(`no App Bundle for ${version} in ${OUT_DIR}: build one with npm run mobile:release (or mobile:apk:prod)`);
+  if (found.b !== readBuildNumber()) log(`NOTE: uploading build ${found.b}; the newest build number is ${readBuildNumber()}`);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("EXPO_PUBLIC_")));
+  Object.assign(env, backend, { EXPO_NO_DOTENV: "1", NODE_ENV: "production", EXPO_NO_GIT_STATUS: "1", APP_COMMIT: commit });
+  run("npx", ["expo", "prebuild", "-p", "android", "--clean", "--no-install"], { cwd: MOBILE, env });
+  try {
+    uploadBundle(path.join(OUT_DIR, found.f), version, found.b, env);
+  } finally {
+    log("restoring android/ for the dev build");
+    const devEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("EXPO_PUBLIC_") && k !== "APP_VARIANT"));
+    devEnv.EXPO_NO_GIT_STATUS = "1";
+    spawnSync("npx", ["expo", "prebuild", "-p", "android", "--clean", "--no-install"], { cwd: MOBILE, env: devEnv, stdio: "inherit" });
+  }
+  process.exit(0);
+}
+
 const build = nextBuildNumber();
 log(`version ${version} (build ${build}) · commit ${commit}`);
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("EXPO_PUBLIC_")));
@@ -189,18 +280,20 @@ try {
   // All four CPU architectures by default (~110 MB). APK_ABIS=arm64-v8a builds
   // just what current phones use: much smaller and faster to build.
   const abis = process.env.APK_ABIS ? [`-PreactNativeArchitectures=${process.env.APK_ABIS}`] : [];
-  run("./gradlew", [aab ? "bundleRelease" : "assembleRelease", ...abis], { cwd: path.join(MOBILE, "android"), env });
+  // One Gradle run, one build number: the APK and (prod) the bundle.
+  run("./gradlew", ["assembleRelease", ...(aab ? ["bundleRelease"] : []), ...abis], { cwd: path.join(MOBILE, "android"), env });
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  const out = path.join(OUT_DIR, `JustNoted-${variant}-${version}-b${build}.${aab ? "aab" : "apk"}`);
-  fs.copyFileSync(
-    path.join(MOBILE, aab ? "android/app/build/outputs/bundle/release/app-release.aab" : "android/app/build/outputs/apk/release/app-release.apk"),
-    out,
-  );
-  const what = aab ? `Android App Bundle build ${build} (${variant}, for Google Play)` : `Android APK build ${build} (${variant})`;
-  fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, `${what} from ${commit}, ${localDate()}.`));
-  log(`${aab ? "AAB" : "APK"}: ${out}`);
+  const base = path.join(OUT_DIR, `JustNoted-${variant}-${version}-b${build}`);
+  fs.copyFileSync(path.join(MOBILE, "android/app/build/outputs/apk/release/app-release.apk"), `${base}.apk`);
+  if (aab) fs.copyFileSync(path.join(MOBILE, "android/app/build/outputs/bundle/release/app-release.aab"), `${base}.aab`);
+  const what = aab ? `Android build ${build} (${variant}) from ${commit}, ${localDate()}: APK and App Bundle.` : `Android APK build ${build} (${variant}) from ${commit}, ${localDate()}.`;
+  fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, what));
+  const win = (f) => `\\\\wsl.localhost\\${process.env.WSL_DISTRO_NAME || "Ubuntu"}${f.replace(/\//g, "\\")}`;
+  log(`APK: ${base}.apk`);
+  log(`Windows path: ${win(`${base}.apk`)}`);
+  if (aab) log(`AAB: ${base}.aab`);
+  if (upload) uploadBundle(`${base}.aab`, version, build, env);
   log(`version ${version} (build ${build}): commit apps/mobile/build-number.json and CHANGELOG.md`);
-  log(`Windows path: \\\\wsl.localhost\\${process.env.WSL_DISTRO_NAME || "Ubuntu"}${out.replace(/\//g, "\\")}`);
 } finally {
   // Put android/ back to the dev build's config, so `npm run mobile:android`
   // keeps building the dev client (com.madstonedev.justnoted).

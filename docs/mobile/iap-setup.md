@@ -106,8 +106,8 @@ Without the key a build works normally and the Scribe screen says buying isn't a
 14. **Coolify**: set `IAP_ANDROID=1` and `REVENUECAT_ALLOW_SANDBOX=1`, restart. Check
     `curl https://justnoted.app/api/v1/config` shows `"android":true`.
 15. **A build with the key**: after step 12, build the next APK (`npm run mobile:version patch` then
-    `npm run mobile:apk:prod`, or ask Claude). Install it (or the internal-testing release made from the
-    next `npm run mobile:aab:prod`) on a phone signed into a license-tester Google account, and run the
+    `npm run mobile:apk:prod`, or ask Claude). Install it (or the internal-testing release from
+    `npm run mobile:release`, see play-release.md) on a phone signed into a license-tester Google account, and run the
     phone test list.
 
 ### E. Apple (can run alongside B–D; iOS buying is tested in milestone (g))

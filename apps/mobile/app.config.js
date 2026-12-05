@@ -6,6 +6,8 @@
 //   prod     the standalone production APK: com.madstonedev.justnoted
 // Every variant gets the release-signing plugin: release builds are signed
 // with the upload key from ~/.gradle/gradle.properties (JUSTNOTED_UPLOAD_*).
+// prod also gets Gradle Play Publisher (plugins/with-play-publisher.js), for
+// `npm run mobile:play:upload` (docs/mobile/play-release.md).
 //
 // Version (docs/mobile/PLAN.md "Versions"): one source of truth each.
 //   version      apps/mobile/package.json (npm run mobile:version)
@@ -49,5 +51,6 @@ module.exports = ({ config }) => {
       plugins,
     };
   }
+  if (variant === "prod") plugins.push("./plugins/with-play-publisher");
   return { ...versioned, plugins };
 };

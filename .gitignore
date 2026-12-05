@@ -52,3 +52,8 @@ next-env.d.ts
 /blob-report/
 /e2e/.auth/
 .env.e2e
+
+# Google Play / Cloud service account keys never go in git (docs/mobile/play-release.md)
+*play-release*.json
+*service-account*.json
+*serviceaccount*.json

@@ -77,7 +77,39 @@ export function versionSection(text, version) {
 
 /** Was a production APK already built for this version? (One per version: the next gets a new patch.) */
 export function hasProdApk(section) {
-  return /^- Android APK build \d+ \(prod\)/m.test(section ?? "");
+  // "Android APK build N (prod)" (to 0.5.3), "Android build N (prod): APK and App Bundle" since.
+  return /^- Android (APK )?build \d+ \(prod\)/m.test(section ?? "");
+}
+
+/** A build or upload record line, not a change people would read about. */
+const RECORD_LINE = /^(Android|iOS)\b.*\bbuild \d+|^Uploaded to Google Play/;
+
+/** Google Play's limit for a release's notes, per language. */
+export const PLAY_NOTES_MAX = 500;
+
+/**
+ * The version's CHANGELOG lines as Google Play release notes: its change
+ * bullets (not the build and upload records), whole lines only, within
+ * Play's 500 characters (an ellipsis line when some had to go).
+ */
+export function playReleaseNotes(section, max = PLAY_NOTES_MAX) {
+  const lines = (section ?? "")
+    .split("\n")
+    .map((l) => /^- (.*)$/.exec(l.trim())?.[1]?.trim())
+    .filter((l) => l && !RECORD_LINE.test(l))
+    .map((l) => `• ${l}`);
+  const more = "• …and smaller fixes.";
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const next = [...out, lines[i]].join("\n");
+    const room = i < lines.length - 1 ? max - more.length - 1 : max;
+    if (next.length > room) {
+      if (!out.length) return lines[i].slice(0, max - 1) + "…";
+      return [...out, more].join("\n");
+    }
+    out.push(lines[i]);
+  }
+  return out.join("\n");
 }
 
 export function readAppVersion() {
