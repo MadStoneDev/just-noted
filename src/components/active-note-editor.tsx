@@ -9,7 +9,7 @@ import { bootOnOpen } from "@/utils/startup-pref";
 import type { OnOpen } from "@justnoted/core";
 
 import LazyTextBlock from "@/components/lazy-text-block";
-import type { CollabEditorConfig } from "@/components/editor/milkdown-editor";
+import type { CollabEditorConfig, EditorFlush } from "@/components/editor/milkdown-editor";
 import { createClient } from "@/utils/supabase/client";
 import { sharingOperation } from "@/app/actions/sharing";
 import { saveCollabDoc } from "@/app/actions/collabActions";
@@ -545,7 +545,15 @@ export function NoteEditor({
     // the plain editor that remounts shows the latest text.
     const exitCollab = () => {
       if (collabConfigRef.current && collabConfigRef.current.roomKey === note.id) {
-        if (!noteChanged) flushSaveRef.current();
+        if (!noteChanged) {
+          // The live editor is about to be replaced by a plain one seeded from
+          // `content`. Its last keystrokes are still in its change debounce (the
+          // doc normally saves them): take them now, or they vanish with it.
+          editorFlushRef.current?.({ live: true });
+          flushSaveRef.current();
+          // Typing carries on in the plain editor.
+          if (document.activeElement?.closest(".ProseMirror")) useNotesStore.getState().requestEditorFocus(note.id);
+        }
         setCollabConfig(null);
         titleSyncRef.current = null;
       }
@@ -933,7 +941,7 @@ export function NoteEditor({
   // The editor's synchronous flush (LazyTextBlock → Milkdown). Run before every
   // save-on-leave so keystrokes still inside the editor's ~300ms of change
   // debouncing reach handleContentChange instead of dying with the editor.
-  const editorFlushRef = useRef<(() => void) | null>(null);
+  const editorFlushRef = useRef<EditorFlush | null>(null);
   const { debouncedSave, flushSave, cancelSave, setLatestContent, isDirty } = useAutoSave(
     content,
     saveContent,

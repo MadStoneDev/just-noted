@@ -15,6 +15,7 @@ import { SkeletonText } from "@/components/ds/skeleton";
 import type { ContentFormat } from "@/types/combined-notes";
 
 const MilkdownEditor = lazy(() => import("./editor/milkdown-editor"));
+import type { EditorFlush } from "./editor/milkdown-editor";
 
 interface Props {
   noteId?: string;
@@ -29,7 +30,7 @@ interface Props {
   isCollapsed?: boolean;
   readOnly?: boolean;
   /** Filled with a synchronous flush of any pending (debounced) change. */
-  flushRef?: React.MutableRefObject<(() => void) | null>;
+  flushRef?: React.MutableRefObject<EditorFlush | null>;
   [key: string]: any;
 }
 
@@ -142,11 +143,11 @@ export default function LazyTextBlock({
   // Synchronous flush for the parent (see MilkdownEditor's flushRef): pull any
   // change the editor's debounce still holds, then deliver our own pending
   // 100ms change now instead of letting an unmount drop it.
-  const editorFlushRef = useRef<(() => void) | null>(null);
+  const editorFlushRef = useRef<EditorFlush | null>(null);
   useEffect(() => {
     if (!flushRef) return;
-    flushRef.current = () => {
-      editorFlushRef.current?.();
+    flushRef.current = (opts) => {
+      editorFlushRef.current?.(opts);
       if (changeTimeoutRef.current) {
         clearTimeout(changeTimeoutRef.current);
         changeTimeoutRef.current = null;

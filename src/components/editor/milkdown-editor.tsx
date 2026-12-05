@@ -103,7 +103,7 @@ interface MilkdownEditorProps {
    * 200ms, so without this the last keystrokes before an unmount (note switch,
    * new note, tab close) fired into a destroyed editor and were lost.
    */
-  flushRef?: React.MutableRefObject<(() => void) | null>;
+  flushRef?: React.MutableRefObject<EditorFlush | null>;
   onFocus?: () => void;
   onBlur?: () => void;
   placeholder?: string;
@@ -122,6 +122,14 @@ interface MilkdownEditorProps {
    */
   collab?: CollabEditorConfig;
 }
+
+/**
+ * Push any change still inside the editor's debounce through onChange now.
+ * `live`: also while bound to a collab doc (normally a no-op there, the doc
+ * saves itself): the host is about to leave collaboration and replace this
+ * editor with a plain one seeded from the text it last heard.
+ */
+export type EditorFlush = (opts?: { live?: boolean }) => void;
 
 export interface CollabEditorConfig {
   roomKey: string;
@@ -329,9 +337,9 @@ function MilkdownEditorInner({
   // deliberately ignores) would otherwise be flushed as if they were local edits.
   useEffect(() => {
     if (!flushRef) return;
-    flushRef.current = () => {
+    flushRef.current = (opts) => {
       // Once bound to the doc, the doc has its own persistence (above).
-      if (collabEnabled && collabReadyRef.current) return;
+      if (collabEnabled && collabReadyRef.current && !opts?.live) return;
       try {
         get()?.action((ctx) => {
           const doc = ctx.get(editorViewCtx).state.doc;

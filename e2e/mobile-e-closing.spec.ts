@@ -188,6 +188,13 @@ test.describe("chat quotes between the phone and the web", () => {
       expect((await api(tb, "POST", `/notes/${id}/chat`, { body: "about this bit", anchor })).status).toBe(200);
 
       // The owner, on the web: open the note and the chat, tap the quote.
+      // Its doc load is held back: the quote is tapped before the editor is
+      // live (as on a busy machine, which is what made this test flaky) and
+      // must wait for it rather than say the quote has gone.
+      await page.route(/\/api\/collab\?/, async (route) => {
+        await new Promise((r) => setTimeout(r, 4000));
+        await route.continue();
+      });
       await signIn(page, a);
       await page.goto(`${BASE_URL}/`);
       await page.locator(`[data-note-card="${id}"]`).click();

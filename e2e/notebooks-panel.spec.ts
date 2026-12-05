@@ -79,8 +79,10 @@ test.describe("notebooks panel and excerpts (web)", () => {
     const work = rows.filter({ hasText: "Work e2e" });
     await expect(work).toContainText("1 note");
     const name = work.getByText("Work e2e", { exact: true });
-    expect(await name.evaluate((el) => Number(getComputedStyle(el).fontWeight))).toBeGreaterThanOrEqual(600);
-    expect(await work.evaluate((el) => getComputedStyle(el).borderBottomStyle)).toBe("solid");
+    // Polled: the list re-renders once the server's copy lands, and a style
+    // read from a row that was just replaced comes back empty.
+    await expect.poll(() => name.evaluate((el) => Number(getComputedStyle(el).fontWeight))).toBeGreaterThanOrEqual(600);
+    await expect.poll(() => work.evaluate((el) => getComputedStyle(el).borderBottomStyle)).toBe("solid");
     await expect(rows.filter({ hasText: "Diary e2e" }).getByLabel("Private")).toBeVisible();
 
     // The chevron expands Work's section.

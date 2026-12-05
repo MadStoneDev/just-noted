@@ -127,6 +127,37 @@ test.describe("the stored doc across unshare and background writes", () => {
     await other.close();
   });
 
+  test("typing while the note leaves live editing (unshare) keeps every keystroke", async ({ page }) => {
+    // The owner's editor is replaced by a plain one when the last editor is
+    // removed. Text still in the live editor's change debounce, and keys typed
+    // after the swap, used to be lost (the cause of the test above failing
+    // under load). Type slowly through the swap so it lands mid-word.
+    const [a, b] = seededAccounts();
+    const { id } = await makeSharedNote(a, b);
+    await signIn(page, a);
+    await openAsOwner(page, id);
+    await expect.poll(async () => (await serverNote(id)).doc ?? "", { timeout: 20_000 }).toContain(SHARED_BODY);
+    await page.evaluate(() => {
+      (window as any).__swaps = 0;
+      let el = document.querySelector(".ProseMirror");
+      setInterval(() => {
+        const now = document.querySelector(".ProseMirror");
+        if (now !== el) { el = now; (window as any).__swaps++; }
+      }, 20);
+    });
+    await page.getByRole("button", { name: "Share note" }).click();
+    await page.getByRole("button", { name: `Remove @${b.handle}` }).click();
+    await page.keyboard.press("Escape");
+    await editorIn(page).click();
+    await page.keyboard.press("Control+End");
+    const marker = `through-the-swap-${Date.now()}`;
+    await page.keyboard.type(` ${marker}`, { delay: 80 });
+    expect(await page.evaluate(() => (window as any).__swaps), "the editor was swapped while typing").toBeGreaterThan(0);
+    await expect(editorIn(page)).toContainText(marker);
+    await expect.poll(async () => (await serverNote(id)).content, { timeout: 20_000 }).toContain(`${SHARED_BODY} ${marker}`);
+    await expect.poll(() => storedDoc(id), { timeout: 15_000 }).toBeNull();
+  });
+
   test("a doc the content was saved past without it is discarded on load", async ({ page, context }) => {
     const [a, b] = seededAccounts();
     const { id, shortcode } = await makeSharedNote(a, b);
