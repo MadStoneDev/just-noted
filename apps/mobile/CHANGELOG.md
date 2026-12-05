@@ -10,6 +10,7 @@ adds a heading here; each APK build adds its line.
 - Sheets and dialogs with a text field (Share, tags, notebooks, chat, link, prompts, roadmap) move up with the keyboard instead of going under it.
 - Renaming a shared note shows at once for everyone in it (phone and web), in the title and the notes lists; a collaborator's edit no longer puts back the old title.
 - New app icon, adaptive icon and splash screen from the JustNoted brand mark.
+- Android APK build 9 (prod) from 5101026, 2026-12-05.
 
 ## 0.5.2 (2026-12-05)
 
