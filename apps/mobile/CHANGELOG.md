@@ -14,6 +14,7 @@ adds a heading here; each APK build adds its line.
 - About: Terms of service opens the website's terms; Open-source licences lists every package the app is built with.
 - Crash reporting (Sentry) when the build carries a DSN; the Testing menu can send a test error or crash the app.
 - The JustNoted icon and splash screen replace Expo's placeholder art.
+- Android APK build 8 (prod) from 8448d16, 2026-12-05.
 
 ## 0.5.1 (2026-12-05)
 
