@@ -7,7 +7,7 @@ import React, { useEffect, useState } from "react";
 import { ON_OPEN_OPTIONS, ON_OPEN_TITLE, type OnOpen } from "@justnoted/core";
 import { getUserSettings, updateStartupPref } from "@/app/actions/userSettingsActions";
 import { currentAccount } from "@/utils/account-place";
-import { writeOnOpenMirror } from "@/utils/startup-pref";
+import { readPendingOnOpen, setPendingOnOpen, writeOnOpenMirror } from "@/utils/startup-pref";
 import { useToast } from "@/components/ui/toast";
 
 export default function StartupPrefSection() {
@@ -24,8 +24,10 @@ export default function StartupPrefSection() {
       getUserSettings()
         .then((s) => {
           if (!alive) return;
-          setValue(s.startup.onOpen);
-          writeOnOpenMirror(a, s.startup.onOpen);
+          // A choice made here that hasn't reached the server yet is the current one.
+          const v = readPendingOnOpen(a) ?? s.startup.onOpen;
+          setValue(v);
+          writeOnOpenMirror(a, v);
         })
         .catch(() => alive && setValue("last"));
     });
@@ -40,8 +42,12 @@ export default function StartupPrefSection() {
     if (v === value) return;
     const before = value;
     setValue(v);
-    if (account) writeOnOpenMirror(account, v);
+    if (account) {
+      writeOnOpenMirror(account, v);
+      setPendingOnOpen(account, v); // until the server confirms (see startup-pref.ts)
+    }
     const r = await updateStartupPref(v).catch(() => ({ success: false }));
+    if (account && readPendingOnOpen(account) === v) setPendingOnOpen(account, null);
     if (!r.success) {
       setValue(before);
       if (account && before) writeOnOpenMirror(account, before);

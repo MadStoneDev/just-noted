@@ -94,6 +94,7 @@ import TagPicker from "@/components/tag-picker";
 import NotePicker from "@/components/notes/note-picker";
 import { TitleSync } from "@justnoted/editor-web/title-sync";
 import { announceNoteTitle } from "@/utils/note-title-event";
+import { holdKeysForSwap, replayHeldKeys } from "@/utils/swap-keys";
 
 interface ActiveNoteEditorProps {
   userId: string;
@@ -549,10 +550,15 @@ export function NoteEditor({
           // The live editor is about to be replaced by a plain one seeded from
           // `content`. Its last keystrokes are still in its change debounce (the
           // doc normally saves them): take them now, or they vanish with it.
+          const typing = !!document.activeElement?.closest(".ProseMirror");
           editorFlushRef.current?.({ live: true });
           flushSaveRef.current();
-          // Typing carries on in the plain editor.
-          if (document.activeElement?.closest(".ProseMirror")) useNotesStore.getState().requestEditorFocus(note.id);
+          // Typing carries on in the plain editor: keys pressed until it has
+          // focus are held and typed into it (utils/swap-keys).
+          if (typing) {
+            holdKeysForSwap();
+            useNotesStore.getState().requestEditorFocus(note.id);
+          }
         }
         setCollabConfig(null);
         titleSyncRef.current = null;
@@ -1507,9 +1513,12 @@ export function NoteEditor({
           sel.removeAllRanges();
           sel.addRange(range);
         }
+        // Keys typed while the editor was being swapped (leaving collaboration).
+        replayHeldKeys();
         return;
       }
-      if (tries++ < 30) requestAnimationFrame(tryFocus);
+      // (A remount after leaving collaboration loads the editor afresh: give it time.)
+      if (tries++ < 120) requestAnimationFrame(tryFocus);
       else done();
     };
     requestAnimationFrame(tryFocus);
