@@ -44,6 +44,12 @@ const LIST = (status: string) => `[data-testid="roadmap-list-${status}"]`;
 const STRIP = '[data-testid="roadmap"] [role="tablist"] + div';
 const ALL = ["under_review", "planned", "in_progress", "shipped"];
 
+/** The tab bar hasn't moved: same box within a pixel (sub-pixel rounding on phones). */
+function sameBox(a: { x: number; y: number; width: number; height: number } | null, b: { x: number; y: number; width: number; height: number } | null) {
+  expect(a && b).toBeTruthy();
+  for (const k of ["x", "y", "width", "height"] as const) expect(Math.abs(a![k] - b![k])).toBeLessThanOrEqual(1);
+}
+
 async function openRoadmap(page: Page) {
   await page.goto("/roadmap");
   await page.getByRole("heading", { name: "Roadmap" }).first().waitFor();
@@ -55,8 +61,9 @@ async function pageScrolls(page: Page) {
   return page.evaluate(() => {
     const root = document.querySelector('[data-testid="roadmap"]') as HTMLElement;
     return {
-      doc: document.scrollingElement!.scrollHeight > window.innerHeight + 1,
-      root: root.scrollHeight > root.clientHeight + 1,
+      // 2 px slack: Chromium's mobile emulation rounds sub-pixel layout either way.
+      doc: document.scrollingElement!.scrollHeight > window.innerHeight + 2,
+      root: root.scrollHeight > root.clientHeight + 2,
     };
   });
 }
@@ -172,13 +179,13 @@ test.describe("roadmap — phone", () => {
     await expect(page.getByRole("tab", { name: /Shipped/ })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tabpanel", { name: /Shipped/ })).toBeInViewport({ ratio: 0.9 });
     await expect(page.locator(LIST("shipped")).getByText(titleOf("shipped"), { exact: true })).toBeAttached();
-    expect(await page.getByRole("tablist").boundingBox()).toEqual(barBefore); // no layout shift
+    sameBox(await page.getByRole("tablist").boundingBox(), barBefore); // no layout shift
 
     // The list scrolls vertically on its own; the tab bar stays put.
     const shipped = page.locator(LIST("shipped"));
     await shipped.evaluate((el) => el.scrollBy(0, 400));
     await expect.poll(() => shipped.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    expect(await page.getByRole("tablist").boundingBox()).toEqual(barBefore);
+    sameBox(await page.getByRole("tablist").boundingBox(), barBefore);
 
     // Swipe (scroll the strip) → active tab follows.
     await page.locator(STRIP).evaluate((el) => el.scrollTo({ left: 0 }));
@@ -213,6 +220,7 @@ test.describe("roadmap — phone", () => {
     // The strip may still be settling (snap / smooth scroll): wait for it.
     await expect.poll(() => scrollLeft(page)).toBe(0);
     await page.getByRole("tab", { name: /Shipped/ }).click();
-    expect(await scrollLeft(page)).toBe(3 * width);
+    // Read at once (a smooth scroll would still be far off); within 2 px of the snap point.
+    expect(Math.abs((await scrollLeft(page)) - 3 * width)).toBeLessThanOrEqual(2);
   });
 });

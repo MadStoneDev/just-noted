@@ -39,7 +39,8 @@ test.describe("when I open JustNoted (web)", () => {
   test("reopens the last note by default; Start fresh opens nothing; saved to the account", async ({ page }) => {
     await signIn(page, acc!);
     await page.goto("/");
-    await expect(page.getByText("Reopen me").first()).toBeVisible();
+    // The note opens in the editor (not just its preview in the sidebar).
+    await expect(page.locator(".ProseMirror").first()).toContainText("Reopen me");
 
     await page.goto("/settings");
     // The cookie banner sits over the lower half of Settings.
@@ -59,13 +60,13 @@ test.describe("when I open JustNoted (web)", () => {
 
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Nothing open yet" })).toBeVisible();
-    await expect(page.getByText("Reopen me")).toHaveCount(0);
+    await expect(page.locator(".ProseMirror")).toHaveCount(0);
 
     // Opening a note still works, and switching back restores reopening.
     await page.goto("/settings");
     await page.getByTestId("startup-pref").getByRole("radio", { name: /Reopen my last note/ }).click();
     await expect(page.getByTestId("startup-pref").getByRole("radio", { name: /Reopen my last note/ })).toHaveAttribute("aria-checked", "true");
     await page.goto("/");
-    await expect(page.getByText("Reopen me").first()).toBeVisible();
+    await expect(page.locator(".ProseMirror").first()).toContainText("Reopen me");
   });
 });
