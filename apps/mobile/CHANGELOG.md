@@ -8,6 +8,12 @@ adds a heading here; each APK build adds its line.
 ## 0.5.2 (2026-12-05)
 
 - Notebook covers (colours, gradients, photos, your own), word goals, and selecting several notes to move, tag, pin or delete
+- Settings › Appearance › When I open JustNoted: reopen my last note, or start fresh. Saved to your account, so the website does the same.
+- Swiping right on the "Select a note" screen opens the drawer; its message is centred above the navigation bar.
+- Settings › Account › Delete account (with a warning for store subscriptions); a scheduled deletion can be restored by signing in.
+- About: Terms of service opens the website's terms; Open-source licences lists every package the app is built with.
+- Crash reporting (Sentry) when the build carries a DSN; the Testing menu can send a test error or crash the app.
+- The JustNoted icon and splash screen replace Expo's placeholder art.
 
 ## 0.5.1 (2026-12-05)
 
