@@ -5,6 +5,12 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.3 (2026-12-05)
+
+- Sheets and dialogs with a text field (Share, tags, notebooks, chat, link, prompts, roadmap) move up with the keyboard instead of going under it.
+- Renaming a shared note shows at once for everyone in it (phone and web), in the title and the notes lists; a collaborator's edit no longer puts back the old title.
+- New app icon, adaptive icon and splash screen from the JustNoted brand mark.
+
 ## 0.5.2 (2026-12-05)
 
 - Notebook covers (colours, gradients, photos, your own), word goals, and selecting several notes to move, tag, pin or delete
