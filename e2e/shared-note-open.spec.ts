@@ -2,13 +2,17 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures/no-conflicts";
 import { seededAccounts, seedState, signIn } from "./fixtures/auth";
 import { adminClient } from "./fixtures/admin";
+import { makeSharedNote, SHARED_BODY } from "./fixtures/collab";
 
 // Opening a shared note you can access:
 //   - never shows "Can't access note" on the way in: a page load at its /n/
 //     link (even with another note remembered as the last shared one, here
 //     another account's on this device), and a reload at "/" that restores it;
 //   - from a "Note shared with you" notification: the rail and sidebar switch
-//     to Shared, the note opens and its row (and only its row) is highlighted.
+//     to Shared, the note opens and its row (and only its row) is highlighted;
+//   - from its /n/ link, then the rail's Shared: the list loads even when the
+//     server is slow. Shared pushes "/", and Next.js never answers a server
+//     action that a navigation overtakes, so the list used to spin forever.
 
 const BASE_URL = process.env.E2E_BASE_URL || "http://localhost:3050";
 
@@ -23,6 +27,27 @@ async function watchForAccessError(page: Page) {
   });
 }
 const accessErrorSeen = (page: Page) => page.evaluate(() => (window as any).__accessErrorSeen as boolean);
+
+test("after opening a /n/ link, the Shared list loads even when the server is slow", async ({ page }) => {
+  test.skip(seededAccounts().length < 2, "needs 2 seeded accounts");
+  const [a, b] = seededAccounts();
+  const { shortcode, title } = await makeSharedNote(a, b);
+  await signIn(page, b);
+  await page.goto(`${BASE_URL}/n/${shortcode}`);
+  const view = page.locator('main[aria-label="Shared note"]');
+  await expect(view.locator(".ProseMirror").first()).toContainText(SHARED_BODY);
+  // Every server action now takes 1.5 s, so some are still out when Shared
+  // navigates, and the list's own fetch is queued behind them.
+  await page.route("**/*", async (route) => {
+    const r = route.request();
+    if (r.method() === "POST" && r.headers()["next-action"]) await new Promise((res) => setTimeout(res, 1500));
+    await route.fallback();
+  });
+  await page.getByRole("button", { name: "Shared", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Shared", level: 2 })).toBeVisible();
+  await expect(page.locator("h3", { hasText: title })).toBeVisible({ timeout: 20_000 });
+  await expect(view.locator(".ProseMirror").first()).toContainText(SHARED_BODY);
+});
 
 test.describe("shared note open", () => {
   test.skip(() => !seedState()?.sharedNote, "needs the seeded A→B share");

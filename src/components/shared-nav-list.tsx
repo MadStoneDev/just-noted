@@ -20,6 +20,7 @@ import { isSharedItemActive, sharedTabFor } from "@/utils/shared-active";
 import { useNotesStore } from "@/stores/notes-store";
 import TagPicker from "@/components/tag-picker";
 import { NOTE_TITLE_EVENT, withNoteTitle, type NoteTitleDetail } from "@/utils/note-title-event";
+import { useRetryAfterNavigation } from "@/hooks/use-retry-after-navigation";
 import {
   IconLoader2,
   IconWorld,
@@ -112,14 +113,25 @@ export default function SharedNavList({ onOpen, onOpenOwned, activeShortcode, ac
   const tags = useNotesStore((s) => s.tags);
   const tagById = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
 
+  // Only the latest load may set state (a reload can overtake an earlier one).
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
-    const [withMe, byMe] = await Promise.all([getSharedWithMe(), getSharedByMe()]);
-    setItems([...(withMe.success ? withMe.notes : []), ...(byMe.success ? byMe.notes : [])]);
-    setLoading(false);
+    try {
+      const [withMe, byMe] = await Promise.all([getSharedWithMe(), getSharedByMe()]);
+      if (seq !== loadSeq.current) return;
+      setItems([...(withMe.success ? withMe.notes : []), ...(byMe.success ? byMe.notes : [])]);
+    } catch {
+      // Keep what's listed; the spinner must not stay up.
+    } finally {
+      if (seq === loadSeq.current) setLoading(false);
+    }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  // A navigation while the list loads leaves its fetch unanswered: load again.
+  useRetryAfterNavigation(loading, load);
 
   // A renamed note (here, or a collaborator's rename arriving live) shows its new title at once.
   useEffect(() => {

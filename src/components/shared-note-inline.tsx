@@ -22,6 +22,7 @@ import type { NoteViewModel, NoteCaps, NoteOps } from "@/components/note-view/ty
 import { formatDate } from "@/utils/format-date";
 import { TitleSync } from "@justnoted/editor-web/title-sync";
 import { announceNoteTitle } from "@/utils/note-title-event";
+import { useRetryAfterNavigation } from "@/hooks/use-retry-after-navigation";
 
 interface SharedNoteInlineProps {
   shortcode: string;
@@ -108,8 +109,10 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
   // let the earlier response land last: its "no access" (or a request the
   // navigation aborted) showed "Can't access note" over a note you can open.
   const fetchSeq = useRef(0);
+  const lastPwRef = useRef<string | null>(null);
   const fetchNote = async (pw?: string | null) => {
     const seq = ++fetchSeq.current;
+    lastPwRef.current = pw ?? null;
     const current = () => seq === fetchSeq.current;
     setLoading(true);
 
@@ -194,6 +197,8 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
     fetchNote();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shortcode]);
+  // A navigation while the note loads leaves its fetch unanswered: fetch again.
+  useRetryAfterNavigation(loading, () => fetchNote(lastPwRef.current));
 
   // Debounced autosave for editable shared notes.
   const scheduleSave = useCallback(

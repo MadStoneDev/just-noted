@@ -23,14 +23,13 @@ async function openAsOwner(page: Page, id: string) {
   return page.locator("textarea[data-note-title]");
 }
 
-/** B opens it from their Shared list, as in the app (the list then shows it too). */
+/** B opens it from its /n/ link, then shows their Shared list (which lists it). */
 async function openAsRecipient(page: Page, shortcode: string, title: string) {
-  await page.goto(`${BASE_URL}/`);
-  await showSharedList(page);
-  await page.locator("h3", { hasText: title }).click({ timeout: 30_000 });
+  await page.goto(`${BASE_URL}/n/${shortcode}`);
   const view = page.locator('main[aria-label="Shared note"]');
   await expect(editorIn(view)).toContainText(SHARED_BODY);
-  void shortcode;
+  await showSharedList(page);
+  await expect(page.locator("h3", { hasText: title })).toBeVisible();
   return { view, title: view.locator("textarea").first() };
 }
 
