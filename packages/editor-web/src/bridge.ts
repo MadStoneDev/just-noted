@@ -14,7 +14,7 @@
 import type { ActiveState } from "./active-state";
 
 /** Bump when a message changes shape. The app refuses a bundle with another version. */
-export const BRIDGE_VERSION = 5;
+export const BRIDGE_VERSION = 6;
 
 export interface EditorTheme {
   scheme: "light" | "dark";
@@ -91,6 +91,12 @@ export interface CollabConfig {
    * conflict-checked) or lock (a recipient).
    */
   editableWhileUnavailable: boolean;
+  /**
+   * The note's title as the app shows it: kept in step live with the room
+   * (title-sync.ts). The app reports renames with `title`; the editor reports
+   * a peer's with `title`.
+   */
+  title?: string;
 }
 
 /** A chat message's quote of the note: Yjs relative positions (base64) and the quoted text (the web's NoteAnchor). */
@@ -131,6 +137,8 @@ export type ToEditor =
   | { type: "captureAnchor"; noteId: string; requestId: string }
   /** Chat: select and scroll to a quote (answered with `anchorShown`). */
   | { type: "showAnchor"; noteId: string; requestId: string; anchor: ChatAnchor }
+  /** Live collaboration: this person renamed the note (sent as they type). */
+  | { type: "title"; noteId: string; title: string }
   | { type: "command"; noteId: string; command: FormatCommand }
   | { type: "flush"; noteId: string; requestId: string }
   | { type: "theme"; theme: EditorTheme }
@@ -178,6 +186,8 @@ export type FromEditor =
   | { type: "anchorShown"; noteId: string; requestId: string; ok: boolean }
   /** The answer to `exportHtml`: the note's body as HTML (null: not that note). */
   | { type: "html"; noteId: string; requestId: string; html: string | null }
+  /** Live collaboration: someone else in the room renamed the note (they save it): show it. */
+  | { type: "title"; noteId: string; title: string }
   /** Collaboration status: binding, bound (live), or the doc can't be loaded (retrying). */
   | { type: "collabState"; noteId: string; state: "connecting" | "ready" | "unavailable" }
   /**
@@ -222,6 +232,7 @@ const FROM_TYPES = new Set([
   "collabLoad",
   "collabSave",
   "collabState",
+  "title",
   "html",
   "anchor",
   "anchorShown",

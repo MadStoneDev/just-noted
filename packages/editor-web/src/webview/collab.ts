@@ -37,6 +37,7 @@ import type { ChatAnchor, CollabConfig } from "../bridge";
 import { collabDocIsBlank, COLLAB_FRAGMENT } from "../collab-doc";
 import { seedCollabDoc } from "../collab-seed";
 import { YjsRealtimeProvider, type RealtimeLike } from "../yjs-provider";
+import { TitleSync } from "../title-sync";
 
 export type CollabLoadAnswer = { ok: true; state: string | null; localStates: string[] } | { ok: false };
 
@@ -50,6 +51,8 @@ export interface CollabHost {
   reproject(): void;
   /** Peers' edits (or the server's merge) changed the text, and things went quiet: report it, not as an edit. */
   remoteSettled(): void;
+  /** Someone else in the room renamed the note: the app shows it (they save it). */
+  remoteTitle?(title: string): void;
 }
 
 export function b64(bytes: Uint8Array): string {
@@ -97,6 +100,7 @@ export class CollabBinding {
   private pendingPersist = false;
   private persistHandler: ((u: Uint8Array, origin: unknown) => void) | null = null;
   private remoteTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly titleSync: TitleSync;
 
   constructor(
     private readonly editor: Editor,
@@ -105,12 +109,20 @@ export class CollabBinding {
     private readonly initialMarkdown: string,
     private readonly host: CollabHost,
   ) {
+    this.titleSync = new TitleSync(cfg.title ?? "", (t) => {
+      if (!this.cancelled) host.remoteTitle?.(t);
+    });
     host.onState("connecting");
     void this.bind();
   }
 
   get isReady(): boolean {
     return this.ready;
+  }
+
+  /** This person renamed the note (the app's title field). */
+  setTitle(title: string): void {
+    this.titleSync.local(title);
   }
 
   /** Back online / back in the foreground: save now (merging what peers did), or retry the load. */
@@ -255,6 +267,7 @@ export class CollabBinding {
         private: priv,
         beforeJoin: priv ? () => authDone : undefined,
       });
+      this.provider.attachTitle(this.titleSync);
       editor.action((ctx) => {
         this.service = ctx.get(collabServiceCtx) as unknown as CollabBinding["service"];
         this.service!.bindDoc(doc).setAwareness(awareness); // connected only once ready

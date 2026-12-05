@@ -417,8 +417,8 @@ export function createApiClient(cfg: ClientConfig) {
     shared: {
       list: () => call<{ notes: SharedItem[] }>("GET", "/shared"),
       get: (shortcode: string) => call<{ note: SharedNote }>("GET", `/shared/${encodeURIComponent(shortcode)}`),
-      /** An editor's save (a projection of the shared doc). */
-      save: (shortcode: string, input: { title: string; content: string; contentFormat?: "markdown" | "html" }) =>
+      /** An editor's save (a projection of the shared doc). `title` only for a rename: absent keeps the note's. */
+      save: (shortcode: string, input: { title?: string; content: string; contentFormat?: "markdown" | "html" }) =>
         call<object>("PATCH", `/shared/${encodeURIComponent(shortcode)}`, input),
       /** Pin or hide it in my own view (saved notes can't be hidden). */
       setPrefs: (shortcode: string, input: { source: "granted" | "saved"; pinned?: boolean; hidden?: boolean }) =>

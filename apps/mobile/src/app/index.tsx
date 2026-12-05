@@ -281,6 +281,7 @@ function EditorScreen({
     if (!note) return;
     const t = title.trim() || "Untitled";
     if (t !== note.title) notes.setFields(note, { title: t });
+    if (t !== title) editorRef.current?.renamed(note.id, t);
     setTitle(t);
   };
 
@@ -316,7 +317,11 @@ function EditorScreen({
           ) : note ? (
             <TextInput
               value={title}
-              onChangeText={setTitle}
+              onChangeText={(t) => {
+                setTitle(t);
+                // Live: the others in a collaborative note see it as it's typed.
+                editorRef.current?.renamed(note.id, t);
+              }}
               onFocus={() => (editingTitle.current = true)}
               onBlur={saveTitle}
               onSubmitEditing={saveTitle}
@@ -419,6 +424,12 @@ function EditorScreen({
             collab={collab}
             onCollabStatus={setCollabStatus}
             onUserInput={() => (lastInput.current = Date.now())}
+            onRemoteTitle={(noteId, t) => {
+              // Someone else in the room renamed it (they save it; the list follows through the server).
+              if (sharedOpen) {
+                if (shared.active && sharedNote?.id === noteId) shared.remoteTitle(shared.active, t);
+              } else if (note?.id === noteId) setTitle(t);
+            }}
           />
           {!sharedOpen && (notes.loading || (notes.accountLoading && !note)) ? (
             <View style={[StyleSheet.absoluteFill, s.loading]} accessibilityLabel="Loading your notes">

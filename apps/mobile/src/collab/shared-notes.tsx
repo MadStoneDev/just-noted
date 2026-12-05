@@ -58,6 +58,8 @@ export interface SharedNotesApi {
   setHidden: (item: SharedItem, hidden: boolean) => Promise<{ ok: true } | { ok: false; error: string }>;
   /** My manual order for one list: the new items (optimistic) and the order to save. */
   reorder: (source: "granted" | "saved", order: string[], next: SharedItem[]) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** A collaborator renamed the open note (live, title-sync): show it in the header and the list. */
+  remoteTitle: (shortcode: string, title: string) => void;
 }
 
 const Ctx = createContext<SharedNotesApi | null>(null);
@@ -155,8 +157,8 @@ export function SharedNotesProvider({ children }: { children: ReactNode }) {
       const next = sharedOpenState(r, cached);
       if (next.kind === "ok") {
         meta.set(noteKey(shortcode), JSON.stringify(next.note));
-        // Keep what the editor shows (it's live); take access and owner from the server.
-        setNote((cur) => (quiet && cur && cur.id === next.note.id ? { ...next.note, content: cur.content, title: cur.title } : next.note));
+        // Keep what the editor shows (it's live); take the title, access and owner from the server.
+        setNote((cur) => (quiet && cur && cur.id === next.note.id ? { ...next.note, content: cur.content } : next.note));
         setStatus("ready");
         setMessage(null);
       } else if (next.kind === "gone") {
@@ -216,13 +218,15 @@ export function SharedNotesProvider({ children }: { children: ReactNode }) {
 
   // ── An editor's saves ─────────────────────────────────────────────────
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingSave = useRef<{ shortcode: string; title: string; content: string } | null>(null);
+  const pendingSave = useRef<{ shortcode: string; content: string } | null>(null);
   const sendSave = useCallback(async () => {
     saveTimer.current = null;
     const p = pendingSave.current;
     pendingSave.current = null;
     if (!p || !accountId) return;
-    const r = await accountApi(accountId).shared.save(p.shortcode, { title: p.title, content: p.content, contentFormat: "markdown" });
+    // No title: the phone can't rename a shared note, and sending the one it
+    // opened with would put back a rename made meanwhile (web or owner).
+    const r = await accountApi(accountId).shared.save(p.shortcode, { content: p.content, contentFormat: "markdown" });
     // Refused: edit access went. Re-check (read-only, or closed).
     if (!r.ok && (r.status === 403 || r.status === 404)) void fetchOpen(p.shortcode, { quiet: true });
   }, [accountId, fetchOpen]);
@@ -258,7 +262,7 @@ export function SharedNotesProvider({ children }: { children: ReactNode }) {
         if (!noteRef.current?.canEdit) return false;
         keepLocal(shortcode, md);
         if (!notes.online) return true; // the doc has it; it merges on reconnect (collab-host)
-        pendingSave.current = { shortcode, title: noteRef.current.title ?? "", content: md };
+        pendingSave.current = { shortcode, content: md };
         if (saveTimer.current) clearTimeout(saveTimer.current);
         saveTimer.current = setTimeout(() => void sendSave(), SAVE_DELAY_MS);
         return true;
@@ -332,9 +336,29 @@ export function SharedNotesProvider({ children }: { children: ReactNode }) {
     [optimistic, accountId],
   );
 
+  const remoteTitle = useCallback(
+    (shortcode: string, title: string) => {
+      if (activeRef.current === shortcode) {
+        setNote((cur) => {
+          if (!cur || cur.title === title) return cur;
+          const next = { ...cur, title };
+          meta.set(noteKey(shortcode), JSON.stringify(next));
+          return next;
+        });
+      }
+      setItems((list) => {
+        if (!list.some((i) => i.shortcode === shortcode && i.title !== title)) return list;
+        const out = list.map((i) => (i.shortcode === shortcode ? { ...i, title } : i));
+        meta.set(LIST_KEY, JSON.stringify(out));
+        return out;
+      });
+    },
+    [meta],
+  );
+
   const value = useMemo<SharedNotesApi>(
-    () => ({ items, loading, stale, refresh, active, open, close, note, status, message, adapter, tagIdsFor, setTag, setPinned, setHidden, reorder }),
-    [items, loading, stale, refresh, active, open, close, note, status, message, adapter, tagIdsFor, setTag, setPinned, setHidden, reorder],
+    () => ({ items, loading, stale, refresh, active, open, close, note, status, message, adapter, tagIdsFor, setTag, setPinned, setHidden, reorder, remoteTitle }),
+    [items, loading, stale, refresh, active, open, close, note, status, message, adapter, tagIdsFor, setTag, setPinned, setHidden, reorder, remoteTitle],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

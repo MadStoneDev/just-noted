@@ -49,7 +49,8 @@ type SharingOperationParams =
   | {
       operation: "saveSharedNote";
       shortcode: string;
-      title: string;
+      /** Only when the collaborator renamed it: absent keeps the note's title (a body edit never puts back an old one). */
+      title?: string;
       content: string;
       contentFormat?: string;
       currentUserId: string;
@@ -898,7 +899,7 @@ export async function sharingOperation(params: SharingOperationParams) {
         const { error: updateErr } = await svc
           .from("notes")
           .update({
-            title: title ?? "",
+            ...(typeof title === "string" ? { title } : {}),
             content: content ?? "",
             content_format: contentFormat || "markdown",
             version: nextVersion,

@@ -130,6 +130,10 @@ describe("/api/v1 sharing", () => {
     expect((await save({ title: "T", content: "new text" })).status).toBe(200);
     expect(state.ops.at(-1)).toMatchObject({ operation: "saveSharedNote", shortcode: SC, title: "T", content: "new text", contentFormat: "markdown", currentUserId: "u1" });
     expect((await save({ title: "T" })).status).toBe(400);
+    // A body edit without a rename leaves the note's title alone.
+    expect((await save({ content: "more text" })).status).toBe(200);
+    expect(state.ops.at(-1)).toMatchObject({ operation: "saveSharedNote", content: "more text" });
+    expect((state.ops.at(-1) as { title?: string }).title).toBeUndefined();
     state.answer = () => ({ success: false, error: "You don't have edit access to this note" });
     expect((await save({ title: "T", content: "x" })).status).toBe(403);
   });

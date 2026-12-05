@@ -786,6 +786,14 @@ export function useNotesSync() {
                 combiNote.contentFormat = existing.contentFormat;
               }
               optimisticUpdateNote(updated.id, combiNote);
+            } else if (
+              (combiNote.version ?? 1) === (existing.version ?? 1) &&
+              typeof updated.title === "string" &&
+              updated.title !== existing.title
+            ) {
+              // A rename doesn't bump the version (updateNoteTitle): take the
+              // title alone, so the list follows a rename made on another device.
+              optimisticUpdateNote(updated.id, { title: updated.title });
             }
           } else if (payload.eventType === "INSERT") {
             const inserted = payload.new as SupabaseNote;

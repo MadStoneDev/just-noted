@@ -438,6 +438,9 @@ function startCollab(ed: Editor, id: string, cfg: CollabConfig, initial: string)
         });
       } catch {}
     },
+    remoteTitle: (title) => {
+      if (current()) post({ type: "title", noteId: id, title });
+    },
     reproject: () => {
       if (!current()) return;
       try {
@@ -695,6 +698,9 @@ function receive(raw: ToEditor | string): void {
       return;
     case "command":
       if (msg.noteId === noteId) runCommand(msg.command);
+      return;
+    case "title":
+      if (msg.noteId === noteId) binding?.setTitle(msg.title);
       return;
     case "flush": {
       const markdown = msg.noteId === noteId ? flushNow() : null;

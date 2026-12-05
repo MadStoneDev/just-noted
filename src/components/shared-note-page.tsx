@@ -22,6 +22,7 @@ import { loadCollabDoc, saveCollabDoc } from "@/app/actions/collabActions";
 import { decideEditorChange } from "@/utils/editor-save-decision";
 import NoteStatsRow from "@/components/note-stats-row";
 import AutoGrowTitle from "@/components/auto-grow-title";
+import { TitleSync } from "@justnoted/editor-web/title-sync";
 import { Avatar } from "@/components/ui/avatar";
 import { Dropdown, DropdownItem } from "@/components/ds/dropdown";
 import { useToast } from "@/components/ui/toast";
@@ -70,6 +71,11 @@ export default function SharedNotePage({
 
   // Edit state (used only when the link grants "Can edit").
   const [title, setTitle] = useState("");
+  // As typed / as the server has it: a save sends the title only when it was
+  // renamed here (see shared-note-inline), and a collaborator's rename shows live.
+  const titleRef = useRef("");
+  const savedTitleRef = useRef("");
+  const titleSyncRef = useRef<{ noteId: string; sync: TitleSync } | null>(null);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [me, setMe] = useState<{ name: string; color: string } | null>(null);
   const contentRef = useRef("");
@@ -109,20 +115,23 @@ export default function SharedNotePage({
   const copyLink = () => { navigator.clipboard.writeText(shareLink); toast.showSuccess("Link copied"); };
 
   const scheduleSave = useCallback(
-    (nextTitle: string, nextContent: string) => {
+    (nextContent: string) => {
       setSaveStatus("saving");
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(async () => {
         const { data: userData } = await supabase.auth.getUser();
+        const typed = titleRef.current;
+        const renamed = typed !== savedTitleRef.current ? typed : undefined;
         const result = (await sharingOperation({
           operation: "saveSharedNote",
           shortcode,
-          title: nextTitle,
+          title: renamed,
           content: nextContent,
           contentFormat: "markdown",
           currentUserId: userData?.user?.id || "",
         })) as any;
         setSaveStatus(result.success ? "saved" : "error");
+        if (result.success && renamed !== undefined) savedTitleRef.current = renamed;
       }, 900);
     },
     [shortcode, supabase],
@@ -159,7 +168,22 @@ export default function SharedNotePage({
 
       if (result.success && result.note) {
         setNote(result.note as SharedNote);
-        setTitle(result.note.title || "");
+        const loadedTitle = result.note.title || "";
+        setTitle(loadedTitle);
+        titleRef.current = loadedTitle;
+        savedTitleRef.current = loadedTitle;
+        const nid = result.note.id as string;
+        if (titleSyncRef.current?.noteId !== nid) {
+          const sync: TitleSync = new TitleSync(loadedTitle, (t) => {
+            if (titleSyncRef.current?.sync !== sync) return;
+            setTitle(t);
+            titleRef.current = t;
+            savedTitleRef.current = t;
+          });
+          titleSyncRef.current = { noteId: nid, sync };
+        } else {
+          titleSyncRef.current.sync.loaded(loadedTitle);
+        }
         contentRef.current = result.note.content || "";
         setSaveStatus("idle");
         setRequiresPassword(false);
@@ -335,7 +359,12 @@ export default function SharedNotePage({
         <article className="max-w-[var(--content-width)] mx-auto px-4 md:px-8 py-8">
           <AutoGrowTitle
             value={title}
-            onChange={(v) => { setTitle(v); scheduleSave(v, contentRef.current); }}
+            onChange={(v) => {
+              setTitle(v);
+              titleRef.current = v;
+              titleSyncRef.current?.sync.local(v);
+              scheduleSave(contentRef.current);
+            }}
             className="mb-1"
           />
           <div className="mb-6">
@@ -359,13 +388,14 @@ export default function SharedNotePage({
               // Load re-serialisation (or no real change): adopt as baseline,
               // never save.
               contentRef.current = markdown;
-              if (decision.persist) scheduleSave(title, markdown);
+              if (decision.persist) scheduleSave(markdown);
             }}
             collab={me ? {
               roomKey: note.id,
               user: me,
               load: () => loadCollabDoc({ shortcode }).then((r) => (r.ok ? { ok: true as const, state: r.state } : { ok: false as const })),
               save: (state) => saveCollabDoc({ shortcode, state }).then((r) => r.state ?? null),
+              titleSync: titleSyncRef.current?.noteId === note.id ? titleSyncRef.current?.sync : undefined,
             } : undefined}
           />
         </article>

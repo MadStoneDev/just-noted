@@ -13,7 +13,7 @@ import {
   IconPlayerStopFilled,
   IconQuote,
 } from "@tabler/icons-react";
-import { getAnchorApi, type NoteAnchor } from "@/lib/note-anchor-bridge";
+import { getAnchorApi, jumpToAnchor, type NoteAnchor } from "@/lib/note-anchor-bridge";
 import { useNoteChat } from "@/hooks/use-note-chat";
 import {
   sendChatMessage,
@@ -329,8 +329,9 @@ export default function NoteChatPanel({ noteId, open, onClose }: NoteChatPanelPr
   };
 
   const goToAnchor = (a: NoteAnchor) => {
-    const ok = getAnchorApi(noteId)?.scrollTo(a) ?? false;
-    if (!ok) showError("The quoted text has changed or isn’t open here.");
+    void jumpToAnchor(noteId, a).then((ok) => {
+      if (!ok) showError("The quoted text has changed or isn’t open here.");
+    });
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {

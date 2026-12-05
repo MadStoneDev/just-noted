@@ -11,6 +11,7 @@ import {
   removeAwarenessStates,
 } from "y-protocols/awareness";
 import type { RealtimeChannel } from "@supabase/realtime-js";
+import { parseTitleState, type TitleSync } from "./title-sync";
 
 /**
  * How to join the note's channel. `private`: join `yjs:<noteId>` as a private
@@ -67,6 +68,8 @@ export class YjsRealtimeProvider {
   private othersPromise: Promise<number>;
 
   private destroyed = false;
+  /** The note's title, kept in step with the room (title-sync.ts). */
+  private titleSync: TitleSync | null = null;
 
   constructor(roomKey: string, doc: Y.Doc, awareness: Awareness, client: RealtimeLike, join: YjsJoinOptions = {}) {
     this.supabase = client;
@@ -100,6 +103,10 @@ export class YjsRealtimeProvider {
       })
       .on("broadcast", { event: "awareness" }, ({ payload }: { payload: { u: string } }) => {
         applyAwarenessUpdate(awareness, fromB64(payload.u), this);
+      })
+      .on("broadcast", { event: "title" }, ({ payload }: { payload: unknown }) => {
+        const s = parseTitleState(payload);
+        if (s) this.titleSync?.receive(s);
       })
       .on("broadcast", { event: "sync-request" }, () => {
         // A peer (re)joined — send them our full doc + awareness state.
@@ -156,6 +163,15 @@ export class YjsRealtimeProvider {
     ]);
   }
 
+  /** Keep this note's title in step with the room: renames go out, peers' come in. */
+  attachTitle(sync: TitleSync): void {
+    this.titleSync?.detach();
+    this.titleSync = sync;
+    sync.attach(this.doc.clientID, (s) => {
+      if (!this.destroyed) this.channel.send({ type: "broadcast", event: "title", payload: s });
+    });
+  }
+
   /** Called on every (re)join: the host can resync anything it holds (the app's WebView). */
   onSubscribed: (() => void) | null = null;
 
@@ -171,6 +187,9 @@ export class YjsRealtimeProvider {
       event: "yjs-update",
       payload: { u: toB64(Y.encodeStateAsUpdate(this.doc)) },
     });
+    // A rename made this session (a late joiner opened with the saved title).
+    const title = this.titleSync?.shareable;
+    if (title) this.channel.send({ type: "broadcast", event: "title", payload: title });
     const ids = Array.from(this.awareness.getStates().keys());
     if (ids.length) {
       this.channel.send({
@@ -192,6 +211,8 @@ export class YjsRealtimeProvider {
 
   destroy() {
     this.destroyed = true;
+    this.titleSync?.detach();
+    this.titleSync = null;
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onRevive);
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", this.onRevive);

@@ -20,6 +20,8 @@ import { useToast } from "@/components/ui/toast";
 import NoteView from "@/components/note-view/note-view";
 import type { NoteViewModel, NoteCaps, NoteOps } from "@/components/note-view/types";
 import { formatDate } from "@/utils/format-date";
+import { TitleSync } from "@justnoted/editor-web/title-sync";
+import { announceNoteTitle } from "@/utils/note-title-event";
 
 interface SharedNoteInlineProps {
   shortcode: string;
@@ -56,6 +58,13 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
 
   // Edit state (only used when the note is editable).
   const [title, setTitle] = useState("");
+  // The title as typed, and as the server has it (loaded, saved by us, or a
+  // collaborator's rename, which they save): a save sends the title only when
+  // it was renamed here, so an edit to the body never puts back an old title.
+  const titleRef = useRef("");
+  const savedTitleRef = useRef("");
+  // Live collaboration: the title in step with the room (title-sync.ts).
+  const titleSyncRef = useRef<{ noteId: string; sync: TitleSync } | null>(null);
   const [content, setContent] = useState("");
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [me, setMe] = useState<{ name: string; color: string } | null>(null);
@@ -134,7 +143,23 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
 
       if (result.success && result.note) {
         setNote(result.note);
-        setTitle(result.note.title || "");
+        const loadedTitle = result.note.title || "";
+        setTitle(loadedTitle);
+        titleRef.current = loadedTitle;
+        savedTitleRef.current = loadedTitle;
+        const nid = result.note.id as string;
+        if (titleSyncRef.current?.noteId !== nid) {
+          const sync: TitleSync = new TitleSync(loadedTitle, (t) => {
+            if (titleSyncRef.current?.sync !== sync) return;
+            setTitle(t);
+            titleRef.current = t;
+            savedTitleRef.current = t;
+            announceNoteTitle({ shortcode, title: t });
+          });
+          titleSyncRef.current = { noteId: nid, sync };
+        } else {
+          titleSyncRef.current.sync.loaded(loadedTitle);
+        }
         setContent(result.note.content || "");
         const ro = (result.note as any).recipientOrg;
         setRecipPinned(!!ro?.pinned);
@@ -172,17 +197,19 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
 
   // Debounced autosave for editable shared notes.
   const scheduleSave = useCallback(
-    (nextTitle: string, nextContent: string) => {
+    (nextContent: string) => {
       if (!canEdit) return;
       dirtyRef.current = true;
       setSaveStatus("saving");
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(async () => {
         const { data: userData } = await supabase.auth.getUser();
+        const typed = titleRef.current;
+        const renamed = typed !== savedTitleRef.current ? typed : undefined;
         const result = (await sharingOperation({
           operation: "saveSharedNote",
           shortcode,
-          title: nextTitle,
+          title: renamed,
           content: nextContent,
           contentFormat: "markdown",
           currentUserId: userData?.user?.id || "",
@@ -190,6 +217,10 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
         if (result.success) {
           dirtyRef.current = false;
           setSaveStatus("saved");
+          if (renamed !== undefined) {
+            savedTitleRef.current = renamed;
+            announceNoteTitle({ shortcode, title: renamed });
+          }
         } else {
           setSaveStatus("error");
         }
@@ -222,9 +253,9 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
         lastSavedContentRef.current = markdown;
         return;
       }
-      if (decision.persist) scheduleSave(title, markdown);
+      if (decision.persist) scheduleSave(markdown);
     },
-    [scheduleSave, title],
+    [scheduleSave],
   );
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -400,6 +431,7 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
             user: me,
             load: () => fetchCollabState({ shortcode }),
             save: (state) => saveCollabDoc({ shortcode, state }).then((r) => r.state ?? null),
+            titleSync: titleSyncRef.current?.noteId === note.id ? titleSyncRef.current?.sync : undefined,
           }
         : undefined,
     };
@@ -412,7 +444,12 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
         caps={caps}
         ops={ops}
         title={title}
-        onTitleChange={(v) => { setTitle(v); scheduleSave(v, content); }}
+        onTitleChange={(v) => {
+          setTitle(v);
+          titleRef.current = v;
+          titleSyncRef.current?.sync.local(v);
+          scheduleSave(content);
+        }}
         content={content}
         onContentChange={handleEditorChange}
         contextLabel={

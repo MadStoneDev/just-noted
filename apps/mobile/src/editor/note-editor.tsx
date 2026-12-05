@@ -76,6 +76,12 @@ export interface NoteEditorHandle {
   flush: () => Promise<void>;
   /** Drop the keyboard and the text selection (the drawer is opening). Nothing refocuses afterwards. */
   blur: () => void;
+  /**
+   * The person renamed the open note (as they type): in a collaborative note
+   * it reaches everyone in the room at once (title-sync). Saving it is the
+   * caller's, as before.
+   */
+  renamed: (noteId: string, title: string) => void;
 }
 
 /** If the user typed in the last this-many ms, a remote copy waits rather than replacing the text. */
@@ -118,11 +124,15 @@ export const NoteEditor = forwardRef<
     onCollabStatus?: (status: CollabStatus) => void;
     /** The person typed (presence: "editing now"). */
     onUserInput?: () => void;
+    /** Someone else in the room renamed the note (live collaboration): show it; they save it. */
+    onRemoteTitle?: (noteId: string, title: string) => void;
   }
 >(
-  function NoteEditor({ note, focusOnOpen = false, onFocusChange, adapter: adapterProp, collab = null, onCollabStatus, onUserInput }, ref) {
+  function NoteEditor({ note, focusOnOpen = false, onFocusChange, adapter: adapterProp, collab = null, onCollabStatus, onUserInput, onRemoteTitle }, ref) {
     const onUserInputRef = useRef(onUserInput);
     onUserInputRef.current = onUserInput;
+    const onRemoteTitleRef = useRef(onRemoteTitle);
+    onRemoteTitleRef.current = onRemoteTitle;
     const notes = useNotes();
     const ownAdapter = useMemo<EditorAdapter>(
       () => ({
@@ -242,6 +252,9 @@ export const NoteEditor = forwardRef<
           send({ type: "blur" });
           Keyboard.dismiss();
         },
+        renamed: (noteId: string, title: string) => {
+          if (loadedRoom.current === noteId) send({ type: "title", noteId, title });
+        },
       }),
       [flush, send],
     );
@@ -267,7 +280,7 @@ export const NoteEditor = forwardRef<
           focus: focus && !readOnly,
           // Where the reader was (scroll and caret), restored without the keyboard.
           view: focus ? null : adapterRef.current.getViewState(n),
-          collab: collabConfig,
+          collab: collabConfig ? { ...collabConfig, title: n.title ?? "" } : null,
         });
       },
       [send],
@@ -508,6 +521,9 @@ export const NoteEditor = forwardRef<
             return;
           case "anchorShown":
             anchorWaiters.current.get(m.requestId)?.(m.ok);
+            return;
+          case "title":
+            if (loadedNote.current?.id === m.noteId) onRemoteTitleRef.current?.(m.noteId, m.title);
             return;
           case "collabState":
             if (loadedNote.current?.id === m.noteId) onCollabStatusRef.current?.(m.state);

@@ -40,6 +40,10 @@ export interface Phone {
   text(): Promise<string>;
   /** Send the editor a request and wait for its answer (captureAnchor → anchor, showAnchor → anchorShown). */
   ask(msg: Record<string, unknown>): Promise<any>;
+  /** Titles the editor reported from the room (someone else renamed the note), in order. */
+  titles: string[];
+  /** The app's title field changed (bridge `title`). */
+  rename(title: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -58,6 +62,7 @@ export async function openPhone(acc: SeededAccount, noteId: string, shortcode: s
   if (process.env.E2E_PHONE_DEBUG) page.on("console", (m) => console.log("[phone]", m.text().slice(0, 300)));
   let offline = false;
   const saves: { content: string; status: number }[] = [];
+  const titles: string[] = [];
   const reply = (msg: unknown) => page.evaluate((m) => (window as any).__jn.receive(m), msg).catch(() => {});
   const waiters = new Map<string, (m: any) => void>();
   let seq = 0;
@@ -69,7 +74,9 @@ export async function openPhone(acc: SeededAccount, noteId: string, shortcode: s
       waiters.delete(m.requestId);
       return;
     }
-    if (m.type === "collabLoad") {
+    if (m.type === "title") {
+      titles.push(m.title);
+    } else if (m.type === "collabLoad") {
       if (offline) return void reply({ type: "collabLoaded", noteId: m.noteId, requestId: m.requestId, ok: false, state: null, localStates: [] });
       const r = await api(token, "GET", `/collab?shortcode=${shortcode}`);
       await reply({ type: "collabLoaded", noteId: m.noteId, requestId: m.requestId, ok: r.status === 200, state: r.json.state ?? null, localStates: [] });
@@ -78,7 +85,8 @@ export async function openPhone(acc: SeededAccount, noteId: string, shortcode: s
       const r = await api(token, "POST", "/collab", { shortcode, state: m.state });
       await reply({ type: "collabSaved", noteId: m.noteId, requestId: m.requestId, state: r.json.state ?? null });
     } else if (m.type === "change" && m.origin !== "remote" && !offline) {
-      const r = await api(token, "PATCH", `/shared/${shortcode}`, { title: "", content: m.markdown });
+      // As the app (0.5.3+): no title, so a body save never touches the note's title.
+      const r = await api(token, "PATCH", `/shared/${shortcode}`, { content: m.markdown });
       saves.push({ content: m.markdown, status: r.status });
     }
   });
@@ -111,6 +119,8 @@ export async function openPhone(acc: SeededAccount, noteId: string, shortcode: s
   return {
     page,
     saves,
+    titles,
+    rename: (title: string) => reply({ type: "title", noteId, title }),
     async setOffline(off: boolean) {
       offline = off;
       await context.setOffline(off);

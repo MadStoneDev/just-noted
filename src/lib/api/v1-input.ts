@@ -193,11 +193,18 @@ export function isShortcode(v: unknown): v is string {
 }
 
 /** PATCH /api/v1/shared/:shortcode {title, content, contentFormat?}: an editor's save. */
-export function parseSharedSave(b: Body | undefined): Parsed<{ title: string; content: string; contentFormat: "markdown" | "html" }> {
+/**
+ * PATCH /api/v1/shared/:shortcode. `title` only when the editor renamed the
+ * note: absent keeps the note's title (an older app sends the title it opened
+ * with on every save, which put back a rename made meanwhile).
+ */
+export function parseSharedSave(b: Body | undefined): Parsed<{ title?: string; content: string; contentFormat: "markdown" | "html" }> {
   if (!b || typeof b.content !== "string") return { ok: false, error: "Invalid content: Content must be a string" };
-  const title = typeof b.title === "string" ? b.title : "";
-  const t = validateNoteTitleLength(title);
-  if (!t.valid) return { ok: false, error: t.error || "Title too long" };
+  const title = typeof b.title === "string" ? b.title : undefined;
+  if (title !== undefined) {
+    const t = validateNoteTitleLength(title);
+    if (!t.valid) return { ok: false, error: t.error || "Title too long" };
+  }
   const len = validateNoteContentLength(b.content);
   if (!len.valid) return { ok: false, error: len.error || "Content too long" };
   return { ok: true, value: { title, content: b.content, contentFormat: b.contentFormat === "html" ? "html" : "markdown" } };

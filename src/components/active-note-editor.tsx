@@ -92,6 +92,8 @@ import NoteActionBar, { barButtonClass } from "@/components/note-view/note-actio
 import ShareNoteButton from "@/components/share-note-button";
 import TagPicker from "@/components/tag-picker";
 import NotePicker from "@/components/notes/note-picker";
+import { TitleSync } from "@justnoted/editor-web/title-sync";
+import { announceNoteTitle } from "@/utils/note-title-event";
 
 interface ActiveNoteEditorProps {
   userId: string;
@@ -429,6 +431,14 @@ export function NoteEditor({
   // For history snapshots taken from callbacks (collab onLocalSuperseded).
   const titleRef = useRef(title);
   titleRef.current = title;
+  // Live collaboration: the title in step with the room (title-sync.ts). Set
+  // while this note's editor is in collab; a peer's rename shows here and in
+  // the notes list at once (they save it; nothing is saved from here).
+  const titleSyncRef = useRef<TitleSync | null>(null);
+  const renameTitle = useCallback((t: string) => {
+    setTitle(t);
+    titleSyncRef.current?.local(t);
+  }, []);
   const [content, setContent] = useState(note.content);
   const [contentFormat, setContentFormat] = useState(note.contentFormat || "html");
   const [isSaving, setIsSaving] = useState(false);
@@ -529,7 +539,7 @@ export function NoteEditor({
     prevNoteIdRef.current = note.id;
     // A different note: reset synchronously so the editor key never pairs a new
     // note id with the previous note's collab room.
-    if (noteChanged) { setCollabConfig(null); setNoteIsShared(false); }
+    if (noteChanged) { setCollabConfig(null); setNoteIsShared(false); titleSyncRef.current = null; }
 
     // Leave collab (unshare / access removed): persist the live content first so
     // the plain editor that remounts shows the latest text.
@@ -537,6 +547,7 @@ export function NoteEditor({
       if (collabConfigRef.current && collabConfigRef.current.roomKey === note.id) {
         if (!noteChanged) flushSaveRef.current();
         setCollabConfig(null);
+        titleSyncRef.current = null;
       }
     };
 
@@ -574,8 +585,17 @@ export function NoteEditor({
         // single-seeder guard prevents an empty or duplicated doc).
         if (!noteChanged) flushSaveRef.current();
         const nid = note.id;
+        const titleSync = new TitleSync(titleRef.current ?? "", (t) => {
+          if (nid !== prevNoteIdRef.current || titleSyncRef.current !== titleSync) return;
+          setTitle(t);
+          // The notes list too; the collaborator who renamed it saves it.
+          useNotesStore.getState().optimisticUpdateNote(nid, { title: t });
+          announceNoteTitle({ noteId: nid, title: t });
+        });
+        titleSyncRef.current = titleSync;
         setCollabConfig({
           roomKey: nid,
+          titleSync,
           user: { name: (a as any)?.username || "Someone", color: colorForUser(userId) },
           load: () => fetchCollabState({ noteId: nid }),
           save: (state) => saveCollabDoc({ noteId: nid, state }).then((r) => r.state ?? null),
@@ -1528,6 +1548,7 @@ export function NoteEditor({
   const handleTitleBlur = useCallback(() => {
     if (title !== note.title) {
       notesOperations.saveNoteTitle?.(note.id, title);
+      announceNoteTitle({ noteId: note.id, title });
     }
   }, [title, note.id, note.title, notesOperations]);
 
@@ -1620,7 +1641,7 @@ export function NoteEditor({
           const first = imported[0];
           startIdx = 1;
           if (first.title && first.title !== note.title) {
-            setTitle(first.title);
+            renameTitle(first.title);
             notesOperations.saveNoteTitle?.(note.id, first.title);
           }
           setContent(first.content);
@@ -1645,7 +1666,7 @@ export function NoteEditor({
         setIsImporting(false);
       }
     },
-    [content, note.id, note.title, notesOperations, saveContent, toast],
+    [content, note.id, note.title, notesOperations, renameTitle, saveContent, toast],
   );
 
   // Native, capture-phase drag listeners so file drops are handled here and
@@ -2105,7 +2126,7 @@ export function NoteEditor({
             data-note-title
             rows={1}
             value={title}
-            onChange={(e) => { setTitle(e.target.value); autoGrowTitle(e.target); }}
+            onChange={(e) => { renameTitle(e.target.value); autoGrowTitle(e.target); }}
             onBlur={handleTitleBlur}
             onKeyDown={handleTitleKeyDown}
             placeholder="Untitled"
@@ -2403,7 +2424,7 @@ export function NoteEditor({
         onClose={() => setShowVersions(false)}
         onRestore={(restoredContent, restoredTitle) => {
           if (editingElsewhereRef.current) return; // read-only here: restore in the owning tab
-          setTitle(restoredTitle);
+          renameTitle(restoredTitle);
           // An edit like any other: the autosave uploads it on our base version.
           replaceContent(restoredContent);
           notesOperations.saveNoteTitle?.(note.id, restoredTitle);

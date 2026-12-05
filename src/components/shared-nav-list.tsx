@@ -19,6 +19,7 @@ import { Dropdown, DropdownItem } from "@/components/ds/dropdown";
 import { isSharedItemActive, sharedTabFor } from "@/utils/shared-active";
 import { useNotesStore } from "@/stores/notes-store";
 import TagPicker from "@/components/tag-picker";
+import { NOTE_TITLE_EVENT, withNoteTitle, type NoteTitleDetail } from "@/utils/note-title-event";
 import {
   IconLoader2,
   IconWorld,
@@ -119,6 +120,16 @@ export default function SharedNavList({ onOpen, onOpenOwned, activeShortcode, ac
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // A renamed note (here, or a collaborator's rename arriving live) shows its new title at once.
+  useEffect(() => {
+    const onTitle = (e: Event) => {
+      const d = (e as CustomEvent<NoteTitleDetail>).detail;
+      if (d) setItems((cur) => withNoteTitle(cur, d));
+    };
+    window.addEventListener(NOTE_TITLE_EVENT, onTitle);
+    return () => window.removeEventListener(NOTE_TITLE_EVENT, onTitle);
+  }, []);
 
   // Surface the sub-tab that contains the open note so its highlight is
   // visible: on first load (a restored shared note under "By me" or "Saved"),

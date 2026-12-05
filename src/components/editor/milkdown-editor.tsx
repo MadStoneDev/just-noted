@@ -51,6 +51,7 @@ import type { ContentFormat } from "@/types/combined-notes";
 import { htmlToMarkdown } from "@/utils/html-to-markdown";
 import { readEditorSpellcheck } from "@/utils/editor-font";
 import { EDITING_INPUT_EVENTS, isEditingInputEvent } from "@/utils/editor-save-decision";
+import type { TitleSync } from "@justnoted/editor-web/title-sync";
 
 // Ctrl/Cmd+Alt+0–9 and Ctrl/Cmd+Alt+↑/↓ are the app's note-switching shortcuts
 // (E1, use-keyboard-shortcuts). Milkdown's commonmark preset binds Mod-Alt-0…8
@@ -169,6 +170,12 @@ export interface CollabEditorConfig {
    * the load, before anything binds to it.
    */
   localStates?: () => Promise<string[]>;
+  /**
+   * The note's title, kept in step live with everyone in the room
+   * (packages/editor-web/src/title-sync.ts). The host feeds it renames and
+   * shows the ones it reports; it must stay the same object for the room.
+   */
+  titleSync?: TitleSync;
 }
 
 // Stored note content → the Markdown the editor loads (legacy notes may hold HTML).
@@ -511,6 +518,7 @@ function MilkdownEditorInner({
           color: collabConfig.user.color,
         });
         provider = new SupabaseYjsProvider(collabConfig.roomKey, doc, awareness);
+        if (collabConfig.titleSync) provider.attachTitle(collabConfig.titleSync);
         editor.action((ctx: any) => {
           service = ctx.get(collabServiceCtx);
           service.bindDoc(doc).setAwareness(awareness); // connected only once ready
