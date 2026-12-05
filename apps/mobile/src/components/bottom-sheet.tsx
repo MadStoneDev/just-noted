@@ -1,13 +1,15 @@
 // A bottom sheet: slides up over a dimmed screen; closes on a swipe down, a
 // tap outside, or the Back button. Used by the sync status sheet, the note
-// "…" menu and its sub-sheets.
+// "…" menu and its sub-sheets. When the keyboard opens (a sheet with a text
+// field) the sheet rides up on it, and shrinks if it no longer fits.
 import { useEffect, type ReactNode } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { useTheme, type Theme } from "@/theme";
-import { sheetDragCloses } from "./bottom-sheet-math";
+import { keyboardLift, sheetBottomPadding, sheetDragCloses } from "./bottom-sheet-math";
 
 export { sheetDragCloses };
 
@@ -47,24 +49,31 @@ export function BottomSheet({
       }
     });
 
-  const sheetStyle = useAnimatedStyle(() => ({ transform: [{ translateY: dy.value }] }));
+  const keyboard = useReanimatedKeyboardAnimation();
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: dy.value }],
+    paddingBottom: sheetBottomPadding(insets.bottom, keyboard.progress.value),
+  }));
+  // The space under the sheet grows with the keyboard; maxHeight (a % of this
+  // root's inner height) then shrinks the sheet to what is left above it.
+  const rootStyle = useAnimatedStyle(() => ({ paddingBottom: keyboardLift(keyboard.height.value) }));
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <View style={s.root}>
+        <Animated.View style={[s.root, rootStyle]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
           <GestureDetector gesture={pan}>
             <Animated.View
-              style={[s.sheet, { paddingBottom: insets.bottom + 12, maxHeight }, sheetStyle]}
+              style={[s.sheet, { maxHeight }, sheetStyle]}
               accessibilityViewIsModal
               accessibilityLabel={accessibilityLabel}
             >
               <View style={s.handle} />
-              {children}
+              <View style={s.body}>{children}</View>
             </Animated.View>
           </GestureDetector>
-        </View>
+        </Animated.View>
       </GestureHandlerRootView>
     </Modal>
   );
@@ -80,5 +89,7 @@ const styles = ({ colors, space, radius }: Theme) =>
       paddingHorizontal: space.lg,
       paddingTop: space.sm,
     },
+    // Lets a ScrollView inside give way when the keyboard leaves less room.
+    body: { flexShrink: 1 },
     handle: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: colors.hairline, marginBottom: space.md },
   });

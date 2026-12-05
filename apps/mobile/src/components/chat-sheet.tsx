@@ -25,9 +25,12 @@ import { Image } from "expo-image";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { BottomSheet } from "@/components/bottom-sheet";
+import { keyboardLift, sheetBottomPadding } from "@/components/bottom-sheet-math";
 import { confirm, showAlert } from "@/components/dialog";
 import {
   IconLock,
@@ -98,6 +101,11 @@ export function ChatSheet({
   const theme = useTheme();
   const s = styles(theme);
   const insets = useSafeAreaInsets();
+  // The composer rides on the keyboard (a Modal is not resized for it: Android draws edge to edge).
+  const keyboard = useReanimatedKeyboardAnimation();
+  const bottomStyle = useAnimatedStyle(() => ({
+    paddingBottom: sheetBottomPadding(insets.bottom, keyboard.progress.value, 0) + keyboardLift(keyboard.height.value),
+  }));
   const { messages, canSend, loading, error, reload } = useNoteChat(accountId, noteId, visible);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -229,7 +237,7 @@ export function ChatSheet({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} presentationStyle="fullScreen">
-      <KeyboardAvoidingView style={[s.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      <Animated.View style={[s.screen, { paddingTop: insets.top }, bottomStyle]}>
         <View style={s.header}>
           <Text style={s.heading} accessibilityRole="header">
             Chat
@@ -388,7 +396,7 @@ export function ChatSheet({
             </>
           ) : null}
         </BottomSheet>
-      </KeyboardAvoidingView>
+      </Animated.View>
     </Modal>
   );
 }

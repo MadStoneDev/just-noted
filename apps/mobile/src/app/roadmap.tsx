@@ -8,7 +8,7 @@ import { formatWhen, panelIndexAt } from "@justnoted/core";
 import * as haptics from "@/lib/haptics";
 import { router, Stack } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, StyleSheet, Text, TextInput, useWindowDimensions, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { IconChevronUp, IconPlus } from "@/components/icons";
 import { useAuth } from "@/lib/auth";
 import {
@@ -35,6 +35,8 @@ import { accountApi } from "@/sync/api";
 import { useNotes } from "@/sync/notes-provider";
 import { useTheme, type Theme } from "@/theme";
 import { showAlert } from "@/components/dialog";
+import { useKeyboardLift } from "@/components/keyboard-lift";
+import Animated from "react-native-reanimated";
 
 const SHIPPED_DOT = "#3DA35D"; // the web's shipped dot
 
@@ -393,6 +395,7 @@ function SuggestSheet({
   onSent: () => void;
 }) {
   const theme = useTheme();
+  const lift = useKeyboardLift(theme.space.xl);
   const s = styles(theme);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -421,7 +424,7 @@ function SuggestSheet({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={s.scrim} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <Animated.View style={[s.scrim, lift]}>
         <View style={s.sheet}>
           <Text style={s.sheetTitle}>Suggest a fix or feature</Text>
           <View style={s.segment}>
@@ -470,7 +473,7 @@ function SuggestSheet({
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </Animated.View>
     </Modal>
   );
 }

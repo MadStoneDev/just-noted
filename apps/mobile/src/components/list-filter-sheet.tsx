@@ -77,7 +77,7 @@ export function ListFilterSheet({
           </Pressable>
         ) : null}
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled">
+      <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled">
         <Radio title="Sort" options={SORT_OPTIONS} value={sort} onChange={onSort} />
         <Radio title="Source" options={SOURCE_OPTIONS.filter((o) => showCloud || o.value !== "cloud")} value={source} onChange={onSource} />
         <Radio title="Pinned" options={PINNED_OPTIONS} value={pinned} onChange={onPinned} />

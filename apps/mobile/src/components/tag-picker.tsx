@@ -6,7 +6,7 @@ import type { CombinedNote, Tag } from "@justnoted/core";
 import { IconCheck, IconPlus } from "@/components/icons";
 import * as haptics from "@/lib/haptics";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { nextTagColour, tagErrorText, tint } from "@/lib/notebook-rules";
 import { TAG_NAME_MAX, validateTagName } from "@/lib/notes";
@@ -100,7 +100,7 @@ export function TagPickerSheet({ note, visible, onClose }: { note: CombinedNote 
 
   return (
     <BottomSheet visible={visible} onClose={onClose} accessibilityLabel="Tags">
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={{ flexShrink: 1 }}>
         <View style={s.head}>
           <Text style={s.title} accessibilityRole="header">
             Tags
@@ -113,7 +113,7 @@ export function TagPickerSheet({ note, visible, onClose }: { note: CombinedNote 
           </Text>
         ) : (
           <>
-            <ScrollView style={{ maxHeight: 360 }} keyboardShouldPersistTaps="handled">
+            <ScrollView style={{ maxHeight: 360, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
               {notes.tags.length === 0 && !adding ? <Text style={s.empty}>No tags yet.</Text> : null}
               {notes.tags.map((t) => {
                 const on = onNote.has(t.id);
@@ -162,7 +162,7 @@ export function TagPickerSheet({ note, visible, onClose }: { note: CombinedNote 
             )}
           </>
         )}
-      </KeyboardAvoidingView>
+      </View>
     </BottomSheet>
   );
 }

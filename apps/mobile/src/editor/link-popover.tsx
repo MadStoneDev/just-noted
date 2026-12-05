@@ -12,6 +12,8 @@ import * as Clipboard from "expo-clipboard";
 import * as haptics from "@/lib/haptics";
 import { useEffect, useState } from "react";
 import { Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import Animated from "react-native-reanimated";
+import { useKeyboardLift } from "@/components/keyboard-lift";
 import { IconCheck, IconCopy, IconExternalLink, IconPencil, IconUnlink } from "@/components/icons";
 import { useTheme, type Theme } from "@/theme";
 
@@ -100,6 +102,7 @@ export function LinkPopover({
 function LinkEditDialog({ link, onDone }: { link: CaretLink | null; onDone: (r: { href: string; text: string } | null) => void }) {
   const theme = useTheme();
   const s = styles(theme);
+  const lift = useKeyboardLift(theme.space.xl);
   const [href, setHref] = useState("");
   const [text, setText] = useState("");
   useEffect(() => {
@@ -115,7 +118,7 @@ function LinkEditDialog({ link, onDone }: { link: CaretLink | null; onDone: (r: 
   };
   return (
     <Modal visible={!!link} transparent animationType="fade" onRequestClose={() => onDone(null)}>
-      <View style={s.scrim}>
+      <Animated.View style={[s.scrim, lift]}>
         <View style={s.card}>
           <Text style={s.title}>Edit link</Text>
           <Text style={s.label}>URL</Text>
@@ -150,7 +153,7 @@ function LinkEditDialog({ link, onDone }: { link: CaretLink | null; onDone: (r: 
             </Pressable>
           </View>
         </View>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }

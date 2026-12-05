@@ -12,7 +12,7 @@ import type { ShareRole, ShareState } from "@justnoted/api-client";
 import type { CombinedNote } from "@justnoted/core";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { confirm, showAlert } from "@/components/dialog";
 import { IconCopy, IconUserPlus, IconX } from "@/components/icons";
@@ -136,7 +136,7 @@ export function ShareSheet({ note, visible, onClose }: { note: CombinedNote; vis
 
   return (
     <BottomSheet visible={visible} onClose={onClose} accessibilityLabel="Share">
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={{ flexShrink: 1 }}>
         <View style={s.head}>
           <Text style={s.title} accessibilityRole="header" numberOfLines={1}>
             Share “{note.title || "Untitled"}”
@@ -196,7 +196,7 @@ export function ShareSheet({ note, visible, onClose }: { note: CombinedNote; vis
               </Text>
             ) : null}
 
-            <ScrollView style={{ maxHeight: 520 }} keyboardShouldPersistTaps="handled">
+            <ScrollView style={{ maxHeight: 520, flexShrink: 1 }} keyboardShouldPersistTaps="handled">
               {info && info.users.length === 0 ? <Text style={s.hint}>Not shared with anyone yet.</Text> : null}
               {info?.users.map((u) => (
                 <View key={u.username} style={s.person}>
@@ -235,7 +235,7 @@ export function ShareSheet({ note, visible, onClose }: { note: CombinedNote; vis
             ) : null}
           </>
         )}
-      </KeyboardAvoidingView>
+      </View>
     </BottomSheet>
   );
 }

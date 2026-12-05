@@ -26,7 +26,7 @@ import {
 } from "@/components/icons";
 import { CoverPicker } from "@/components/cover-picker";
 import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { Swatches } from "@/components/swatches";
 import { NOTEBOOK_NAME_MAX } from "@/lib/notes";
@@ -88,8 +88,8 @@ export function NewNotebookSheet({ visible, onClose, showPrivate }: { visible: b
 
   return (
     <BottomSheet visible={visible} onClose={onClose} accessibilityLabel="New notebook" maxHeight="90%">
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled">
+      <View style={{ flexShrink: 1 }}>
+        <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled">
           <Text style={s.title} accessibilityRole="header">
             New notebook
           </Text>
@@ -142,7 +142,7 @@ export function NewNotebookSheet({ visible, onClose, showPrivate }: { visible: b
             </Pressable>
           </View>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </BottomSheet>
   );
 }
@@ -298,7 +298,7 @@ export function NotebookActionsSheet({
   } else if (mode === "move") {
     body = (
       <>
-        <ScrollView style={{ maxHeight: 320 }}>
+        <ScrollView style={{ maxHeight: 320, flexShrink: 1 }}>
           {nest.targets.map((t) => (
             <Row
               key={t.id}
@@ -351,7 +351,7 @@ export function NotebookActionsSheet({
 
   return (
     <BottomSheet visible={!!notebook} onClose={onClose} accessibilityLabel={`${nb.name} actions`} maxHeight="90%">
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={{ flexShrink: 1 }}>
         <View style={s.headRow}>
           <View style={[s.dot, { backgroundColor: notebookDotColour(nb) ?? theme.colors.accentFill }]} />
           <Text style={[s.title, { flex: 1, marginBottom: 0 }]} numberOfLines={1} accessibilityRole="header">
@@ -362,7 +362,7 @@ export function NotebookActionsSheet({
         {mode === "menu" && parent ? <Text style={s.hint}>Inside {parent.name}</Text> : null}
         <View style={{ height: theme.space.sm }} />
         {body}
-      </KeyboardAvoidingView>
+      </View>
     </BottomSheet>
   );
 }

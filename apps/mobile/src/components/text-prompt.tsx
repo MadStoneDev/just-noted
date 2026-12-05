@@ -2,6 +2,8 @@
 // notebook's name.
 import { useEffect, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions } from "react-native";
+import Animated from "react-native-reanimated";
+import { useKeyboardLift } from "@/components/keyboard-lift";
 import { useTheme, type Theme } from "@/theme";
 
 export function TextPrompt({
@@ -27,6 +29,7 @@ export function TextPrompt({
 }) {
   const theme = useTheme();
   const s = styles(theme);
+  const lift = useKeyboardLift(theme.space.xl);
   const [value, setValue] = useState(initial);
   useEffect(() => {
     if (title) setValue(initial);
@@ -37,7 +40,7 @@ export function TextPrompt({
   };
   return (
     <Modal visible={!!title} transparent animationType="fade" onRequestClose={() => onDone(null)}>
-      <View style={s.scrim}>
+      <Animated.View style={[s.scrim, lift]}>
         <View style={s.card}>
           <Text style={s.title}>{title ?? ""}</Text>
           <TextInput
@@ -64,7 +67,7 @@ export function TextPrompt({
             </Pressable>
           </View>
         </View>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }
