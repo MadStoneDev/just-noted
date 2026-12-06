@@ -19,10 +19,13 @@ import {
   IconPlus,
   IconDots,
   IconLock,
+  IconLayoutGrid,
 } from "@tabler/icons-react";
 
-// Sidebar notebook tree (03-notebooks.md §3). Visible at both Level 1 (/notebooks)
-// and Level 2 (/notebooks/:id). Its job is filing + fast switching: All/Loose
+// Sidebar notebook tree (03-notebooks.md §3): the rail's Notebooks panel, and
+// always shown on Level 1 (/notebooks) and Level 2 (/notebooks/:id). Clicking a
+// notebook filters the notes list to it (and shows the list); "All notebooks"
+// opens the cover grid in the main area. Its job is filing + fast switching: All/Loose
 // above a hairline, chevrons only on parents with sections, counts that include
 // sections, drag-to-file with auto-expand, persisted collapse. Rows match the
 // app's Notebooks panel: hairline between notebooks, the name in bold, "N notes"
@@ -43,15 +46,21 @@ export default function NotebookTree() {
     notes,
     notebookCounts,
     looseNotesCount,
+    activeNotebookId,
     setActiveNotebookId,
     optimisticUpdateNote,
     recalculateNotebookCounts,
   } = useNotesStore();
 
+  const onNotebooksRoute = pathname === "/notebooks" || pathname.startsWith("/notebooks/");
+  // The notebook open in the main area (Level 2), else the one the notes list
+  // is filtered to.
   const selectedId = useMemo(() => {
     const m = pathname.match(/^\/notebooks\/([^/]+)$/);
-    return m ? decodeURIComponent(m[1]) : null;
-  }, [pathname]);
+    if (m) return decodeURIComponent(m[1]);
+    if (onNotebooksRoute) return null;
+    return activeNotebookId && activeNotebookId !== "loose" ? activeNotebookId : null;
+  }, [pathname, onNotebooksRoute, activeNotebookId]);
 
   // Show or hide private notebooks; remembered on this device (default: shown).
   const [showPrivate, setShowPrivate] = useState(true);
@@ -138,14 +147,16 @@ export default function NotebookTree() {
   };
   useEffect(() => () => clearAutoExpand(), []);
 
-  const openNotebook = (id: string, hasChildren: boolean) => {
-    if (hasChildren && !expanded.has(id)) toggle(id); // name click also expands
-    router.push(`/notebooks/${id}`);
-  };
+  // Filter the notes list and show it. The editor stays put; only the
+  // notebooks routes (grid / one notebook in the main area) are left for it.
   const openNotesView = (filter: string | null) => {
     setActiveNotebookId(filter);
     window.dispatchEvent(new Event("justnoted:show-notes"));
-    router.push("/");
+    if (onNotebooksRoute) router.push("/");
+  };
+  const openNotebook = (id: string, hasChildren: boolean) => {
+    if (hasChildren && !expanded.has(id)) toggle(id); // name click also expands
+    openNotesView(id);
   };
 
   const Row = ({ nb, count, hasChildren, isSection }: { nb: Notebook; count: number; hasChildren: boolean; isSection: boolean }) => {
@@ -215,11 +226,25 @@ export default function NotebookTree() {
   return (
     <div className="flex-1 flex flex-col min-h-0">
       {/* Header */}
-      <div className="flex items-center justify-between h-[52px] flex-none px-4 border-b border-[var(--color-hairline-soft)]">
+      <div className="flex items-center gap-2 h-[52px] flex-none pl-4 pr-2 border-b border-[var(--color-hairline-soft)]">
         <h2 className="text-sm font-semibold text-[var(--color-ink-1)] tracking-tight">Notebooks</h2>
-        <span className="font-[family-name:var(--font-meta)] text-meta text-[var(--color-ink-5)]">
+        <span className="font-[family-name:var(--font-meta)] text-label text-[var(--color-ink-4)]">
           {tree.length}
         </span>
+        <span className="flex-1" />
+        {/* The cover grid in the main area (Level 1). */}
+        <button
+          onClick={() => router.push("/notebooks")}
+          aria-current={pathname === "/notebooks" ? "page" : undefined}
+          className={`flex items-center gap-1.5 h-8 px-2 rounded-[var(--radius-7)] text-meta transition-colors ${
+            pathname === "/notebooks"
+              ? "bg-[var(--color-accent-tint)] text-[var(--color-accent-text)]"
+              : "text-[var(--color-ink-4)] hover:bg-[var(--color-raised-soft)] hover:text-[var(--color-ink-1)]"
+          }`}
+        >
+          <IconLayoutGrid size={14} />
+          All notebooks
+        </button>
       </div>
 
       <div className="flex-1 overflow-y-auto scrollbar-thin p-2">

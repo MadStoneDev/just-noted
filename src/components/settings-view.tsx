@@ -19,7 +19,7 @@ import {
   FONT_SIZE_MAX,
 } from "@/utils/editor-font";
 import {
-  IconX,
+  IconArrowLeft,
   IconChevronLeft,
   IconSun,
   IconMoon,
@@ -475,15 +475,17 @@ export default function SettingsView({ onClose, initialSection }: SettingsViewPr
         }`}
       >
         {/* Header matches the notes sidebar's "All Notes" header */}
-        <div className="flex items-center justify-between h-[52px] flex-none px-4 border-b border-[var(--color-hairline-soft)]">
-          <h2 className="text-sm font-semibold text-[var(--color-ink-1)] tracking-tight">Settings</h2>
+        <div className="flex items-center gap-1.5 h-[52px] flex-none pl-2 pr-4 border-b border-[var(--color-hairline-soft)]">
+          {/* Back to the notes (the note that was open) — the page's only exit besides Esc. */}
           <button
             onClick={onClose}
-            aria-label="Close settings"
-            className="lg:hidden w-8 h-8 flex items-center justify-center rounded-[var(--radius-7)] text-[var(--color-ink-4)] hover:bg-[var(--color-raised-soft)] hover:text-[var(--color-ink-1)] transition-colors"
+            aria-label="Back to notes"
+            title="Back to notes"
+            className="w-8 h-8 flex items-center justify-center rounded-[var(--radius-7)] text-[var(--color-ink-4)] hover:bg-[var(--color-raised-soft)] hover:text-[var(--color-ink-1)] transition-colors"
           >
-            <IconX size={16} />
+            <IconArrowLeft size={16} />
           </button>
+          <h2 className="text-sm font-semibold text-[var(--color-ink-1)] tracking-tight">Settings</h2>
         </div>
         <div className="flex-1 overflow-y-auto scrollbar-thin p-3">
           {SECTIONS.map((s) => (
@@ -526,17 +528,10 @@ export default function SettingsView({ onClose, initialSection }: SettingsViewPr
           >
             <IconChevronLeft size={16} /> Settings
           </button>
-          <div className="flex items-start justify-between mb-6">
+          <div className="mb-6">
             <h1 className="font-[family-name:var(--font-editor)] text-[32px] leading-[1.05] font-medium tracking-[-0.01em] text-[var(--color-ink)]">
               {section}
             </h1>
-            <button
-              onClick={onClose}
-              aria-label="Close settings"
-              className="flex items-center justify-center w-8 h-8 rounded-[var(--radius-7)] text-[var(--color-ink-4)] hover:bg-[var(--color-raised-soft)] hover:text-[var(--color-ink-1)] transition-colors"
-            >
-              <IconX size={16} />
-            </button>
           </div>
 
           {section === "Appearance" ? (

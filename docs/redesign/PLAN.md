@@ -1,6 +1,6 @@
 # JustNoted sidebar + modals redesign: implementation plan
 
-Status: plan written 2026-11-27 against `prelaunch/playwright-and-b7` @ `6873877`. **Decisions on every conflict (C1–C24) and on fonts were made on 2026-11-27.** They are recorded under each C-number in section 3 and in section 4, and the stage text below reflects them. Stage 1 is being implemented next; the other stages are not started.
+Status: plan written 2026-11-27 against `prelaunch/playwright-and-b7` @ `6873877`. **Decisions on every conflict (C1–C24) and on fonts were made on 2026-11-27.** They are recorded under each C-number in section 3 and in section 4, and the stage text below reflects them. Stages 1 and 2 are built (see each stage's "As built"); the others are not started.
 
 Inputs: `docs/redesign/project/README-for-code.md` (the brief) and the five mockups beside it (`Main`, `Search`, `Share`, `History`, `Notifications` `.dc.html`). The mockups reference a `support.js` that isn't in the folder, so they may not render as intended in a browser. Read them as markup: the layout is all inline styles.
 
@@ -143,6 +143,19 @@ Target order (mockup): logo · Notes · Notebooks · Shared · ─ · Search (Ct
 - New e2e `rail-highlight.spec.ts`: for each rail item plus Trash, Search and a shared-note deep link, exactly one `aria-current="page"` and it matches main.
 - 2b: switching Notes → Notebooks → Shared keeps `main[aria-label="Note editor"]` showing the same note.
 - Screenshots: rail desktop dark and light, before and after; Help page; Settings with Back.
+
+**As built (2026-12-06)**
+- **The rule (one source of truth):** `src/utils/current-surface.ts`. `mainViewFor` names the full view filling the main area (Settings, Help, Admin, Trash, Notifications, the notebooks grid/view, Tools, Roadmap, the public pages), or null while it shows a note. The lit item is that view, else the sidebar's panel. NoteWrapper passes the main view; the Sidebar adds its panel. Trash lights Notes (it opens from the Notes list), and Tools, Roadmap and the public pages light Help.
+- **Resolving 2a against 2b:** Notes, Notebooks and Shared never change the open document, own or shared (as the old `exitFullscreen` comment already intended). They leave full views, and leave the URL alone on `/n/…`. So "Clicking Notes leaves a shared note open in main" is kept on purpose: the rail then lights Notes, matching the sidebar. Opening a shared note (from the list, a link or a notification) switches the panel to Shared, so the two agree when it opens. A `/n/` page load also switches it; a panel chosen before the remembered one loads wins.
+- **Rail:** logo · Notes · Notebooks · Shared · divider · Search ("Search notes (Ctrl+K)") · spacer · bell · Admin (admins) · Help · Settings · New note (until Stage 3) · account. Buttons 44px in the 56px rail (C22), logo 32px, the existing active indicator kept.
+- **Help** is the `/help` page (`help-view.tsx`, `help-modal.tsx` deleted): Tools, Roadmap and Plans & pricing, the "soon" entries, and the keyboard shortcuts inline. Back to notes / Escape / tapping Help again return to `/`. On phones the You drawer's Help entry opens it.
+- **Settings** has a Back arrow ("Back to notes") at the top of its section list, in place of the two X buttons.
+- **2b:** the notebook tree is the Notebooks panel on any route (and still always shown on `/notebooks*`). A notebook (or All / Loose notes) filters the list and switches to Notes; off the notebooks routes nothing in main changes. "All notebooks" in the tree's header opens the grid. `/notebooks` and `/notebooks/[id]` work as before.
+- **Phones:** the Notes, Notebooks and Shared tabs open the list drawer on that panel (Notebooks no longer opens the grid), leave full views, and keep the note behind the list. Tapping the open tab closes the list.
+- **Stored panels:** `RAIL_VIEWS` is notes, notebooks and shared. Unlike the plan, "notebooks" stays remembered, since it now means the tree; a stored legacy "tags" reads as Notes.
+- **Dead code removed (C24):** `notebook-nav-list.tsx` and the Tags panel.
+- **Tests:** `current-surface.test.ts` (path/flags → lit item table); `e2e/rail-highlight.spec.ts` (panel swaps keep the note; tree filter and All notebooks; Trash, Notifications, Help, Settings, Search; a `/n/` link under Shared); `escape-layers.spec.ts` updated (Help is a page).
+- **Screenshots:** `docs/screenshots/redesign-{rail,help,settings,notebooks}-desktop-{dark,light}-{before,after}.png` and `redesign-notebooks-phone-dark-{before,after}.png`.
 
 ---
 

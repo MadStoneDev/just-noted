@@ -9,7 +9,7 @@ import NotePicker from "@/components/notes/note-picker";
 import { MobileTabBar, MobileEditorNav, MobileFab, type MobileTab } from "@/components/mobile-chrome";
 import { MobileAccountDrawer } from "@/components/mobile-account-drawer";
 import { SignedOutNotice } from "@/components/signed-out-notice";
-import HelpModal from "@/components/help-modal";
+import HelpView from "@/components/help-view";
 import SearchModal from "@/components/search-modal";
 import TrashView from "@/components/trash-view";
 import NotificationsView from "@/components/notifications-view";
@@ -25,6 +25,7 @@ import { AccountSwitchTransition } from "@/components/account-switch-modal";
 import { createClient } from "@/utils/supabase/client";
 import { currentAccount, readPlace, sharedToRestore, writePlace } from "@/utils/account-place";
 import { bootOnOpen } from "@/utils/startup-pref";
+import { isFullPageRoute, mainViewFor } from "@/utils/current-surface";
 import NotebookModal from "@/components/notebook-modal";
 import UndoDeleteToast from "@/components/ui/undo-toast";
 import OfflineIndicator from "@/components/ui/offline-indicator";
@@ -148,8 +149,11 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
     pathname === "/the-what" ||
     pathname === "/tools" ||
     pathname.startsWith("/tools/");
+  // Help (/help) is a page in the main area, like Settings.
+  const showHelp = pathname === "/help";
   useEffect(() => {
     const isSettings = pathname === "/settings";
+    const isHelp = pathname === "/help";
     const isAdmin = pathname === "/admin";
     const isNotebooks = pathname === "/notebooks";
     const nbViewMatch = pathname.match(/^\/notebooks\/([^/]+)$/);
@@ -168,7 +172,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
     );
     // Any routed/notebook/shared navigation leaves the notifications view.
     if (pathname !== "/") setShowNotifications(false);
-    if (isSettings || isAdmin || publicRouted) {
+    if (isSettings || isHelp || isAdmin || publicRouted) {
       setShowTrash(false);
       setSharedShortcode(null);
       setSidebarOpen(false);
@@ -189,10 +193,9 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
       const reveal = revealSharedRef.current?.shortcode === sc ? revealSharedRef.current : null;
       revealSharedRef.current = null;
       setSharedShortcode(sc);
-      if (reveal) {
-        window.dispatchEvent(new Event("justnoted:show-shared"));
-        setMobileTab("shared");
-      }
+      // A shared note opens under Shared, so the sidebar and rail match it.
+      window.dispatchEvent(new Event("justnoted:show-shared"));
+      if (reveal) setMobileTab("shared");
       setSidebarOpen(!reveal?.narrow);
     } else {
       setSidebarOpen(true);
@@ -203,7 +206,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
     const isTools = pathname === "/tools" || pathname.startsWith("/tools/");
     if (isSettings) setMobileTab("settings");
     else if (isNotebooks || nbViewId) setMobileTab("notebooks");
-    else if (isTools) setMobileTab("you");
+    else if (isTools || isHelp) setMobileTab("you");
     else if (publicRouted) setMobileTab("none");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
@@ -288,8 +291,9 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
       router.push(window.location.pathname === "/settings" ? "/" : "/settings");
     };
     const openSearch = () => setShowSearch(true);
-    // Help opens the in-app Help modal (listens for the same event, which toggles).
-    const openHelp = () => {};
+    // Help is a page (/help); tapping Help on it returns to the notes.
+    const openHelp = () =>
+      router.push(window.location.pathname === "/help" ? "/" : "/help");
     const openRoadmap = () =>
       router.push(window.location.pathname === "/roadmap" ? "/" : "/roadmap");
     const openTools = () =>
@@ -337,23 +341,20 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
     });
   }, [noteFlushFunctions]);
 
-  // Close any full-screen view (Settings, notebooks grid/view, Trash, an open
-  // shared note, a routed public view) and return to the notes app. Fired by the
-  // rail's Notes/Shared/Notifications items so they always switch the view (B6).
-  // Idempotent: the state clears are no-ops when nothing is open, and we only
-  // navigate when not already on "/".
+  // Leave any full view (Settings, Help, the notebooks grid/view, Trash,
+  // Notifications, a routed page) for the notes app. Fired by the rail's Notes,
+  // Notebooks and Shared, which swap the sidebar panel and leave the note in
+  // the editor alone: an open shared note stays open, and so does its /n/ URL
+  // (navigating would also drop any server action still in flight, see
+  // useRetryAfterNavigation). Idempotent.
   const exitFullscreen = useCallback(() => {
     setShowAccountDrawer(false);
     setShowTrash(false);
     setShowNotifications(false);
     setShowNotebooksGrid(false);
     setNotebookViewId(null);
-    // Deliberately do NOT clear sharedShortcode here: using the rail to switch
-    // which list the sidebar shows must not close the note you're reading. Only
-    // an explicit note click (onNoteClick/onOpenShared), Escape, or the shared
-    // view's own Close changes the open document.
-    useNotesStore.getState().setActiveNotebookId(null);
-    if (window.location.pathname !== "/") router.push("/");
+    const path = window.location.pathname;
+    if (isFullPageRoute(path) || path.startsWith("/notebooks")) router.push("/");
   }, [router]);
   useEffect(() => {
     const onExit = () => exitFullscreen();
@@ -362,37 +363,27 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
   }, [exitFullscreen]);
 
   // ===== Mobile bottom-tab navigation (design surface 08) =====
-  const goNotes = useCallback(() => {
-    // Toggle: tapping Notes while its list is already open collapses the sidebar
-    // to reveal the note behind it.
-    if (mobileTab === "notes" && useNotesStore.getState().sidebarOpen) {
+  // Notes / Notebooks / Shared tabs follow the rail's rule: they open the list
+  // (a full-screen drawer here) on that panel and leave any full view; the
+  // note behind the list stays as it was. Tapping the tab whose list is open
+  // closes the list to reveal the note.
+  const goPanel = useCallback((tab: "notes" | "notebooks" | "shared") => {
+    if (mobileTab === tab && useNotesStore.getState().sidebarOpen && mainViewFor({
+      pathname: window.location.pathname,
+      showTrash,
+      showNotifications,
+    }) === null) {
       setSidebarOpen(false);
       return;
     }
-    router.push("/");
-    setShowAccountDrawer(false);
-    setShowTrash(false);
-    setShowNotifications(false);
-    setShowNotebooksGrid(false);
-    setSharedShortcode(null);
-    useNotesStore.getState().setActiveNotebookId(null);
-    window.dispatchEvent(new Event("justnoted:show-notes"));
+    exitFullscreen();
+    if (tab === "notes") useNotesStore.getState().setActiveNotebookId(null);
+    window.dispatchEvent(new Event(`justnoted:show-${tab}`));
     setSidebarOpen(true);
-    setMobileTab("notes");
-  }, [setSidebarOpen, router, mobileTab]);
-
-  const goNotebooks = useCallback(() => {
-    // Toggle: tapping Notebooks while already in the notebooks area returns to
-    // notes; otherwise open the grid (Level 1).
-    if (window.location.pathname.startsWith("/notebooks")) {
-      router.push("/");
-      setMobileTab("notes");
-      return;
-    }
-    setShowAccountDrawer(false);
-    router.push("/notebooks");
-    setMobileTab("notebooks");
-  }, [router]);
+    setMobileTab(tab);
+  }, [mobileTab, showTrash, showNotifications, exitFullscreen, setSidebarOpen]);
+  const goNotes = useCallback(() => goPanel("notes"), [goPanel]);
+  const goNotebooks = useCallback(() => goPanel("notebooks"), [goPanel]);
 
   // A notification about a shared note: switch the rail and sidebar to Shared,
   // open the note and let the Shared list highlight it (it matches on the
@@ -418,22 +409,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
     router.push(target);
   }, [router, setSidebarOpen]);
 
-  const goShared = useCallback(() => {
-    // Toggle: tapping Shared while its list is already open collapses the sidebar.
-    if (mobileTab === "shared" && useNotesStore.getState().sidebarOpen) {
-      setSidebarOpen(false);
-      return;
-    }
-    router.push("/");
-    setShowAccountDrawer(false);
-    setShowTrash(false);
-    setShowNotifications(false);
-    setShowNotebooksGrid(false);
-    setSharedShortcode(null);
-    window.dispatchEvent(new Event("justnoted:show-shared"));
-    setSidebarOpen(true);
-    setMobileTab("shared");
-  }, [setSidebarOpen, router, mobileTab]);
+  const goShared = useCallback(() => goPanel("shared"), [goPanel]);
 
   // "You": logged in → account drawer (switch / add / log out / help);
   // logged out → sign in. It no longer jumps to Settings.
@@ -573,7 +549,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
     // the sidebar on the next press. Order = visual stacking, most-recent first.
     onEscape: () => {
       if (pathname.startsWith("/tools/")) { router.push("/tools"); return true; } // a tool → tools grid
-      if (publicRouted || showAdmin || showSettings) { router.push("/"); return true; }
+      if (publicRouted || showAdmin || showSettings || showHelp) { router.push("/"); return true; }
       if (notebookViewId) { router.push("/notebooks"); return true; } // Level 2 → Level 1
       if (showNotebooksGrid) { router.push("/"); return true; }       // Level 1 → notes
       if (showNotifications) { setShowNotifications(false); return true; }
@@ -628,6 +604,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
             }
           }}
           activeShortcode={sharedShortcode}
+          mainView={mainViewFor({ pathname, showTrash, showNotifications })}
         />
 
         {/* Main area: the editor, or a read-only shared note when one is open. */}
@@ -649,6 +626,8 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
               initialSection={settingsSection}
               onClose={() => router.push("/")}
             />
+          ) : showHelp ? (
+            <HelpView onBack={() => router.push("/")} />
           ) : showTrash ? (
             <TrashView onClose={() => { setShowTrash(false); setSidebarOpen(true); }} />
           ) : showNotifications ? (
@@ -779,7 +758,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
 
       {/* Mobile FAB — new note, shown on the notes list only (not the Shared
           list, where a new note makes no sense and it covers the rows). */}
-      {sidebarOpen && mobileTab !== "shared" && !publicRouted && !showAdmin && !showSettings && !showTrash && !showNotifications && !showNotebooksGrid && !notebookViewId && !sharedShortcode && (
+      {sidebarOpen && mobileTab !== "shared" && mobileTab !== "notebooks" && !publicRouted && !showAdmin && !showSettings && !showHelp && !showTrash && !showNotifications && !showNotebooksGrid && !notebookViewId && !sharedShortcode && (
         <MobileFab onClick={mobileNewNote} />
       )}
 
@@ -787,7 +766,6 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
 
       <UndoDeleteToast onUndo={notesOperations.restoreNote} onDiscard={notesOperations.discardFailedRestore} />
       <OfflineIndicator />
-      <HelpModal />
       <SearchModal open={showSearch} onClose={() => setShowSearch(false)} />
 
       <NotebookModal

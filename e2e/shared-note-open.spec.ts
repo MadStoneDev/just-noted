@@ -10,9 +10,13 @@ import { makeSharedNote, SHARED_BODY } from "./fixtures/collab";
 //     another account's on this device), and a reload at "/" that restores it;
 //   - from a "Note shared with you" notification: the rail and sidebar switch
 //     to Shared, the note opens and its row (and only its row) is highlighted;
-//   - from its /n/ link, then the rail's Shared: the list loads even when the
-//     server is slow. Shared pushes "/", and Next.js never answers a server
-//     action that a navigation overtakes, so the list used to spin forever.
+//   - the Shared list still loads when a navigation runs while its fetch is
+//     out on a slow server. Next.js never answers a server action that a
+//     navigation overtakes, and the list used to spin forever: Shared pushed
+//     "/" from a /n/ page (4 of 10 runs hung before useRetryAfterNavigation).
+//     Since the rail redesign Shared leaves /n/ alone, and this sequence no
+//     longer hangs even without the fix, so it guards the flow, not the race;
+//     the retry itself is unit-tested (use-retry-after-navigation.test.tsx).
 
 const BASE_URL = process.env.E2E_BASE_URL || "http://localhost:3050";
 
@@ -28,25 +32,42 @@ async function watchForAccessError(page: Page) {
 }
 const accessErrorSeen = (page: Page) => page.evaluate(() => (window as any).__accessErrorSeen as boolean);
 
-test("after opening a /n/ link, the Shared list loads even when the server is slow", async ({ page }) => {
+test("the Shared list loads when a navigation overtakes its fetch on a slow server", async ({ page }) => {
   test.skip(seededAccounts().length < 2, "needs 2 seeded accounts");
   const [a, b] = seededAccounts();
   const { shortcode, title } = await makeSharedNote(a, b);
   await signIn(page, b);
-  await page.goto(`${BASE_URL}/n/${shortcode}`);
-  const view = page.locator('main[aria-label="Shared note"]');
-  await expect(view.locator(".ProseMirror").first()).toContainText(SHARED_BODY);
-  // Every server action now takes 1.5 s, so some are still out when Shared
-  // navigates, and the list's own fetch is queued behind them.
+  await page.goto(`${BASE_URL}/`);
+  const rail = page.getByRole("navigation", { name: "Main" });
+  await rail.getByRole("button", { name: "Notes", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "All Notes", level: 2 })).toBeVisible();
+  // Every server action now takes 1.5 s, so the list's fetch is still out when
+  // the navigation below starts.
+  const isAction = (r: { method(): string; headers(): Record<string, string> }) =>
+    r.method() === "POST" && !!r.headers()["next-action"];
   await page.route("**/*", async (route) => {
-    const r = route.request();
-    if (r.method() === "POST" && r.headers()["next-action"]) await new Promise((res) => setTimeout(res, 1500));
+    if (isAction(route.request())) await new Promise((res) => setTimeout(res, 1500));
     await route.fallback();
   });
-  await page.getByRole("button", { name: "Shared", exact: true }).click();
+  // An action in flight: the Shared list's fetch (then back to Notes).
+  const out = page.waitForRequest(isAction, { timeout: 15_000 });
+  await rail.getByRole("button", { name: "Shared", exact: true }).click();
+  await out;
+  await rail.getByRole("button", { name: "Notes", exact: true }).click();
+  // Navigate, then show Shared at once (the order Shared used to use on a /n/
+  // page): the list's new fetch is dispatched while the navigation runs.
+  await page.evaluate((sc) => {
+    (window as any).next.router.push(`/n/${sc}`);
+    (document.querySelector('nav[aria-label="Main"] button[aria-label="Shared"]') as HTMLButtonElement).click();
+  }, shortcode);
   await expect(page.getByRole("heading", { name: "Shared", level: 2 })).toBeVisible();
-  await expect(page.locator("h3", { hasText: title })).toBeVisible({ timeout: 20_000 });
-  await expect(view.locator(".ProseMirror").first()).toContainText(SHARED_BODY);
+  await expect(page.locator('main[aria-label="Shared note"]').locator(".ProseMirror").first()).toContainText(SHARED_BODY, { timeout: 20_000 });
+  // Once loaded, the list may switch to the tab holding a note open in the
+  // editor; the note shared with B is under With me.
+  await expect(async () => {
+    await page.getByRole("button", { name: /^With me/ }).click();
+    await expect(page.locator("h3", { hasText: title })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 25_000 });
 });
 
 test.describe("shared note open", () => {

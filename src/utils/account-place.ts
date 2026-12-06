@@ -9,7 +9,9 @@ import { SWITCH_MARKER_KEY } from "@/utils/accounts";
 
 const KEY = "jn_account_place";
 
-export const RAIL_VIEWS = ["notes", "notebooks", "tags", "shared"] as const;
+// The sidebar panels the rail swaps between. "notebooks" is the notebook tree.
+// (A retired "tags" panel may still be stored: it reads as none, i.e. Notes.)
+export const RAIL_VIEWS = ["notes", "notebooks", "shared"] as const;
 export type RailView = (typeof RAIL_VIEWS)[number];
 
 export interface AccountPlace {

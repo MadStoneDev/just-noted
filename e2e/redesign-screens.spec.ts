@@ -108,6 +108,54 @@ test.describe("redesign screenshots", () => {
   }
 });
 
+// Stage 2 (the rail): the rail beside the notes list, Help (a modal before, a
+// page after), Settings, and Notebooks (the grid before, the tree panel after;
+// on a phone, the Notebooks tab).
+test.describe("redesign screenshots, stage 2", () => {
+  test.skip(!TAG, "screenshot harness: set SHOTS_TAG=before|after");
+  test.describe.configure({ mode: "serial" });
+  test.setTimeout(240_000);
+
+  test.beforeAll(async () => {
+    const [acc] = seededAccounts();
+    await seed(acc.id);
+  });
+
+  for (const theme of THEMES) {
+    test(`stage 2 rail, help, settings, notebooks: desktop ${theme}`, async ({ browser }) => {
+      const { ctx, page } = await openApp(browser, "desktop", theme);
+      await settle(page);
+      await page.screenshot({ path: `${OUT}/redesign-rail-desktop-${theme}-${TAG}.png` });
+
+      await page.evaluate(() => window.dispatchEvent(new Event("justnoted:open-help")));
+      await settle(page);
+      await page.screenshot({ path: `${OUT}/redesign-help-desktop-${theme}-${TAG}.png` });
+
+      await page.goto(BASE_URL + "/settings");
+      await page.getByRole("heading", { name: "Settings" }).first().waitFor();
+      await settle(page);
+      await page.screenshot({ path: `${OUT}/redesign-settings-desktop-${theme}-${TAG}.png` });
+
+      await page.goto(BASE_URL + "/");
+      await page.getByRole("heading", { name: "All Notes" }).first().waitFor();
+      await page.getByRole("button", { name: "Notebooks", exact: true }).locator("visible=true").first().click();
+      await page.getByTestId("notebook-row").first().waitFor();
+      await settle(page);
+      await page.screenshot({ path: `${OUT}/redesign-notebooks-desktop-${theme}-${TAG}.png` });
+      await ctx.close();
+    });
+  }
+
+  test("stage 2 notebooks tab: phone dark", async ({ browser }) => {
+    const { ctx, page } = await openApp(browser, "phone", "dark");
+    await page.getByRole("button", { name: "Notebooks", exact: true }).locator("visible=true").first().click();
+    await page.getByTestId("notebook-row").first().waitFor();
+    await settle(page);
+    await page.screenshot({ path: `${OUT}/redesign-notebooks-phone-dark-${TAG}.png` });
+    await ctx.close();
+  });
+});
+
 test.describe("wordmark preview", () => {
   test.skip(!WORDMARK, "set SHOTS_WORDMARK=1");
   test.describe.configure({ mode: "serial" });

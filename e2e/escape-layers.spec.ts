@@ -22,18 +22,15 @@ test("Escape never collapses the sidebar; it closes only the topmost layer", asy
   await expect(search).toHaveCount(0);
   await expect(sidebarHeading).toBeVisible();
 
-  // Help, then its keyboard-shortcuts page: Escape steps back to the menu,
-  // then closes Help; the sidebar stays open throughout.
+  // Help is a page (/help), with the keyboard shortcuts on it: Escape leaves
+  // it for the notes, and the sidebar list is back.
   await page.evaluate(() => window.dispatchEvent(new Event("justnoted:open-help")));
-  const help = page.getByRole("dialog", { name: "Help" });
-  await expect(help).toBeVisible();
-  await help.getByRole("button", { name: "Keyboard shortcuts" }).click();
-  await expect(help.getByText("Create new note")).toBeVisible();
+  await expect(page).toHaveURL(/\/help$/);
+  await expect(page.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
+  await expect(page.getByText("Create new note")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(help.getByText("Create new note")).toHaveCount(0);
-  await expect(help.getByRole("button", { name: "Keyboard shortcuts" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(help).toHaveCount(0);
+  await expect(page).not.toHaveURL(/\/help$/);
+  await expect(page.getByRole("heading", { name: "Help", level: 1 })).toHaveCount(0);
   await expect(sidebarHeading).toBeVisible();
 });
 

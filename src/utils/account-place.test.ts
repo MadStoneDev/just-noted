@@ -18,9 +18,9 @@ beforeEach(() => {
 
 describe("per-account place", () => {
   it("remembers panel, note and shared note per account", () => {
-    writePlace("a", { panel: "tags", noteId: "n1" });
+    writePlace("a", { panel: "notebooks", noteId: "n1" });
     writePlace("b", { panel: "shared", shared: "sc1" });
-    expect(readPlace("a")).toEqual({ panel: "tags", noteId: "n1" });
+    expect(readPlace("a")).toEqual({ panel: "notebooks", noteId: "n1" });
     expect(readPlace("b")).toEqual({ panel: "shared", shared: "sc1" });
   });
 
@@ -31,9 +31,14 @@ describe("per-account place", () => {
   });
 
   it("merges patches and clears fields with null", () => {
-    writePlace("a", { panel: "tags", noteId: "n1", shared: "sc1" });
+    writePlace("a", { panel: "notebooks", noteId: "n1", shared: "sc1" });
     writePlace("a", { shared: null });
-    expect(readPlace("a")).toEqual({ panel: "tags", noteId: "n1" });
+    expect(readPlace("a")).toEqual({ panel: "notebooks", noteId: "n1" });
+  });
+
+  it("drops the retired Tags panel (the sidebar then opens on Notes)", () => {
+    localStorage.setItem("jn_account_place", JSON.stringify({ a: { panel: "tags", noteId: "n1" } }));
+    expect(readPlace("a")).toEqual({ noteId: "n1" });
   });
 
   it("ignores junk", () => {

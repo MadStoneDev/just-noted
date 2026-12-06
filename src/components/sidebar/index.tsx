@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { currentAccount, readPlace, writePlace, type RailView } from "@/utils/account-place";
+import { currentSurface, isFullPageRoute, railItemFor, type MainView } from "@/utils/current-surface";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useShortcut } from "@/utils/shortcut-label";
 import { useEscapeLayer, useDismissableLayer } from "@/utils/escape-stack";
@@ -19,7 +20,6 @@ import {
 } from "@/app/actions/notebookActions";
 import { fetchSidebar } from "@/lib/sidebar-client";
 import { uploadNotebookCover } from "@/utils/storage/cover-upload";
-import NotebookNavList from "@/components/notebook-nav-list";
 import SharedNavList from "@/components/shared-nav-list";
 import NoteCard from "@/components/notes/note-card";
 import TagPicker from "@/components/tag-picker";
@@ -31,7 +31,6 @@ import BulkActionBar from "@/components/bulk-action-bar";
 import NotebookMoveMenu from "@/components/notebook-move-menu";
 import AccountMenu from "@/components/account-menu";
 import NotebookTree from "@/components/sidebar/notebook-tree";
-import ToolboxIcon from "@/components/tools/toolbox-icon";
 import { SwipeableRow } from "@/components/mobile-chrome";
 import {
   IconX,
@@ -40,7 +39,6 @@ import {
   IconPinFilled,
   IconCloud,
   IconFilterOff,
-  IconLayoutGrid,
   IconCheckbox,
   IconSquare,
   IconSquareCheck,
@@ -54,7 +52,6 @@ import {
   IconAdjustmentsHorizontal,
   IconDoorEnter,
   IconHelp,
-  IconLayoutKanban,
   IconShieldCog,
   IconNote,
 
@@ -85,9 +82,15 @@ interface SidebarProps {
   notifUnread?: number;
   /** Open/toggle the notifications main-area view (owned by NoteWrapper). */
   onOpenNotifications?: () => void;
+  /**
+   * The full view filling the main area (Settings, Help, Trash, …), or null
+   * while it shows a note. With the sidebar's panel it decides the rail's lit
+   * item (utils/current-surface).
+   */
+  mainView?: MainView | null;
 }
 
-export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMoveNote, onOpenTrash, onNewNote, onOpenShared, onTogglePin, onTransferNote, onReorderNote, activeShortcode, notificationsActive, notifUnread = 0, onOpenNotifications }: SidebarProps) {
+export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMoveNote, onOpenTrash, onNewNote, onOpenShared, onTogglePin, onTransferNote, onReorderNote, activeShortcode, notificationsActive, notifUnread = 0, onOpenNotifications, mainView = null }: SidebarProps) {
   const { sc: shortcutLabel } = useShortcut();
   // Id-scoped / shallow selector (B8/D13): subscribe to exactly the slices this
   // component reads, compared shallowly, so a store write the sidebar doesn't
@@ -204,29 +207,14 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
   // Current route — drives active state on the routed rail entries (Admin /
   // Roadmap / Settings each own a URL).
   const pathname = usePathname();
-  // On a routed full-screen view (Settings / Admin / Roadmap) the notes list
-  // must never show — the sidebar collapses to just the rail, regardless of the
-  // sidebarOpen flag (whose default is true and can win a race on those routes,
-  // leaving the list docked over the rail).
+  // On a routed full-screen view (Settings / Help / Admin / Roadmap / Tools /
+  // the public pages) the notes list must never show — the sidebar collapses to
+  // just the rail, regardless of the sidebarOpen flag (whose default is true and
+  // can win a race on those routes, leaving the list docked over the rail).
   // Notebooks routes keep the sidebar open and show the notebook TREE instead of
   // the notes list (spec §2/§3) — so they are NOT routed-full-screen views.
   const onNotebooksRoute = pathname === "/notebooks" || pathname.startsWith("/notebooks/");
-  const isRoutedView =
-    pathname === "/settings" ||
-    pathname === "/admin" ||
-    pathname === "/roadmap" ||
-    pathname === "/pricing" ||
-    pathname === "/the-how" ||
-    pathname === "/the-what" ||
-    pathname === "/tools" ||
-    pathname.startsWith("/tools/");
-  // True only on the notes app itself (not a routed view or a notebook route) —
-  // so the Notes/Shared rail items don't show active alongside a routed view's
-  // own active item.
-  const onNotesApp = !isRoutedView && !onNotebooksRoute;
-  // Notifications opens in the main area with no sidebar list, so force the
-  // aside down to just the rail while it's active (independent of sidebarOpen,
-  // which stays as-is so the list returns when notifications closes).
+  const isRoutedView = isFullPageRoute(pathname);
   const listOpen = sidebarOpen && !isRoutedView && !notificationsActive;
   // Filters live in a slide-up sheet, out of the list's way
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
@@ -248,12 +236,19 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
   // a remembered note that's gone sends the panel back to Notes via
   // justnoted:show-notes (ActiveNoteEditor / NoteWrapper).
   const [railAccount, setRailAccount] = useState<string | null>(null);
+  // A panel chosen before the restore lands (a /n/ link switches to Shared on
+  // load) wins over the remembered one.
+  const panelChosenRef = useRef(false);
+  const choosePanel = useCallback((v: RailView) => {
+    panelChosenRef.current = true;
+    setRailView(v);
+  }, []);
   useEffect(() => {
     let alive = true;
     currentAccount().then((account) => {
       if (!alive) return;
       const panel = readPlace(account).panel;
-      if (panel) setRailView(panel);
+      if (panel && !panelChosenRef.current) setRailView(panel);
       setRailAccount(account);
     });
     return () => {
@@ -268,15 +263,36 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
 
   // Opening a notebook from the grid switches the sidebar back to the notes list.
   useEffect(() => {
-    const showNotes = () => setRailView("notes");
-    const showShared = () => setRailView("shared");
+    const showNotes = () => choosePanel("notes");
+    const showNotebooks = () => choosePanel("notebooks");
+    const showShared = () => choosePanel("shared");
     window.addEventListener("justnoted:show-notes", showNotes);
+    window.addEventListener("justnoted:show-notebooks", showNotebooks);
     window.addEventListener("justnoted:show-shared", showShared);
     return () => {
       window.removeEventListener("justnoted:show-notes", showNotes);
+      window.removeEventListener("justnoted:show-notebooks", showNotebooks);
       window.removeEventListener("justnoted:show-shared", showShared);
     };
-  }, []);
+  }, [choosePanel]);
+
+  // The panel shown: guests only have the notes list.
+  const panel: RailView = isAuthenticated ? railView : "notes";
+  // The notebook tree replaces the notes column for the Notebooks panel and on
+  // the notebooks routes.
+  const showTree = !isRoutedView && (onNotebooksRoute || panel === "notebooks");
+  // The one lit rail item: the main area's full view, else this panel.
+  const litItem = railItemFor(currentSurface(mainView, panel));
+  // Notes / Notebooks / Shared swap the sidebar panel and leave any full view
+  // (Settings, Trash, the grid, …); the note in the editor stays put. Clicking
+  // the panel already showing beside a note collapses the list instead.
+  const selectPanel = (v: RailView) => {
+    if (sidebarOpen && panel === v && mainView === null) { setSidebarOpen(false); return; }
+    window.dispatchEvent(new Event("justnoted:exit-fullscreen"));
+    if (v === "notes") setActiveNotebookId(null);
+    choosePanel(v);
+    setSidebarOpen(true);
+  };
 
   const filteredNotes = getFilteredNotes();
   const tagChoiceCount = useNotesViewTagChoices().length;
@@ -556,25 +572,6 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
     setEditingNotebook(null);
   }, []);
 
-  const handleDeleteNotebookFromSwitcher = useCallback(async (notebook: Notebook) => {
-    // Confirm deletion
-    if (!confirm(`Delete "${notebook.name}"? Notes in this notebook will become loose notes.`)) {
-      return;
-    }
-
-    try {
-      const result = await deleteNotebook(notebook.id);
-      if (result.success) {
-        removeNotebook(notebook.id);
-        recalculateNotebookCounts();
-      } else {
-        console.error("Failed to delete notebook:", result.error);
-      }
-    } catch (error) {
-      console.error("Failed to delete notebook:", error);
-    }
-  }, [removeNotebook, recalculateNotebookCounts]);
-
   const handleSaveNotebook = useCallback(async (data: {
     name: string;
     coverType: CoverType;
@@ -706,71 +703,40 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
         <div className="flex h-full w-screen lg:w-[340px]">
           {/* Permanent icon rail — desktop primary navigation. On mobile/tablet
               this is replaced by the bottom tab bar (design surface 08). */}
-          <nav className="hidden lg:flex w-14 flex-none flex-col items-center gap-1.5 py-3 border-r border-[var(--color-hairline)] bg-[var(--color-panel)]">
+          <nav aria-label="Main" className="hidden lg:flex w-14 flex-none flex-col items-center gap-1 py-3 border-r border-[var(--color-hairline)] bg-[var(--color-panel)]">
             {/* Logo */}
             <div
-              className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-7)] text-[12px] font-bold mb-1.5"
+              className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-8)] text-[13px] font-semibold mb-2"
               style={{ backgroundColor: "var(--color-accent-fill)", color: "var(--color-accent-on-fill)" }}
               aria-hidden
             >
               JN
             </div>
             {isAuthenticated && (
-              <RailButton
-                label="Notes"
-                active={onNotesApp && railView === "notes"}
-                onClick={() => {
-                  // Always leave any full-screen view (Settings/grid/Trash/shared
-                  // note/routed view) so Notes actually switches the view (B6).
-                  window.dispatchEvent(new Event("justnoted:exit-fullscreen"));
-                  if (sidebarOpen && railView === "notes" && onNotesApp) { setSidebarOpen(false); return; }
-                  setActiveNotebookId(null); setRailView("notes"); setSidebarOpen(true);
-                }}
-              >
-                <IconNote size={20} />
-              </RailButton>
-            )}
-            {isAuthenticated && (
-              <RailButton
-                label="Notebooks"
-                active={onNotebooksRoute}
-                onClick={() => window.dispatchEvent(new Event("justnoted:open-notebooks-grid"))}
-              >
-                <IconNotebook size={20} />
-              </RailButton>
-            )}
-            {isAuthenticated && (
-              <RailButton
-                label="Shared"
-                active={onNotesApp && railView === "shared"}
-                onClick={() => {
-                  window.dispatchEvent(new Event("justnoted:exit-fullscreen"));
-                  if (sidebarOpen && railView === "shared" && onNotesApp) { setSidebarOpen(false); return; }
-                  setRailView("shared"); setSidebarOpen(true);
-                }}
-              >
-                <IconShare size={20} />
-              </RailButton>
+              <>
+                <RailButton label="Notes" active={litItem === "notes"} onClick={() => selectPanel("notes")}>
+                  <IconNote size={20} />
+                </RailButton>
+                <RailButton label="Notebooks" active={litItem === "notebooks"} onClick={() => selectPanel("notebooks")}>
+                  <IconNotebook size={20} />
+                </RailButton>
+                <RailButton label="Shared" active={litItem === "shared"} onClick={() => selectPanel("shared")}>
+                  <IconShare size={20} />
+                </RailButton>
+                <div className="w-7 h-px my-1.5 bg-[var(--color-hairline)]" aria-hidden />
+              </>
             )}
             <RailButton
-              label="Search"
+              label={`Search notes (${shortcutLabel("Mod", "K")})`}
               onClick={() => window.dispatchEvent(new Event("justnoted:open-search"))}
             >
               <IconSearch size={20} />
-            </RailButton>
-            {/* Tools — public (guests + signed-in). */}
-            <RailButton
-              label="Tools"
-              active={pathname === "/tools" || pathname.startsWith("/tools/")}
-              onClick={() => window.dispatchEvent(new Event("justnoted:open-tools"))}
-            >
-              <ToolboxIcon size={20} />
             </RailButton>
             <div className="flex-1" />
             {isAuthenticated && (
               <RailButton
                 label="Notifications"
-                active={!!notificationsActive}
+                active={litItem === "notifications"}
                 badge={notifUnread}
                 onClick={() => onOpenNotifications?.()}
               >
@@ -780,32 +746,28 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
             {isAdmin && (
               <RailButton
                 label="Admin"
-                active={pathname === "/admin"}
+                active={litItem === "admin"}
                 onClick={() => window.dispatchEvent(new Event("justnoted:open-admin"))}
               >
                 <IconShieldCog size={20} />
               </RailButton>
             )}
-            <RailButton
-              label="Roadmap"
-              active={pathname === "/roadmap"}
-              onClick={() => window.dispatchEvent(new Event("justnoted:open-roadmap"))}
-            >
-              <IconLayoutKanban size={20} />
-            </RailButton>
+            {/* Help is a page now, holding Tools and Roadmap too. */}
             <RailButton
               label="Help"
+              active={litItem === "help"}
               onClick={() => window.dispatchEvent(new Event("justnoted:open-help"))}
             >
               <IconHelp size={20} />
             </RailButton>
             <RailButton
               label="Settings"
-              active={pathname === "/settings"}
+              active={litItem === "settings"}
               onClick={() => window.dispatchEvent(new Event("justnoted:open-settings"))}
             >
               <IconAdjustmentsHorizontal size={20} />
             </RailButton>
+            {/* Leaves when the sidebar header gets its own "+" (redesign Stage 3). */}
             <RailButton label="New note" accent onClick={onNewNote}>
               <IconPlus size={20} />
             </RailButton>
@@ -827,28 +789,29 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
             )}
           </nav>
 
-          {/* Notebook tree (Level 1 + Level 2). Its own content column, shown on
-              /notebooks routes in place of the notes list (spec §3). */}
-          {onNotebooksRoute && (
-            <div className="flex-1 flex flex-col min-w-0 relative bg-[var(--color-panel)]">
+          {/* Notebook tree: the Notebooks panel, and always on the notebooks
+              routes (grid / one notebook) beside the main area (spec §3). */}
+          {showTree && (
+            <div className="flex-1 flex flex-col min-w-0 relative bg-[var(--color-panel)]" inert={!listOpen}>
               <NotebookTree />
             </div>
           )}
 
-          {/* Notes content column. NOT rendered on routed full-screen views
-              (settings/admin/roadmap/pricing/tools/info) or notebook routes, so
-              the notes-list markup ("All Notes", "Nothing written yet") never
-              reaches the server HTML of a public page — server and client match,
-              and there's no SEO noise. Marked inert while collapsed so nothing
-              inside is focusable while clipped off-screen. */}
-          {!isRoutedView && !onNotebooksRoute && (
+          {/* Notes content column (the Notes and Shared panels). NOT rendered on
+              routed full-screen views (settings/help/admin/roadmap/pricing/tools/
+              info) or with the tree, so the notes-list markup ("All Notes",
+              "Nothing written yet") never reaches the server HTML of a public
+              page — server and client match, and there's no SEO noise. Marked
+              inert while collapsed so nothing inside is focusable while clipped
+              off-screen. */}
+          {!isRoutedView && !showTree && (
           <div
             className="flex-1 flex flex-col min-w-0 relative"
             inert={!listOpen}
           >
             {/* View header */}
             <div className="flex items-center justify-between px-3 h-[52px] flex-none border-b border-[var(--color-hairline-soft)]">
-              {railView === "notes" && notebookChain.length > 0 ? (
+              {panel === "notes" && notebookChain.length > 0 ? (
                 <nav className="flex items-center gap-1 min-w-0 text-sm font-semibold" aria-label="Breadcrumb">
                   {notebookChain.length < 3 ? (
                     <>
@@ -892,16 +855,10 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                 </nav>
               ) : (
                 <h2 className="text-[22px] md:text-sm font-semibold text-[var(--color-ink-1)] tracking-tight truncate">
-                  {railView === "notebooks"
-                    ? "Notebooks"
-                    : railView === "tags"
-                      ? "Tags"
-                      : railView === "shared"
-                        ? "Shared"
-                        : viewContextName}
+                  {panel === "shared" ? "Shared" : viewContextName}
                 </h2>
               )}
-              {railView === "notes" && hasActiveFilters && (
+              {panel === "notes" && hasActiveFilters && (
                 <button
                   onClick={clearFilters}
                   className="text-xs text-[var(--color-accent-text)] hover:text-[var(--color-accent-deep)] flex items-center gap-1 transition-colors flex-none"
@@ -910,21 +867,10 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                   Clear
                 </button>
               )}
-              {railView === "notebooks" && (
-                <button
-                  onClick={() => window.dispatchEvent(new Event("justnoted:open-notebooks-grid"))}
-                  title="Browse as grid"
-                  aria-label="Browse notebooks as grid"
-                  className="flex items-center gap-1 text-label text-[var(--color-ink-4)] hover:text-[var(--color-ink-1)] transition-colors flex-none"
-                >
-                  <IconLayoutGrid size={14} />
-                  Grid
-                </button>
-              )}
             </div>
 
             {/* ===== NOTES VIEW ===== */}
-            {railView === "notes" && (
+            {panel === "notes" && (
             <>
           {/* Search */}
           <div className="px-3 py-3 border-b border-[var(--color-hairline-soft)]">
@@ -1254,26 +1200,8 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
             </>
             )}
 
-            {/* ===== NOTEBOOKS VIEW ===== */}
-            {railView === "notebooks" && isAuthenticated && (
-              <NotebookNavList
-                onNewNotebook={handleNewNotebook}
-                onEditNotebook={handleEditNotebook}
-                onDeleteNotebook={handleDeleteNotebookFromSwitcher}
-                onSelected={() => setRailView("notes")}
-              />
-            )}
-
-            {/* ===== TAGS VIEW ===== */}
-            {railView === "tags" && isAuthenticated && (
-              <div className="flex-1 overflow-y-auto scrollbar-thin px-3 py-3">
-                <div className="text-meta text-[var(--color-ink-5)] mb-2">Filter notes by tag</div>
-                <TagFilter />
-              </div>
-            )}
-
             {/* ===== SHARED VIEW ===== */}
-            {railView === "shared" && isAuthenticated && (
+            {panel === "shared" && (
               <SharedNavList onOpen={(sc) => onOpenShared?.(sc)} onOpenOwned={handleNoteClick} activeShortcode={activeShortcode} activeNoteId={activeNoteId} />
             )}
 
@@ -1576,7 +1504,7 @@ function RailButton({
       title={label}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`relative w-10 h-10 flex items-center justify-center rounded-[var(--radius-9)] transition-colors duration-[var(--duration-fast)] ${
+      className={`relative w-11 h-11 flex items-center justify-center rounded-[var(--radius-10)] transition-colors duration-[var(--duration-fast)] ${
         active
           ? "bg-[var(--color-accent-tint)] text-[var(--color-accent-text)]"
           : accent
@@ -1586,7 +1514,7 @@ function RailButton({
     >
       {/* 2×22 teal indicator on the rail's outer edge when active */}
       {active && (
-        <span className="pointer-events-none absolute -left-2 top-1/2 -translate-y-1/2 h-[22px] w-[2px] rounded-[2px] bg-[var(--color-accent-text)]" />
+        <span className="pointer-events-none absolute -left-[6px] top-1/2 -translate-y-1/2 h-[22px] w-[2px] rounded-[2px] bg-[var(--color-accent-text)]" />
       )}
       {children}
       {badge && badge > 0 ? (
