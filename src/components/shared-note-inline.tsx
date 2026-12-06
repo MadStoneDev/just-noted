@@ -71,10 +71,11 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
   const [me, setMe] = useState<{ name: string; color: string } | null>(null);
   const saveTimer = useRef<number | null>(null);
   const dirtyRef = useRef(false);
-  // Opening a note must never save (see shared-note-page for the full rationale):
-  // Milkdown's load re-serialisation / Yjs seed emits once through onChange
-  // before anyone types, and saving it would rewrite the owner's note and spawn
-  // a conflicted copy on their side. Adopt that first emission as the baseline.
+  // Opening a note must never save. Milkdown's load re-serialisation / Yjs seed
+  // emits once through onChange before anyone types, and saving it would
+  // rewrite the owner's note (bumping its version and often its format) and
+  // spawn a conflicted copy on their side. Adopt that first emission as the
+  // baseline; the user's first input ends the window early (decideEditorChange).
   const lastSavedContentRef = useRef("");
   const awaitingLoadEmission = useRef(false);
   const editorMountedAt = useRef(0);

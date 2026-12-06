@@ -24,6 +24,7 @@ import {
 // Private / hidden notebooks are marked with rose rather than faded out.
 const PRIVATE_COLOR = "#F43F5E";
 import { countWordsInContent } from "@/utils/word-count";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 interface NotebookNavListProps {
   onNewNotebook: () => void;
@@ -326,12 +327,12 @@ export default function NotebookNavList({
           <span className="text-sm font-medium">Create notebook</span>
         </button>
         {notebookLimitReached && (
-          <a
+          <FullPageLink
             href="/pricing?ref=notebook-limit"
             className="mt-1.5 block text-center text-meta text-[var(--color-ink-5)] hover:text-[var(--color-accent-text)] transition-colors"
           >
             You’re at {notebookLimit} notebooks. Go unlimited with Scribe
-          </a>
+          </FullPageLink>
         )}
       </div>
     </div>

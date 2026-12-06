@@ -18,6 +18,7 @@ import { Drawer } from "@/components/ds/drawer";
 import { Dropdown, DropdownItem } from "@/components/ds/dropdown";
 import { useToast } from "@/components/ui/toast";
 import { sharingOperation } from "@/app/actions/sharing";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 interface ShareNoteButtonProps {
   noteId: string;
@@ -83,7 +84,7 @@ export default function ShareNoteButton({
   const toast = useToast();
 
   // Friendly copy for the server's collaboration gate.
-  const handleGateError = (err?: string, limit?: number): boolean => {
+  const handleGateError = useCallback((err?: string, limit?: number): boolean => {
     if (err === "UPGRADE_REQUIRED") {
       toast.showError("Collaboration is a Scribe feature. Upgrade in Settings › Plan & usage.");
       return true;
@@ -93,7 +94,7 @@ export default function ShareNoteButton({
       return true;
     }
     return false;
-  };
+  }, [toast]);
 
   const loadShareInfo = useCallback(async () => {
     setLoading(true);
@@ -164,7 +165,7 @@ export default function ShareNoteButton({
         setSaving(false);
       }
     },
-    [noteId, userId, noteSource, linkPermission, isAnonymous, usePassword, password, useExpiry, expiresAt, loadShareInfo, toast],
+    [noteId, userId, noteSource, linkPermission, isAnonymous, usePassword, password, useExpiry, expiresAt, loadShareInfo, toast, emitSharesChanged, handleGateError],
   );
 
   const changePermission = (perm: LinkPermission) => {
@@ -190,7 +191,7 @@ export default function ShareNoteButton({
       if (result.success) { setNewUsername(""); await loadShareInfo(); emitSharesChanged(); }
       else if (!handleGateError((result as any).error, (result as any).limit)) toast.showError((result as any).error || "Couldn't add that person");
     } finally { setSaving(false); }
-  }, [noteId, newUsername, addRole, userId, noteSource, linkPermission, toast, loadShareInfo]);
+  }, [noteId, newUsername, addRole, userId, noteSource, linkPermission, toast, loadShareInfo, emitSharesChanged, handleGateError]);
 
   const changeReaderRole = useCallback(async (username: string, role: Role) => {
     setSaving(true);
@@ -202,13 +203,13 @@ export default function ShareNoteButton({
       if (result.success) { await loadShareInfo(); emitSharesChanged(); }
       else if (!handleGateError((result as any).error, (result as any).limit)) toast.showError((result as any).error || "Couldn't change access");
     } finally { setSaving(false); }
-  }, [noteId, linkPermission, userId, noteSource, toast, loadShareInfo]);
+  }, [noteId, linkPermission, userId, noteSource, toast, loadShareInfo, emitSharesChanged, handleGateError]);
 
   const removePerson = useCallback(async (username: string) => {
     const result = await sharingOperation({ operation: "removeUser", noteId, username, currentUserId: userId });
     if (result.success) { await loadShareInfo(); emitSharesChanged(); }
     else toast.showError("Couldn't remove that person");
-  }, [noteId, userId, toast, loadShareInfo]);
+  }, [noteId, userId, toast, loadShareInfo, emitSharesChanged]);
 
   const stopSharing = useCallback(async () => {
     const count = info.users.length;
@@ -218,7 +219,7 @@ export default function ShareNoteButton({
       toast.showSuccess(count > 0 ? `Stopped sharing. ${count} ${count === 1 ? "person" : "people"} lost access` : "Stopped sharing");
       setOpen(false);
     }
-  }, [noteId, userId, toast, info.users.length]);
+  }, [noteId, userId, toast, info.users.length, emitSharesChanged]);
 
   const shareUrl = info.shortcode && linkPermission !== "off"
     ? `${typeof window !== "undefined" ? window.location.origin : ""}/n/${info.shortcode}`
@@ -282,11 +283,11 @@ export default function ShareNoteButton({
                     const gated = p === "edit" && !canCollaborate;
                     if (gated) {
                       return (
-                        <a key={p} href="/pricing?ref=share-edit" className="px-3 py-1.5 flex items-center gap-2 text-[12px] text-[var(--color-ink-5)] hover:text-[var(--color-ink-2)] hover:bg-[var(--color-raised-soft)] transition-colors" title="Let people edit with Scribe. See plans">
+                        <FullPageLink key={p} href="/pricing?ref=share-edit" className="px-3 py-1.5 flex items-center gap-2 text-[12px] text-[var(--color-ink-5)] hover:text-[var(--color-ink-2)] hover:bg-[var(--color-raised-soft)] transition-colors" title="Let people edit with Scribe. See plans">
                           <span className="w-[13px]" />
                           Can edit
                           <span className="ml-auto text-label font-[family-name:var(--font-meta)] px-1 rounded-[var(--radius-4)] bg-[var(--color-accent-tint)] text-[var(--color-accent-text)]">Scribe</span>
-                        </a>
+                        </FullPageLink>
                       );
                     }
                     return (

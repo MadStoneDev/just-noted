@@ -312,7 +312,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
       window.removeEventListener("justnoted:open-tools", openTools);
       window.removeEventListener("justnoted:open-admin", openAdmin);
     };
-  }, []);
+  }, [router]);
 
   // Rail "Notifications" — open the notifications main-area view (toggle off if
   // already showing). Opening leaves any other full-screen view and returns to

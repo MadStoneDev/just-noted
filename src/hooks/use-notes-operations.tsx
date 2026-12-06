@@ -249,7 +249,6 @@ export function useNotesOperations(
   }, [
     userId,
     isAuthenticated,
-    notes,
     optimisticUpdateNote,
     optimisticReorderNotes,
     setAnimating,
@@ -498,7 +497,6 @@ export function useNotesOperations(
       isAuthenticated,
       notes,
       optimisticAddNote,
-      optimisticDeleteNote,
       setTransferring,
       setTransferError,
       refreshNotes,
@@ -603,6 +601,20 @@ export function useNotesOperations(
     [userId, optimisticDeleteNote],
   );
 
+  // Show the next kept snapshot (failed guest Undo), if any, on the toast.
+  const offerNextFailedRestore = useCallback(() => {
+    if (!userId) return;
+    listFailedRestores(userId)
+      .then((kept) => {
+        const s = useNotesStore.getState();
+        if (!kept.length || s.recentlyDeleted) return;
+        const next = kept[0].note;
+        markPendingDelete({ id: next.id, source: next.source, account: null, at: Date.now() });
+        s.setRecentlyDeleted(next, undefined, { restoreFailed: true });
+      })
+      .catch(() => {});
+  }, [userId]);
+
   // Undo the last delete: put the note back exactly as it was on screen.
   const restoreNote = useCallback(async () => {
     const { recentlyDeleted, clearRecentlyDeleted, reinstateNote } = useNotesStore.getState();
@@ -677,21 +689,7 @@ export function useNotesOperations(
       }
       await refreshNotes();
     }
-  }, [userId, refreshNotes]);
-
-  // Show the next kept snapshot (failed guest Undo), if any, on the toast.
-  const offerNextFailedRestore = useCallback(() => {
-    if (!userId) return;
-    listFailedRestores(userId)
-      .then((kept) => {
-        const s = useNotesStore.getState();
-        if (!kept.length || s.recentlyDeleted) return;
-        const next = kept[0].note;
-        markPendingDelete({ id: next.id, source: next.source, account: null, at: Date.now() });
-        s.setRecentlyDeleted(next, undefined, { restoreFailed: true });
-      })
-      .catch(() => {});
-  }, [userId]);
+  }, [userId, refreshNotes, offerNextFailedRestore]);
 
   // On load (and on a guest id change), offer the retry for any kept snapshot.
   useEffect(() => {
@@ -1053,10 +1051,12 @@ export function useNotesOperations(
   );
 
   useEffect(() => {
+    // Never reassigned: the cleanup clears the same Map the updates fill.
+    const pending = debouncedTimeouts.current;
     return () => {
       // Clear all pending debounced updates
-      debouncedTimeouts.current.forEach((timeout) => clearTimeout(timeout));
-      debouncedTimeouts.current.clear();
+      pending.forEach((timeout) => clearTimeout(timeout));
+      pending.clear();
       // Clear newNote timeout
       if (newNoteTimeoutRef.current) {
         clearTimeout(newNoteTimeoutRef.current);

@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import { IconAlertTriangle, IconRefresh, IconHome } from "@tabler/icons-react";
 import LogRocket from "logrocket";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 interface ErrorProps {
   error: Error & { digest?: string };
@@ -59,13 +60,13 @@ export default function Error({ error, reset }: ErrorProps) {
             Try Again
           </button>
 
-          <a
+          <FullPageLink
             href="/"
             className="px-4 py-2.5 bg-[var(--color-bg-primary)] hover:bg-[var(--color-hover)] text-[var(--color-text-primary)] border border-[var(--color-border-primary)] rounded-[var(--radius-md)] text-sm font-medium transition-colors duration-[var(--duration-fast)] flex items-center justify-center gap-2"
           >
             <IconHome size={16} strokeWidth={1.5} />
             Go Home
-          </a>
+          </FullPageLink>
         </div>
 
         <p className="text-meta text-[var(--color-text-tertiary)] mt-6">

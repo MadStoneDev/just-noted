@@ -9,6 +9,7 @@ import {
   getCoverStyle,
 } from "@/lib/notebook-covers";
 import { IconCheck, IconUpload, IconPhoto, IconAlertCircle } from "@tabler/icons-react";
+import Image from "next/image";
 
 const MAX_FILE_SIZE = 2 * 1024 * 1024; // 2MB
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -169,9 +170,13 @@ export default function NotebookCoverPicker({
             {/* Current custom image (uploaded) */}
             {coverType === "custom" && coverValue && coverValue !== "pending" && (
               <div className="relative w-full h-20 rounded-[var(--radius-lg)] overflow-hidden bg-[var(--color-bg-tertiary)]">
-                <img
+                <Image
                   src={coverValue}
                   alt="Custom cover"
+                  width={320}
+                  height={80}
+                  unoptimized
+                  loading="eager"
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute top-2 right-2 bg-[var(--color-accent)] text-white p-1 rounded-full">
@@ -183,9 +188,13 @@ export default function NotebookCoverPicker({
             {/* Pending file preview (not yet uploaded) */}
             {pendingFile && previewUrl && (
               <div className="relative w-full h-20 rounded-[var(--radius-lg)] overflow-hidden bg-[var(--color-bg-tertiary)]">
-                <img
+                <Image
                   src={previewUrl}
                   alt="Selected cover"
+                  width={320}
+                  height={80}
+                  unoptimized
+                  loading="eager"
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute top-2 right-2 bg-[var(--color-warning)] text-white p-1 rounded-full" title="Will upload on save">
@@ -331,9 +340,12 @@ const PhotoPicker = React.memo(function PhotoPicker({
                 <IconPhoto size={20} className="text-[var(--color-text-tertiary)]" />
               </div>
             ) : (
-              <img
+              <Image
                 src={photo.path}
                 alt={photo.name}
+                width={128}
+                height={64}
+                unoptimized
                 className="w-full h-full object-cover"
                 loading="lazy"
                 onError={() => handleImageError(photo.path)}

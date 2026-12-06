@@ -8,6 +8,7 @@ import { IconHistory, IconX, IconArrowBackUp, IconCalendar, IconSparkles } from 
 import { ConfirmModal } from "@/components/ds/modal";
 import { decodeHtmlEntities, stripContentToText } from "@/utils/html-utils";
 import { formatWhen } from "@/utils/format-date";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 interface Version {
   id: string;
@@ -164,13 +165,13 @@ export default function VersionHistoryPanel({ noteId, open, onClose, onRestore }
                 )}
               </div>
             ) : (
-              <a
+              <FullPageLink
                 href="/pricing?ref=history-filter"
                 className="px-4 py-2 border-b border-[var(--color-border-secondary)] flex items-center gap-1.5 text-meta text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)] transition-colors"
               >
                 <IconSparkles size={12} className="shrink-0" />
                 Filter history by date range (a Scribe feature)
-              </a>
+              </FullPageLink>
             ))}
             <div className="flex-1 overflow-y-auto scrollbar-thin">
               {loading ? (

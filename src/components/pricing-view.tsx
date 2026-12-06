@@ -11,6 +11,7 @@ import { getPortalUrl, getBillingState } from "@/app/actions/billingActions";
 import { useToast } from "@/components/ui/toast";
 import PlanComparison from "@/components/plan-comparison";
 import BillingIntervalToggle from "@/components/billing-interval-toggle";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 // Public pricing page (design: same shell as Roadmap — the rail stays, this
 // fills the rest). Everything renders from the single plan config so it can
@@ -52,7 +53,7 @@ export default function PricingView() {
     if (new URLSearchParams(window.location.search).get("checkout") === "success") {
       showSuccess("Welcome to Scribe. It can take a few seconds to switch on.");
     }
-  }, []);
+  }, [showSuccess]);
   // Coming back from Stripe with the Back button restores this page from the
   // bfcache with the button still "Opening checkout…"; reset it.
   useEffect(() => {
@@ -159,12 +160,12 @@ export default function PricingView() {
                           Complimentary
                         </div>
                       ) : billingState === "billing_issue" ? (
-                        <a
+                        <FullPageLink
                           href="/contact"
                           className="w-full h-9 flex items-center justify-center rounded-[var(--radius-7)] text-[13px] font-medium border border-[var(--color-border-control)] text-[var(--color-ink-2)] hover:bg-[var(--color-raised-soft)] transition-colors"
                         >
                           Contact support
-                        </a>
+                        </FullPageLink>
                       ) : (
                         <button
                           onClick={manage}
@@ -188,12 +189,12 @@ export default function PricingView() {
                       You’re on Draft
                     </div>
                   ) : (
-                    <a
+                    <FullPageLink
                       href="/get-access"
                       className="w-full h-9 flex items-center justify-center rounded-[var(--radius-7)] text-[13px] font-medium border border-[var(--color-border-control)] text-[var(--color-ink-2)] hover:bg-[var(--color-raised-soft)] transition-colors"
                     >
                       Start free
-                    </a>
+                    </FullPageLink>
                   )}
                 </div>
                 {isScribe && !isCurrent && intervalUnavailable && (

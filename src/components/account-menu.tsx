@@ -21,7 +21,7 @@ import { useSignOut } from "@/components/sign-out-dialog";
 // session and reloads. The blocking "unsynced work" modal and the transition
 // screen are the next pass.
 export default function AccountMenu() {
-  const supabase = createClient();
+  const [supabase] = useState(createClient); // one client for this component's life
   const { showError } = useToast();
   const [accounts, setAccounts] = useState<DeviceAccount[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -47,7 +47,7 @@ export default function AccountMenu() {
       window.removeEventListener("justnoted:accounts-changed", refresh);
       subscription.unsubscribe();
     };
-  }, []);
+  }, [supabase]);
 
   const current = accounts.find((a) => a.id === currentId) || null;
   const others = accounts.filter((a) => a.id !== currentId);

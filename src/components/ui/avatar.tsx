@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 
 // Shared avatar. When there's no image — or the image fails to load (404,
 // deleted storage object, auth-gated URL) — fall back to the JustNoted teal
@@ -28,9 +29,13 @@ export function Avatar({
       aria-label={name ?? undefined}
     >
       {showImg ? (
-        <img
-          src={url ?? undefined}
+        <Image
+          src={url!}
           alt={name ?? ""}
+          width={size}
+          height={size}
+          unoptimized
+          loading="eager"
           className="w-full h-full object-cover"
           onError={() => setFailedUrl(url ?? null)}
         />

@@ -1,6 +1,7 @@
 // ESLint (flat config): Next's recommended rules for the website, TypeScript
 // and React hooks rules for the packages and the app. `npm run lint` must pass
-// (errors fail it). Rules this codebase deliberately doesn't follow are turned
+// (errors fail it, and so does any warning: --max-warnings 0). Links that must
+// load a fresh page use components/ui/full-page-link. Rules this codebase deliberately doesn't follow are turned
 // off below, each with its reason; the rest are errors.
 import { FlatCompat } from "@eslint/eslintrc";
 
@@ -38,9 +39,6 @@ const config = [
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", caughtErrors: "none", ignoreRestSiblings: true }],
       // Apostrophes and quotes in JSX text render correctly; the copy uses them freely.
       "react/no-unescaped-entities": "off",
-      // Some links are full page loads on purpose (error recovery, signed-out
-      // flows, static pages): shown as warnings, not failures.
-      "@next/next/no-html-link-for-pages": "warn",
     },
   },
   {

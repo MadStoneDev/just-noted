@@ -33,8 +33,11 @@ export default function SlugGenerator() {
     });
   };
 
-  const libOpts = { removeFillerWords: opts.removeFiller, maxLength: opts.maxLength };
-  const result = useMemo(() => slugifyDetailed(single, libOpts), [single, opts.removeFiller, opts.maxLength]);
+  const libOpts = useMemo(
+    () => ({ removeFillerWords: opts.removeFiller, maxLength: opts.maxLength }),
+    [opts.removeFiller, opts.maxLength],
+  );
+  const result = useMemo(() => slugifyDetailed(single, libOpts), [single, libOpts]);
   const noLatin = single.trim() !== "" && result.slug === "";
   // Words dropped by the length trim (for the warning).
   const trimDropped = useMemo(() => {
@@ -44,7 +47,7 @@ export default function SlugGenerator() {
     return full.split("-").filter((w) => w && !kept.has(w));
   }, [result, single, opts.removeFiller]);
 
-  const batchResult = useMemo(() => slugifyBatch(batch, libOpts), [batch, opts.removeFiller, opts.maxLength]);
+  const batchResult = useMemo(() => slugifyBatch(batch, libOpts), [batch, libOpts]);
   const batchCopyText = batchResult.outputs.join("\n");
 
   // Synced scroll for the batch two-column layout.

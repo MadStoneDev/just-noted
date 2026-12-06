@@ -12,6 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import PlanComparison from "@/components/plan-comparison";
 import { IconCheck, IconSparkles, IconInfoCircle } from "@tabler/icons-react";
 import { formatDate } from "@/utils/format-date";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 const TIER_LABEL: Record<SubscriptionTier, string> = { draft: "Draft", scribe: "Scribe" };
 
@@ -60,7 +61,7 @@ function DowngradeSummary({ title }: { title: string }) {
 }
 
 export default function BillingSection() {
-  const supabase = createClient();
+  const [supabase] = useState(createClient); // one client for this component's life
   const { showError } = useToast();
   const [loading, setLoading] = useState(true);
   const [tier, setTier] = useState<SubscriptionTier>("draft");
@@ -126,7 +127,7 @@ export default function BillingSection() {
       setLoading(false);
     })();
     return () => { alive = false; };
-  }, []);
+  }, [supabase]);
 
   const limits = getLimits(tier);
   const notebookLimit = PLANS[tier].limits.maxNotebooks;
@@ -207,12 +208,12 @@ export default function BillingSection() {
               Complimentary
             </span>
           ) : billingState === "billing_issue" ? (
-            <a
+            <FullPageLink
               href="/contact"
               className="h-8 inline-flex items-center px-2.5 rounded-[var(--radius-7)] text-label font-medium text-[var(--color-ink-2)] border border-[var(--color-border-control)] hover:bg-[var(--color-raised-soft)] transition-colors"
             >
               Contact support
-            </a>
+            </FullPageLink>
           ) : (
             <button
               onClick={manage}

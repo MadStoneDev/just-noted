@@ -17,6 +17,7 @@ export const DIRTY_RETRY_MAX_MS = 5 * 60_000;
 // ride out a few seconds of trouble, and the retry that gets through confirms
 // the save.
 export const QUICK_RETRY_DELAYS_MS = [1_000, 2_000, 4_000] as const;
+const MAX_RETRIES = QUICK_RETRY_DELAYS_MS.length;
 
 /** Passed to the save function on each attempt. */
 export interface SaveAttempt {
@@ -62,6 +63,8 @@ export function useAutoSave(
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const latestContentRef = useRef(noteContent);
   const ownLastSavedRef = useRef(noteContent);
+  // A ref (the caller's useRef or ours), so stable: listing it as a dependency
+  // below never re-runs anything.
   const lastSavedContentRef = options.lastSavedRef ?? ownLastSavedRef;
   const saveInProgressRef = useRef(false);
   const pendingRetryRef = useRef(false);
@@ -82,7 +85,6 @@ export function useAutoSave(
   }, [noteContent]);
 
   const retryCountRef = useRef(0);
-  const MAX_RETRIES = QUICK_RETRY_DELAYS_MS.length;
   const quickRetryTimerRef = useRef<NodeJS.Timeout | null>(null);
   const clearQuickRetry = () => {
     if (quickRetryTimerRef.current) clearTimeout(quickRetryTimerRef.current);
@@ -129,6 +131,9 @@ export function useAutoSave(
       if (isDirty() && !saveInProgressRef.current) scheduleDirtyRetry();
     }, delay);
   };
+  // For the save callbacks below, which keep their identity across renders.
+  const scheduleDirtyRetryRef = useRef(scheduleDirtyRetry);
+  scheduleDirtyRetryRef.current = scheduleDirtyRetry;
 
   useEffect(() => {
     const onVisible = () => {
@@ -207,7 +212,7 @@ export function useAutoSave(
       // If we exhausted retries, reset counter so next user edit can try again
       if (result === false) {
         retryCountRef.current = 0;
-        scheduleDirtyRetry();
+        scheduleDirtyRetryRef.current();
       } else {
         clearDirtyRetry();
       }
@@ -218,7 +223,7 @@ export function useAutoSave(
       saveInProgressRef.current = false;
       savePromiseRef.current = null;
     }
-  }, [saveFunction]);
+  }, [saveFunction, lastSavedContentRef]);
   executeSaveRef.current = executeSave;
 
   const debouncedSave = useCallback(() => {
@@ -263,7 +268,7 @@ export function useAutoSave(
         // Same rule as executeSave: an explicit false is a failed save — the
         // content stays unsaved (and, with a shared baseline, the caller dirty).
         if (result !== false) lastSavedContentRef.current = contentToSave;
-        else scheduleDirtyRetry();
+        else scheduleDirtyRetryRef.current();
       } catch (error) {
         console.error("Flush save failed:", error);
       } finally {
@@ -271,7 +276,7 @@ export function useAutoSave(
         savePromiseRef.current = null;
       }
     }
-  }, [saveFunction]);
+  }, [saveFunction, lastSavedContentRef]);
 
   const cancelSave = useCallback(() => {
     if (timeoutRef.current) {
@@ -283,8 +288,9 @@ export function useAutoSave(
   }, []);
 
   // Cleanup on unmount — flush pending saves and add beforeunload backup.
-  // Depends on [] (via saveFunctionRef) so it does NOT re-run on saveFunction
-  // identity changes; it only fires on real unmount / tab close.
+  // Depends only on the stable baseline ref (saveFunction is read through
+  // saveFunctionRef) so it does NOT re-run on saveFunction identity changes; it
+  // only fires on real unmount / tab close.
   useEffect(() => {
     // Fire-and-forget save of any unsaved content. Can't await here (beforeunload
     // and cleanup are synchronous), but the save path writes to IndexedDB before
@@ -320,7 +326,7 @@ export function useAutoSave(
       }
       saveIfDirty();
     };
-  }, []);
+  }, [lastSavedContentRef]);
 
   // Synchronous update of the content to save. The effect above lags a render
   // behind; a change delivered by onBeforeFlush during unmount never renders,

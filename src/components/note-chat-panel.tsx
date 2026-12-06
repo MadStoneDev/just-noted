@@ -31,6 +31,7 @@ import { Avatar } from "@/components/ui/avatar";
 import type { ChatMessageView } from "@/lib/chat";
 import { formatWhen } from "@/utils/format-date";
 import { useEscapeLayer } from "@/utils/escape-stack";
+import Image from "next/image";
 
 // Fetches a short-lived presigned URL for a message's media and refreshes it
 // before it expires, so long-open chats never show a broken attachment.
@@ -418,9 +419,13 @@ export default function NoteChatPanel({ noteId, open, onClose }: NoteChatPanelPr
                   <audio controls src={draft.url} className="h-9 flex-1 min-w-0" />
                 ) : (
                   <>
-                    <img
+                    <Image
                       src={draft.url}
                       alt="Attachment preview"
+                      width={56}
+                      height={56}
+                      unoptimized
+                      loading="eager"
                       className="h-14 w-14 rounded-[var(--radius-6)] object-cover shrink-0"
                     />
                     <span className="flex-1 min-w-0 text-meta text-[var(--color-ink-4)] truncate">

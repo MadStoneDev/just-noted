@@ -63,6 +63,7 @@ import {
 } from "@tabler/icons-react";
 import { Dropdown, DropdownItem } from "@/components/ds/dropdown";
 import { ConfirmModal, Modal } from "@/components/ds/modal";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 interface SidebarProps {
   onNoteClick?: (noteId: string) => void;
@@ -282,8 +283,6 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
   // Drag to reorder only where the order shown IS the manual order.
   const canReorder = sortBy === DEFAULT_SORT && !selectMode && !!onReorderNote;
   const hasActiveFilters = searchQuery || filterSource !== "all" || filterPinned !== "all" || activeNotebookId !== null || filterTagIds.length > 0;
-    (filterPinned !== "all" ? 1 : 0) +
-    (filterTagIds.length > 0 ? 1 : 0);
   // Label for the notes-view header (current notebook context)
   const viewContextName =
     activeNotebookId === null
@@ -337,6 +336,26 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
     }
   }, [listOpen]);
 
+  // Batched sidebar load (notebooks + tags + counts) in one round-trip via the
+  // /api/sidebar route handler — off the server-action queue, one getUser().
+  // Store actions are stable, so this is created once.
+  const loadSidebarData = useCallback(async () => {
+    setNotebooksLoading(true);
+    setTagsLoading(true);
+    try {
+      const { notebooks, tags, counts, looseCount, sharedTagIds } = await fetchSidebar();
+      setNotebooks(notebooks);
+      setTags(tags);
+      useNotesStore.getState().setSharedTagIds(sharedTagIds);
+      updateNotebookCounts(counts, looseCount);
+    } catch (error) {
+      console.error("Failed to load sidebar data:", error);
+    } finally {
+      setNotebooksLoading(false);
+      setTagsLoading(false);
+    }
+  }, [setNotebooksLoading, setTagsLoading, setNotebooks, setTags, updateNotebookCounts]);
+
   // Load notebooks and tags when authenticated (once)
   useEffect(() => {
     if (isAuthenticated && !hasLoadedNotebooks.current && !notebooksLoading) {
@@ -346,7 +365,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
     if (!isAuthenticated) {
       hasLoadedNotebooks.current = false;
     }
-  }, [isAuthenticated, notebooksLoading]);
+  }, [isAuthenticated, notebooksLoading, loadSidebarData]);
 
   // Recalculate notebook counts locally when notes array length changes
   // Using length instead of full array to avoid excessive recalculations
@@ -362,41 +381,23 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
     }
   }, [isAuthenticated, notesLength, supabaseNotesFingerprint, recalculateNotebookCounts]);
 
-  // Batched sidebar load (notebooks + tags + counts) in one round-trip via the
-  // /api/sidebar route handler — off the server-action queue, one getUser().
-  const loadSidebarData = async () => {
-    setNotebooksLoading(true);
-    setTagsLoading(true);
-    try {
-      const { notebooks, tags, counts, looseCount, sharedTagIds } = await fetchSidebar();
-      setNotebooks(notebooks);
-      setTags(tags);
-      useNotesStore.getState().setSharedTagIds(sharedTagIds);
-      updateNotebookCounts(counts, looseCount);
-    } catch (error) {
-      console.error("Failed to load sidebar data:", error);
-    } finally {
-      setNotebooksLoading(false);
-      setTagsLoading(false);
-    }
-  };
-
-  // Load note-tag assignments when supabase notes change
-  const supabaseNoteIds = notes
+  // Load note-tag assignments when supabase notes change. Keyed on the joined
+  // ids (a new array every render) and split back inside; ids are uuids.
+  const supabaseNoteIdsKey = notes
     .filter((n) => n.source === "supabase")
-    .map((n) => n.id);
-  const supabaseNoteIdsKey = supabaseNoteIds.join(",");
+    .map((n) => n.id)
+    .join(",");
 
   useEffect(() => {
-    if (!isAuthenticated || supabaseNoteIds.length === 0) return;
-    bulkGetNoteTags(supabaseNoteIds).then((result) => {
+    if (!isAuthenticated || !supabaseNoteIdsKey) return;
+    bulkGetNoteTags(supabaseNoteIdsKey.split(",")).then((result) => {
       if (result.success && result.noteTagMap) {
         setNoteTagMap(result.noteTagMap);
       }
     });
-  }, [isAuthenticated, supabaseNoteIdsKey]);
+  }, [isAuthenticated, supabaseNoteIdsKey, setNoteTagMap]);
 
-  const loadNotebookCounts = async () => {
+  const loadNotebookCounts = useCallback(async () => {
     try {
       const result = await getNotebookNoteCounts();
       if (result.success) {
@@ -405,7 +406,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
     } catch (error) {
       console.error("Failed to load notebook counts:", error);
     }
-  };
+  }, [updateNotebookCounts]);
 
   // Escape closes the filter sheet (a fixed overlay). It never collapses the
   // docked sidebar; below lg the open list is a drawer over the editor, and
@@ -520,7 +521,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
 
   const handleBulkAssignComplete = useCallback(() => {
     loadNotebookCounts();
-  }, []);
+  }, [loadNotebookCounts]);
 
   // Notebook handlers - memoized to prevent unnecessary re-renders
   const handleNewNotebook = useCallback(() => {
@@ -815,14 +816,14 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                 <AccountMenu />
               </div>
             ) : (
-              <a
+              <FullPageLink
                 href="/get-access"
                 aria-label="Log in"
                 title="Log in"
                 className="mt-1.5 w-[26px] h-[26px] rounded-full flex items-center justify-center bg-[var(--color-accent-fill)] text-[var(--color-accent-on-fill)] hover:opacity-90 transition-opacity"
               >
                 <IconDoorEnter size={15} />
-              </a>
+              </FullPageLink>
             )}
           </nav>
 
@@ -1484,12 +1485,12 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                     Close
                   </button>
                   {needsAuth ? (
-                    <a
+                    <FullPageLink
                       href="/get-access"
                       className="px-3 py-1.5 text-[12px] font-medium rounded-[var(--radius-6)] bg-[var(--color-accent-fill)] text-[var(--color-accent-on-fill)] hover:opacity-90 transition-opacity"
                     >
                       Sign in to use Cloud
-                    </a>
+                    </FullPageLink>
                   ) : (
                     <button
                       onClick={() => {

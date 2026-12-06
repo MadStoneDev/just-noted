@@ -5,6 +5,7 @@ import { IconCloudOff } from "@tabler/icons-react";
 import { useNotesStore } from "@/stores/notes-store";
 import { parkedNotesByAccount, subscribe } from "@/utils/offline-queue";
 import { getAccounts } from "@/utils/accounts";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 // After a sign-out the user didn't choose (session expired or revoked, token
 // refresh failed), the account's unsynced edits are parked, not wiped (see
@@ -55,12 +56,12 @@ export function SignedOutNotice() {
           You’ve been signed out. Sign in to sync {notes}.
           {parked.email && <span className="text-[var(--color-ink-4)]"> ({parked.email})</span>}
         </span>
-        <a
+        <FullPageLink
           href="/get-access"
           className="inline-flex items-center h-8 px-3 shrink-0 rounded-[var(--radius-8)] text-[12.5px] font-medium bg-[var(--color-accent-fill)] text-[var(--color-accent-on-fill)] hover:bg-[var(--color-accent-deep)] transition-colors"
         >
           Sign in
-        </a>
+        </FullPageLink>
       </div>
     </div>
   );

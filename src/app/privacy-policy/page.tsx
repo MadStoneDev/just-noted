@@ -3,6 +3,7 @@ import GlobalHeader from "@/components/global-header";
 import React from "react";
 import GlobalFooter from "@/components/global-footer";
 import { createClient } from "@/utils/supabase/server";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 export const metadata = {
   title: "Privacy Policy | JustNoted",
@@ -299,14 +300,14 @@ export default async function PrivacyPolicyPage() {
           <h2 className={H2}>Writing tools</h2>
           <p className="mt-3">
             Our free writing tools at{" "}
-            <a href="/tools" className={A}>justnoted.app/tools</a>{" "}
+            <FullPageLink href="/tools" className={A}>justnoted.app/tools</FullPageLink>{" "}
             run entirely in your browser. The slug generator, case converter, word
             counter and search-result preview never send the text you type
             anywhere. It stays on your device.
           </p>
           <p className="mt-3">
             The one exception is the{" "}
-            <a href="/tools/og-tester" className={A}>Open Graph tester</a>: to show
+            <FullPageLink href="/tools/og-tester" className={A}>Open Graph tester</FullPageLink>: to show
             how a link will look when it&apos;s shared, our server fetches the{" "}
             <span className="font-medium">public web address you enter</span> (and
             its preview image) and reads the page&apos;s tags. We don&apos;t store

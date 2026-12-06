@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { IconWifi, IconWifiOff, IconX } from "@tabler/icons-react";
 import { useOnlineStatus, useOfflineQueue } from "@/hooks/use-online-status";
 import { subscribeProblem } from "@/utils/offline-queue";
@@ -10,7 +10,9 @@ export default function OfflineIndicator() {
   const { isOnline } = useOnlineStatus();
   const { showError } = useToast();
   const [showBanner, setShowBanner] = useState(false);
-  const [confirmedOffline, setConfirmedOffline] = useState(false);
+  // Whether a real request confirmed we're offline (bookkeeping only, never
+  // rendered, so a ref: the effect below runs on isOnline changes alone).
+  const confirmedOffline = useRef(false);
 
   // Edits are never discarded now; instead we warn — at most ONCE per session —
   // that syncing is having trouble but the work is safe locally. After that the
@@ -32,17 +34,17 @@ export default function OfflineIndicator() {
   useEffect(() => {
     if (!isOnline) {
       fetch("/api/health", { method: "HEAD", cache: "no-store" })
-        .then(() => setConfirmedOffline(false))
+        .then(() => { confirmedOffline.current = false; })
         .catch(() => {
-          setConfirmedOffline(true);
+          confirmedOffline.current = true;
           setShowBanner(true);
         });
     } else {
-      if (confirmedOffline) {
+      if (confirmedOffline.current) {
         setShowBanner(true);
         setTimeout(() => {
           setShowBanner(false);
-          setConfirmedOffline(false);
+          confirmedOffline.current = false;
         }, 3000);
       }
     }

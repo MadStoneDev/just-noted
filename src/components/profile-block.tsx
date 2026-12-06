@@ -13,6 +13,7 @@ import { compressImage } from "@/utils/image/compress";
 import { useSignOut } from "@/components/sign-out-dialog";
 import { Avatar } from "@/components/ui/avatar";
 import { formatDate } from "@/utils/format-date";
+import Image from "next/image";
 
 interface ProfileBlockProps {
   user: any;
@@ -494,9 +495,13 @@ export default function ProfileBlock({ user, authorData, stats }: ProfileBlockPr
                       const src = state.avatarPreview || state.avatarUrl || "";
                       return src && failedAvatarUrl !== src;
                     })() ? (
-                      <img
+                      <Image
                         src={state.avatarPreview || state.avatarUrl || ""}
                         alt="Avatar preview"
+                        width={96}
+                        height={96}
+                        unoptimized
+                        loading="eager"
                         className="w-full h-full object-cover"
                         onError={() => setFailedAvatarUrl(state.avatarPreview || state.avatarUrl || "")}
                       />

@@ -65,7 +65,7 @@ export default function SearchModal({ open, onClose }: SearchModalProps) {
       }
       // Escape is handled by the capture-phase window listener above.
     },
-    [results, selectedIndex, handleSelect, onClose],
+    [results, selectedIndex, handleSelect],
   );
 
   if (!open) return null;

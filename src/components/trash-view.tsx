@@ -18,6 +18,7 @@ import { DEFAULT_SCRIBE_RETENTION_DAYS, recoverableTrash, recoverableUntilMs } f
 import { IconX, IconTrash } from "@tabler/icons-react";
 import { ConfirmModal } from "@/components/ds/modal";
 import { formatWhen } from "@/utils/format-date";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 interface TrashViewProps {
   onClose: () => void;
@@ -186,12 +187,12 @@ export default function TrashView({ onClose }: TrashViewProps) {
               Create a free account and deleted notes wait in Trash for 30 days.
               No credit card needed.
             </p>
-            <a
+            <FullPageLink
               href="/get-access"
               className="mt-5 inline-flex items-center h-9 px-4 rounded-[var(--radius-8)] text-[13px] font-medium bg-[var(--color-accent-fill)] text-[var(--color-accent-on-fill)] hover:bg-[var(--color-accent-deep)] transition-colors"
             >
               Create a free account
-            </a>
+            </FullPageLink>
           </div>
         ) : loading ? (
           <div className="space-y-2">

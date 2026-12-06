@@ -276,7 +276,7 @@ export default function ActiveNoteEditor({
     if (!splitNote || !note) return;
     setActiveNoteId(splitNote.id);
     setSplitNoteId(note.id);
-  }, [note, splitNote, splitNoteId, setActiveNoteId]);
+  }, [note, splitNote, setActiveNoteId]);
 
   if (isLoading && noteCount === 0) {
     return <LoadingSkeleton />;
@@ -432,6 +432,8 @@ export function NoteEditor({
   // For history snapshots taken from callbacks (collab onLocalSuperseded).
   const titleRef = useRef(title);
   titleRef.current = title;
+  const isAuthenticatedRef = useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
   // Live collaboration: the title in step with the room (title-sync.ts). Set
   // while this note's editor is in collab; a peer's rename shows here and in
   // the notes list at once (they save it; nothing is saved from here).
@@ -792,7 +794,11 @@ export function NoteEditor({
   // copy) instead of a silent overwrite. Advanced on a clean adopt / successful
   // save; left alone while there are unsaved edits.
   const baseVersionRef = useRef(note.version);
-  useEffect(() => { baseVersionRef.current = note.version; }, [note.id]);
+  // Re-pinned only when a different note loads, never on a version change
+  // (that's what the save path advances it on), so the version is read here.
+  const noteVersionRef = useRef(note.version);
+  noteVersionRef.current = note.version;
+  useEffect(() => { baseVersionRef.current = noteVersionRef.current; }, [note.id]);
 
   // Hydration lock, time-boxed (editor-lock change, option c+d). The editor is
   // read-only only until this note reconciles. After 300ms it fades and shows
@@ -916,9 +922,9 @@ export function NoteEditor({
 
         // Save version snapshot every 5 minutes
         const now = Date.now();
-        if (now - lastVersionRef.current > 300000 && isAuthenticated) {
+        if (now - lastVersionRef.current > 300000 && isAuthenticatedRef.current) {
           lastVersionRef.current = now;
-          saveVersion(note.id, title, newContent, "markdown").catch(() => {});
+          saveVersion(note.id, titleRef.current, newContent, "markdown").catch(() => {});
         }
         return true;
       } catch {
@@ -1306,6 +1312,8 @@ export function NoteEditor({
   applyAdoptRef.current = applyAdopt;
 
   useEffect(() => {
+    // Never reassigned: the cleanup waits on the same Set the saves land in.
+    const savesInFlight = savesInFlightRef.current;
     let cancelled = false;
     settledRef.current = false;
     const release = acquireNoteOwnership(
@@ -1346,7 +1354,7 @@ export function NoteEditor({
       // useAutoSave's unmount flush (declared earlier, so it cleaned up first)
       // has already started any last save: hold the lock until every save this
       // editor started has landed, so another tab can't start writing first.
-      const saves = [...savesInFlightRef.current];
+      const saves = [...savesInFlight];
       release(async () => {
         await Promise.allSettled(saves);
         await waitForNoSaveInFlight(note.id);
@@ -1583,7 +1591,7 @@ export function NoteEditor({
     const target = parseInt(goalInput) || 0;
     setGoalTarget(target);
     saveAsOwner(note.id, content, target, goalType);
-  }, [goalInput, note.id, content, goalType, notesOperations]);
+  }, [goalInput, note.id, content, goalType, saveAsOwner]);
 
   const isNoteEmpty = !content || content.trim() === "";
 
@@ -1778,6 +1786,7 @@ export function NoteEditor({
     [moveNoteToNotebook, toast],
   );
 
+  const noteCreatedAt: string | null = (note as any).created_at ?? null;
   const commandPage = useMemo<CommandPage>(() => {
     const canOrganize = isAuthenticated && notebooks.length > 0;
 
@@ -1834,7 +1843,7 @@ export function NoteEditor({
       title,
       content,
       contentFormat,
-      createdAt: (note as any).created_at ?? null,
+      createdAt: noteCreatedAt,
       updatedAt: note.updatedAt ?? null,
     };
     const exportPage: CommandPage = {
@@ -1996,8 +2005,8 @@ export function NoteEditor({
     note.source,
     note.notebookId,
     note.isPinned,
-    note.isPrivate,
     note.updatedAt,
+    noteCreatedAt,
     notesOperations,
     moveNoteToNotebook,
     createNotebookAndMove,
@@ -2021,7 +2030,7 @@ export function NoteEditor({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [note.id]);
 
   return (
     <div className="flex-1 flex h-full overflow-hidden">

@@ -438,6 +438,14 @@ export const NoteEditor = forwardRef<
       [webKey],
     );
 
+    // Restoring a version (History screen): through the editor, as an edit.
+    const applyPendingRestore = useCallback(() => {
+      const n = loadedNote.current;
+      const r = takeRestore(n?.id ?? null);
+      if (!r || !n) return;
+      send({ type: "replaceContent", noteId: n.id, markdown: r.content, contentFormat: r.contentFormat });
+    }, [send]);
+
     const onMessage = useCallback(
       (e: WebViewMessageEvent) => {
         const m = parseFromEditor(e.nativeEvent.data);
@@ -571,16 +579,9 @@ export const NoteEditor = forwardRef<
             return;
         }
       },
-      [onFocusChange, onScrollableRects, send],
+      [onFocusChange, onScrollableRects, send, applyPendingRestore],
     );
 
-    // Restoring a version (History screen): through the editor, as an edit.
-    const applyPendingRestore = useCallback(() => {
-      const n = loadedNote.current;
-      const r = takeRestore(n?.id ?? null);
-      if (!r || !n) return;
-      send({ type: "replaceContent", noteId: n.id, markdown: r.content, contentFormat: r.contentFormat });
-    }, [send]);
     useEffect(() => onRestoreRequest(applyPendingRestore), [applyPendingRestore]);
 
     // The renderer died: remount and reload the note from SQLite (recovery.ts).

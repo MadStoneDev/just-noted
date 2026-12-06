@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAnalyticsConsent } from "@/hooks/use-analytics-consent";
 import { IconX } from "@tabler/icons-react";
+import { FullPageLink } from "@/components/ui/full-page-link";
 
 export function ConsentBanner() {
   const {
@@ -39,12 +40,12 @@ export function ConsentBanner() {
             </h3>
             <p className="text-xs text-[var(--color-text-secondary)] leading-relaxed">
               We use analytics to improve your experience.{" "}
-              <a
+              <FullPageLink
                 href="/privacy-policy"
                 className="text-[var(--color-accent)] hover:text-[var(--color-accent-hover)] underline"
               >
                 Learn more
-              </a>
+              </FullPageLink>
             </p>
           </div>
           <button

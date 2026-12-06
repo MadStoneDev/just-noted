@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useMemo, useCallback, useEffect } from "react";
+import React, { useRef, useState, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Editor, rootCtx, defaultValueCtx, remarkStringifyOptionsCtx, editorViewCtx, editorViewOptionsCtx, parserCtx, serializerCtx } from "@milkdown/core";
 import { collab, collabServiceCtx } from "@milkdown/plugin-collab";
@@ -262,7 +262,9 @@ function MilkdownEditorInner({
   onBlurRef.current = onBlur;
   readOnlyRef.current = readOnly;
 
-  const initialMarkdown = useMemo(() => toEditorMarkdown(content, contentFormat), []);
+  // The editor is built once from the content it mounted with; later content
+  // reaches it through the collab doc or a remount, never this value.
+  const [initialMarkdown] = useState(() => toEditorMarkdown(content, contentFormat));
 
   const { get } = useEditor((root) => {
     return Editor.make()

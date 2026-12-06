@@ -76,7 +76,7 @@ const FONT_OPTIONS: { value: EditorFont; label: string; family: string }[] = [
 
 // Account settings, in-shell (was the separate /profile page).
 function AccountSection() {
-  const supabase = createClient();
+  const [supabase] = useState(createClient); // one client for this component's life
   const { showSuccess, showError } = useToast();
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
@@ -107,7 +107,7 @@ function AccountSection() {
       setLoading(false);
     })();
     return () => { alive = false; };
-  }, []);
+  }, [supabase]);
 
   const onAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -212,7 +212,7 @@ function AccountSection() {
 // "Accounts on this device" — manage the signed-in accounts stored locally
 // (design surface 12). Sign out removes an account's session from this device.
 function DeviceAccountsSection() {
-  const supabase = createClient();
+  const [supabase] = useState(createClient); // one client for this component's life
   const { showError } = useToast();
   const [accounts, setAccounts] = useState<DeviceAccount[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -233,7 +233,7 @@ function DeviceAccountsSection() {
       window.removeEventListener("justnoted:accounts-changed", refresh);
       subscription.unsubscribe();
     };
-  }, []);
+  }, [supabase]);
 
   // The current account goes through the guarded sign-out (unsynced edits sync
   // first). Another stored account only leaves the device list: its parked
