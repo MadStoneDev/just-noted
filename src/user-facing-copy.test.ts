@@ -73,7 +73,9 @@ describe("user-facing copy", () => {
     const hits = sourceFiles(SRC).flatMap(scan);
     const report = hits.map((h) => `src/${h.file}:${h.line} [${h.rule}] ${h.text}`).join("\n");
     expect(report, `Use a full stop, comma, colon or brackets instead:\n${report}`).toBe("");
-  });
+    // It parses every source file: ~3 s on a quiet machine, but over 5 s (the
+    // default) while another project's build loads it.
+  }, 30_000);
 
   it("catches the patterns it is meant to catch", () => {
     // Self-check so a broken scanner can't pass silently.
