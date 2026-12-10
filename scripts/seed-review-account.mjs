@@ -2,6 +2,12 @@
 // review). See docs/store-review-sign-in.md.
 //
 //   node scripts/seed-review-account.mjs <email> [--yes] [--adopt] [--env-file <path>]
+//   node scripts/seed-review-account.mjs <email> --showcase --partner <email2> [--yes] ...
+//
+// --showcase: fuller content for store screenshots (six notes, two notebooks
+// with covers, four tags, a task list) and a second demo account (<email2>,
+// on Scribe) that owns a note shared with <email> (Can edit) with a short
+// chat. Both accounts are reset on every run.
 //
 // Talks to Supabase over HTTPS only (Admin API + REST, service-role key): no
 // database connection string. Reads NEXT_PUBLIC_SUPABASE_URL (or
@@ -17,16 +23,19 @@ import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
 import { createClient } from "@supabase/supabase-js";
-import { SAMPLE, seedReviewAccount } from "./lib/review-seed.mjs";
+import { SAMPLE, SHOWCASE, seedReviewAccount, seedShowcase } from "./lib/review-seed.mjs";
 
 const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
 const envFileIdx = args.indexOf("--env-file");
 const envFile = path.resolve(envFileIdx >= 0 ? args[envFileIdx + 1] : ".env.local");
-const email = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--env-file");
+const valueOf = (f) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
+const email = args.find((a, i) => !a.startsWith("--") && !["--env-file", "--partner"].includes(args[i - 1]));
+const showcase = flag("--showcase");
+const partner = valueOf("--partner");
 
-if (!email) {
-  console.error("Usage: node scripts/seed-review-account.mjs <email> [--yes] [--adopt] [--env-file <path>]");
+if (!email || (showcase && !partner)) {
+  console.error("Usage: node scripts/seed-review-account.mjs <email> [--showcase --partner <email2>] [--yes] [--adopt] [--env-file <path>]");
   process.exit(2);
 }
 
@@ -48,7 +57,12 @@ if (reviewEmails.length && !reviewEmails.includes(email.trim().toLowerCase())) {
 
 console.log(`Supabase: ${new URL(url).host}`);
 console.log(`Account:  ${email.trim().toLowerCase()}`);
-console.log(`Content:  ${SAMPLE.notes.map((n) => `"${n.title}"`).join(", ")}; notebook "${SAMPLE.notebook.name}"; tag "${SAMPLE.tag.name}"; plan Draft`);
+if (showcase) {
+  console.log(`Partner:  ${partner.trim().toLowerCase()} (Scribe; owns "${SHOWCASE.shared.title}", shared with the account, with chat)`);
+  console.log(`Content:  ${SHOWCASE.notes.map((n) => `"${n.title}"`).join(", ")}; notebooks ${SHOWCASE.notebooks.map((n) => `"${n.name}"`).join(", ")}; tags ${SHOWCASE.tags.map((t) => t.name).join(", ")}; plan Draft`);
+} else {
+  console.log(`Content:  ${SAMPLE.notes.map((n) => `"${n.title}"`).join(", ")}; notebook "${SAMPLE.notebook.name}"; tag "${SAMPLE.tag.name}"; plan Draft`);
+}
 if (!flag("--yes")) {
   console.log("\nDry run. Re-run with --yes to create/reset the account (its existing notes, notebooks and tags are replaced).");
   process.exit(0);
@@ -56,7 +70,8 @@ if (!flag("--yes")) {
 
 const svc = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
 try {
-  const r = await seedReviewAccount(svc, email, { adopt: flag("--adopt"), log: (m) => console.log(m) });
+  const opts = { adopt: flag("--adopt"), log: (m) => console.log(m) };
+  const r = showcase ? await seedShowcase(svc, email, partner, opts) : await seedReviewAccount(svc, email, opts);
   console.log(r.created ? "Done (new account)." : "Done (reset).");
 } catch (e) {
   console.error(`Failed: ${e instanceof Error ? e.message : e}`);

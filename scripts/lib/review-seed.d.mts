@@ -12,3 +12,16 @@ export function seedReviewAccount(
   email: string,
   opts?: { adopt?: boolean; log?: (m: string) => void },
 ): Promise<{ userId: string; created: boolean; noteIds: string[]; notebookId: string; tagId: string }>;
+export const SHOWCASE: {
+  usernames: { main: string; partner: string };
+  notebooks: { key: string; name: string; colour: string; cover: unknown; description: string }[];
+  tags: { key: string; name: string; color: string }[];
+  notes: { title: string; notebook: string | null; tags: string[]; pinned?: boolean; ageMinutes: number; content: string }[];
+  shared: { title: string; ageMinutes: number; content: string; chat: { from: "main" | "partner"; body: string; minutesAgo: number }[] };
+};
+export function seedShowcase(
+  svc: SupabaseClient,
+  email: string,
+  partnerEmail: string,
+  opts?: { adopt?: boolean; log?: (m: string) => void },
+): Promise<{ userId: string; partnerId: string; created: boolean; noteIds: string[]; sharedNoteId: string; shortcode: string }>;

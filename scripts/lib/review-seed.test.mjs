@@ -1,14 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { DEMO_MARK, SAMPLE, seedReviewAccount } from "./review-seed.mjs";
+import { DEMO_MARK, SAMPLE, SHOWCASE, seedReviewAccount, seedShowcase } from "./review-seed.mjs";
 
 // In-memory stand-in for the service-role client: enough of auth.admin and
 // the PostgREST builder for the seed (eq / in filters, insert().select()).
 function fakeSvc(users = []) {
-  const tables = { notes: [], notebooks: [], tags: [], note_tags: [], subscriptions: [], subscription_sources: [], collections_notes: [] };
+  const tables = { notes: [], notebooks: [], tags: [], note_tags: [], subscriptions: [], subscription_sources: [], collections_notes: [], shared_notes: [], shared_notes_readers: [], shared_notes_analytics: [], authors: [], note_chat_messages: [] };
   let seq = 0;
   const id = () => `id-${++seq}`;
   const from = (name) => {
-    const t = tables[name];
     const filters = [];
     let op = "select";
     let payload;
@@ -21,6 +20,14 @@ function fakeSvc(users = []) {
       delete() {
         op = "delete";
         return b;
+      },
+      update(p) {
+        op = "update";
+        payload = p;
+        return b;
+      },
+      maybeSingle() {
+        return run().then((r) => ({ ...r, data: r.data?.[0] ?? null }));
       },
       insert(p) {
         op = "insert";
@@ -44,14 +51,18 @@ function fakeSvc(users = []) {
     };
     const run = async () => {
       if (op === "delete") {
-        tables[name] = t.filter((r) => !match(r));
+        tables[name] = tables[name].filter((r) => !match(r));
+        return { data: null, error: null };
+      }
+      if (op === "update") {
+        for (const r of tables[name]) if (match(r)) Object.assign(r, payload);
         return { data: null, error: null };
       }
       if (op === "insert") {
-        t.push(...payload);
+        tables[name].push(...payload);
         return { data: payload, error: null };
       }
-      return { data: t.filter(match), error: null };
+      return { data: tables[name].filter(match), error: null };
     };
     return b;
   };
@@ -65,6 +76,7 @@ function fakeSvc(users = []) {
         createUser: async ({ email, app_metadata }) => {
           const u = { id: id(), email, app_metadata };
           users.push(u);
+          tables.authors.push({ id: u.id, username: `user${u.id}` });
           return { data: { user: u }, error: null };
         },
         updateUserById: async (uid, { app_metadata }) => {
@@ -132,5 +144,50 @@ describe("seedReviewAccount", () => {
 
   it("rejects something that isn't an email address", async () => {
     await expect(seedReviewAccount(fakeSvc(), "nope")).rejects.toThrow(/Not an email/);
+  });
+});
+
+describe("seedShowcase (store screenshots)", () => {
+  it("fills the main account and shares the partner's note with it, with chat", async () => {
+    const svc = fakeSvc();
+    const r = await seedShowcase(svc, "demo@justnoted.app", "demo-partner@justnoted.app");
+    const mine = svc.tables.notes.filter((n) => n.author === r.userId);
+    expect(mine.length).toBeGreaterThanOrEqual(5);
+    expect(mine.length).toBeLessThanOrEqual(6);
+    expect(svc.tables.notebooks.filter((n) => n.owner === r.userId)).toHaveLength(2);
+    expect(svc.tables.notebooks.every((n) => n.cover && n.cover.type)).toBe(true);
+    expect(svc.tables.tags.filter((t) => t.owner === r.userId).length).toBeGreaterThanOrEqual(3);
+    expect(mine.some((n) => /^- \[ \] /m.test(n.content))).toBe(true);
+    expect(svc.tables.note_tags.length).toBeGreaterThan(0);
+
+    const shared = svc.tables.notes.find((n) => n.id === r.sharedNoteId);
+    expect(shared.author).toBe(r.partnerId);
+    const share = svc.tables.shared_notes.find((x) => x.note_id === r.sharedNoteId);
+    expect(svc.tables.shared_notes_readers).toEqual([expect.objectContaining({ shared_note: share.id, reader_id: r.userId, role: "edit" })]);
+    const chat = svc.tables.note_chat_messages.filter((m) => m.note_id === r.sharedNoteId);
+    expect(chat).toHaveLength(SHOWCASE.shared.chat.length);
+    expect(new Set(chat.map((m) => m.author_id))).toEqual(new Set([r.userId, r.partnerId]));
+
+    // Main on Draft, partner on Scribe (the owner's plan allows editing together).
+    expect(svc.tables.subscriptions.filter((x) => x.user_id === r.userId)).toHaveLength(0);
+    expect(svc.tables.subscriptions.find((x) => x.user_id === r.partnerId)).toMatchObject({ tier: "scribe", plan_source: "manual" });
+    expect(svc.tables.authors.find((a) => a.id === r.userId).username).toBe(SHOWCASE.usernames.main);
+  });
+
+  it("re-running resets both accounts (no duplicate shares, readers or chat)", async () => {
+    const svc = fakeSvc();
+    await seedShowcase(svc, "demo@justnoted.app", "demo-partner@justnoted.app");
+    const r = await seedShowcase(svc, "demo@justnoted.app", "demo-partner@justnoted.app");
+    expect(svc.tables.shared_notes).toHaveLength(1);
+    expect(svc.tables.shared_notes_readers).toHaveLength(1);
+    expect(svc.tables.notes.filter((n) => n.author === r.userId)).toHaveLength(SHOWCASE.notes.length);
+    expect(svc.tables.notes.filter((n) => n.author === r.partnerId)).toHaveLength(1);
+    expect(svc.tables.subscription_sources).toHaveLength(1);
+  });
+
+  it("refuses the same address twice, and a partner that isn't a demo account", async () => {
+    await expect(seedShowcase(fakeSvc(), "a@x.co", "A@x.co")).rejects.toThrow(/different address/);
+    const svc = fakeSvc([{ id: "real", email: "friend@example.com", app_metadata: {} }]);
+    await expect(seedShowcase(svc, "demo@justnoted.app", "friend@example.com")).rejects.toThrow(/not a review demo account/);
   });
 });
