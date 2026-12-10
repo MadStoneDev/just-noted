@@ -11,11 +11,13 @@ import {
   View,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import type { Session } from "@supabase/supabase-js";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BackendBadge } from "@/components/backend-badge";
 import { Turnstile } from "@/components/turnstile";
 import { env } from "@/lib/env";
 import { otpErrorMessage } from "@/lib/otp-errors";
+import { requestReviewSession } from "@/lib/review-sign-in";
 import { ACCOUNTS_FULL_MESSAGE } from "@/lib/accounts";
 import { useAuth } from "@/lib/auth";
 import { accounts as registry, createSignInClient } from "@/lib/supabase";
@@ -47,6 +49,9 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
+  // Store reviewers type a fixed review code instead (lib/review-sign-in.ts).
+  const [reviewMode, setReviewMode] = useState(false);
+  const [reviewCode, setReviewCode] = useState("");
   const auth = useAuth();
   const notes = useNotes();
   const [supabase] = useState(createSignInClient);
@@ -95,10 +100,34 @@ export default function SignIn() {
       setError(otpErrorMessage(err?.message ?? "No session", "verify"));
       return;
     }
+    await finish({ session: data.session });
+  };
+
+  const verifyReview = async () => {
+    if (busy || !reviewCode.trim()) return;
+    setError(null);
+    setBusy(true);
+    const r = await requestReviewSession(env.apiUrl, email, reviewCode);
+    if (!r.ok) {
+      setBusy(false);
+      setError(r.error);
+      return;
+    }
+    const { data, error: err } = await supabase.auth.setSession({ access_token: r.accessToken, refresh_token: r.refreshToken });
+    if (err || !data.session) {
+      setBusy(false);
+      setError("Verification failed. Please try again.");
+      return;
+    }
+    await finish({ session: data.session });
+  };
+
+  // A verified session (emailed code or review code): add the account and leave.
+  const finish = async (data: { session: Session }) => {
     // Another account is active: hand over its last keystrokes and send what
     // can be sent first (as a switch does), and show "Switching to …" until
     // the new account's notes are there.
-    const known = auth.accounts.accounts.some((a) => a.id === data.session!.user.id);
+    const known = auth.accounts.accounts.some((a) => a.id === data.session.user.id);
     if (auth.activeId && auth.activeId !== data.session.user.id && (known || registry.canAdd())) {
       notes.beginSwitch(data.session.user.id);
       await notes.prepareAccountChange();
@@ -196,13 +225,53 @@ export default function SignIn() {
             <PrimaryButton theme={theme} label="Send code" busy={busy} onPress={sendCode} />
           ) : (
             <>
-              <PrimaryButton
-                theme={theme}
-                label="Verify"
-                busy={busy}
-                disabled={code.length !== 6}
-                onPress={() => verify(code)}
-              />
+              {reviewMode ? (
+                <>
+                  <TextInput
+                    autoFocus
+                    style={s.input}
+                    value={reviewCode}
+                    onChangeText={setReviewCode}
+                    placeholder="Review code"
+                    placeholderTextColor={theme.colors.ink5}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    autoCorrect={false}
+                    returnKeyType="done"
+                    onSubmitEditing={verifyReview}
+                    editable={!busy}
+                    accessibilityLabel="Review code"
+                  />
+                  <PrimaryButton
+                    theme={theme}
+                    label="Sign in with review code"
+                    busy={busy}
+                    disabled={!reviewCode.trim()}
+                    onPress={verifyReview}
+                  />
+                </>
+              ) : (
+                <PrimaryButton
+                  theme={theme}
+                  label="Verify"
+                  busy={busy}
+                  disabled={code.length !== 6}
+                  onPress={() => verify(code)}
+                />
+              )}
+              {!reviewMode ? (
+                <Pressable
+                  onPress={() => {
+                    setReviewMode(true);
+                    setError(null);
+                  }}
+                  disabled={busy}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                >
+                  <Text style={[s.link, { textAlign: "center" }]}>Have a review code?</Text>
+                </Pressable>
+              ) : null}
               <View style={s.links}>
                 <Pressable onPress={sendCode} disabled={countdown > 0 || busy} hitSlop={8}>
                   <Text style={[s.link, (countdown > 0 || busy) && s.linkDisabled]}>
@@ -214,6 +283,8 @@ export default function SignIn() {
                     setStep("email");
                     setError(null);
                     setCode("");
+                    setReviewMode(false);
+                    setReviewCode("");
                   }}
                   hitSlop={8}
                 >
