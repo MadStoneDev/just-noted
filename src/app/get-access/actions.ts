@@ -1,7 +1,10 @@
 ﻿"use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
+import { isReviewEmail, reviewSendAllowed, reviewSignIn, TOO_MANY_MESSAGE } from "@/lib/review-login";
+import { clientIp, reviewDeps } from "@/lib/review-login-server";
 
 type AuthResponse = {
   error: string | null;
@@ -17,6 +20,13 @@ export async function handleAuth(formData: FormData): Promise<AuthResponse> {
       error: "Please enter your email.",
       success: false,
     };
+  }
+
+  // Store reviewer address (lib/review-login.ts): no email. The answer is the
+  // same as a sent code, so the address isn't revealed as a reviewer one.
+  if (isReviewEmail(email)) {
+    const allowed = await reviewSendAllowed(clientIp(await headers()), reviewDeps().rateLimit);
+    return allowed ? { error: null, success: true } : { error: TOO_MANY_MESSAGE, success: false };
   }
 
   try {
@@ -139,5 +149,32 @@ export async function verifyOtp(formData: FormData): Promise<AuthResponse> {
       error: "Verification failed. Please try again.",
       success: false,
     };
+  }
+}
+
+/**
+ * Store reviewer sign-in (lib/review-login.ts): the fixed review code in place
+ * of an emailed one. Creates the session cookie like verifyOtp.
+ */
+export async function verifyReviewCode(formData: FormData): Promise<AuthResponse> {
+  const email = (formData.get("email") as string) || "";
+  const code = (formData.get("code") as string) || "";
+  if (!email || !code) return { error: "Missing email or code", success: false };
+
+  try {
+    const result = await reviewSignIn({ email, code, ip: clientIp(await headers()) }, reviewDeps());
+    if (!result.ok) return { error: result.error, success: false };
+
+    const supabase = await createClient();
+    const { error } = await supabase.auth.verifyOtp({ token_hash: result.tokenHash, type: "magiclink" });
+    if (error) {
+      console.error("[auth] reviewer sign-in: verifyOtp failed:", error.message);
+      return { error: "Verification failed. Please try again.", success: false };
+    }
+    revalidatePath("/");
+    return { error: null, success: true, redirectTo: "/" };
+  } catch (error: any) {
+    console.error("[auth] verifyReviewCode threw:", error?.message || error);
+    return { error: "Verification failed. Please try again.", success: false };
   }
 }

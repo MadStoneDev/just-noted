@@ -282,3 +282,49 @@ describe("Resend failure", () => {
     expect(r.body.error.http_code).toBe(500);
   });
 });
+
+describe("store reviewer addresses (lib/review-login.ts)", () => {
+  const CODE = "review-code-0123456789";
+  beforeEach(() => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+
+  it("does not send the sign-in email to a reviewer address (any case)", async () => {
+    vi.stubEnv("REVIEW_LOGIN_EMAILS", "reviewer@justnoted.test, other@x.test");
+    vi.stubEnv("REVIEW_LOGIN_CODE", CODE);
+    for (const type of ["magiclink", "signup", "email"]) {
+      const r = await call(signedRequest(payload(type, {}, { email: "Reviewer@JustNoted.test" })));
+      expect(r.body).toEqual({});
+    }
+    expect(sent).toHaveLength(0);
+  });
+
+  it("still emails a real code to every other address", async () => {
+    vi.stubEnv("REVIEW_LOGIN_EMAILS", "reviewer@justnoted.test");
+    vi.stubEnv("REVIEW_LOGIN_CODE", CODE);
+    const r = await call(signedRequest(payload("magiclink", {}, { email: "reviewer@justnoted.test.evil.com" })));
+    expect(r.body).toEqual({});
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toEqual(["reviewer@justnoted.test.evil.com"]);
+    expect(sent[0].text).toContain("123456");
+  });
+
+  it("still sends non-sign-in mail (recovery) to a reviewer address", async () => {
+    vi.stubEnv("REVIEW_LOGIN_EMAILS", "reviewer@justnoted.test");
+    vi.stubEnv("REVIEW_LOGIN_CODE", CODE);
+    await call(signedRequest(payload("recovery", {}, { email: "reviewer@justnoted.test" })));
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([
+    ["no emails", "", CODE],
+    ["no code", "reviewer@justnoted.test", ""],
+    ["code under 12 characters", "reviewer@justnoted.test", "short-code1"],
+  ])("sends the email as normal when the feature is off (%s)", async (_label, emails, code) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("REVIEW_LOGIN_EMAILS", emails);
+    vi.stubEnv("REVIEW_LOGIN_CODE", code);
+    await call(signedRequest(payload("magiclink", {}, { email: "reviewer@justnoted.test" })));
+    expect(sent).toHaveLength(1);
+  });
+});

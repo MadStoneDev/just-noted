@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { handleAuth, verifyOtp } from "./actions";
+import { handleAuth, verifyOtp, verifyReviewCode } from "./actions";
 import { IconArrowLeft, IconMail, IconUserPlus } from "@tabler/icons-react";
 import Turnstile from "@/components/turnstile";
 import { createClient } from "@/utils/supabase/client";
@@ -30,6 +30,10 @@ export default function GetAccessPage() {
 
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isAddMode, setIsAddMode] = useState(false);
+  // Store reviewers (App Store / Play review) type a fixed code instead of an
+  // emailed one (lib/review-login.ts). Any other address just gets "wrong code".
+  const [reviewMode, setReviewMode] = useState(false);
+  const [reviewCode, setReviewCode] = useState("");
 
   // "Add another account": store the current account (fresh tokens) before the
   // new sign-in replaces the session, so it stays switchable.
@@ -157,6 +161,31 @@ export default function GetAccessPage() {
         // instance from that cookie, so getUser() reflects the account that just
         // signed in — otherwise the client keeps the previous session and
         // presence/collab/avatar identify as the wrong account until a refresh.
+        window.location.href = result.redirectTo || "/";
+      } else {
+        setError(result.error);
+      }
+    } catch {
+      setError("Verification failed. Please try again.");
+    } finally {
+      setIsLoading(false);
+      setIsVerifying(false);
+    }
+  };
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewCode.trim()) return;
+    setError(null);
+    setIsLoading(true);
+    setIsVerifying(true);
+    const formData = new FormData();
+    formData.append("email", email);
+    formData.append("code", reviewCode);
+    try {
+      const result = await verifyReviewCode(formData);
+      if (result.success) {
+        // Full reload, as after verifyOtp (see handleOtpSubmit).
         window.location.href = result.redirectTo || "/";
       } else {
         setError(result.error);
@@ -299,11 +328,57 @@ export default function GetAccessPage() {
               )}
             </div>
 
+            {/* Store reviewer code */}
+            {reviewMode ? (
+              <form onSubmit={handleReviewSubmit} className="space-y-3">
+                <label htmlFor="review-code" className="sr-only">
+                  Review code
+                </label>
+                <input
+                  id="review-code"
+                  type="text"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="w-full h-11 px-3 text-sm border border-[var(--color-border-primary)] rounded-[var(--radius-md)] bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:border-[var(--color-border-focus)] focus:ring-2 focus:ring-[var(--color-accent-subtle)] focus:outline-none"
+                  placeholder="Review code"
+                  value={reviewCode}
+                  onChange={(e) => setReviewCode(e.target.value)}
+                  disabled={isLoading || isVerifying}
+                  autoFocus
+                />
+                <button
+                  type="submit"
+                  disabled={isLoading || !reviewCode.trim()}
+                  className="w-full h-11 flex items-center justify-center text-sm font-medium rounded-[var(--radius-md)] bg-[var(--color-accent)] text-[var(--color-text-on-accent)] hover:bg-[var(--color-accent-hover)] disabled:opacity-60"
+                >
+                  Sign in with review code
+                </button>
+              </form>
+            ) : (
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReviewMode(true);
+                    setError(null);
+                  }}
+                  disabled={isVerifying}
+                  className="text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-accent)] transition-colors"
+                >
+                  Have a review code?
+                </button>
+              </div>
+            )}
+
             {/* Back */}
             <div className="text-center">
               <button
                 type="button"
                 onClick={() => {
+                  setReviewMode(false);
+                  setReviewCode("");
                   setOtpSent(false);
                   setOtp(["", "", "", "", "", ""]);
                   setError(null);

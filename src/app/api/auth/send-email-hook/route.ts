@@ -7,6 +7,7 @@ import {
   verifyStandardWebhook,
 } from "@/utils/email/auth-hook";
 import { sendEmailDetailed } from "@/utils/email/send";
+import { isReviewEmail, REVIEW_SUPPRESSED_EMAIL_TYPES } from "@/lib/review-login";
 
 // GoTrue "Send Email" hook (GOTRUE_HOOK_SEND_EMAIL_*). GoTrue calls this
 // instead of SMTP for every auth email; we render the email and send it
@@ -59,6 +60,19 @@ export async function POST(request: Request) {
     payload = null;
   }
   if (!payload) return hookError(400, "Invalid send email hook payload");
+
+  // Store reviewer address (lib/review-login.ts): they sign in with the fixed
+  // review code, so the sign-in email is not sent. Other email types still go.
+  if (
+    REVIEW_SUPPRESSED_EMAIL_TYPES.has(payload.email_data.email_action_type) &&
+    isReviewEmail(payload.user.email)
+  ) {
+    console.info("[auth-email-hook] reviewer address: sign-in email not sent", {
+      email: payload.user.email,
+      type: payload.email_data.email_action_type,
+    });
+    return ok();
+  }
 
   let emails;
   try {
