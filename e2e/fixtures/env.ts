@@ -81,8 +81,15 @@ export function serverEnv(): Record<string, string> {
   for (const k of MUST_BE_BLANK) env[k] = "";
   Object.assign(env, e2eFileEnv());
   for (const k of MUST_BE_BLANK) env[k] = "";
+  // Store reviewer sign-in (src/lib/review-login.ts), for reviewer-sign-in.spec.ts.
+  env.REVIEW_LOGIN_EMAILS = E2E_REVIEW_EMAIL;
+  env.REVIEW_LOGIN_CODE = E2E_REVIEW_CODE;
   return env;
 }
+
+/** The test server's reviewer address and code (test-only values). */
+export const E2E_REVIEW_EMAIL = "app-review@e2e.justnoted.test";
+export const E2E_REVIEW_CODE = "e2e-review-code-0123";
 
 // Make .env.e2e the test process's env (overriding anything inherited), so the
 // fixtures' admin client and the specs only ever see the test database.

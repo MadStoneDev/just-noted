@@ -1,0 +1,67 @@
+# Store reviewer sign-in
+
+App Store and Google Play reviewers can't receive the emailed sign-in code. A
+short list of exact addresses may sign in with one fixed review code instead.
+Code: `src/lib/review-login.ts` (rules), `src/app/get-access/actions.ts` (web),
+`src/app/api/auth/review-sign-in/route.ts` (app), the send-email hook (no mail
+to reviewer addresses), `apps/mobile/src/lib/review-sign-in.ts`.
+
+## Settings (Coolify, the web app's environment)
+
+| Variable | Value |
+| --- | --- |
+| `REVIEW_LOGIN_EMAILS` | Comma-separated addresses, matched exactly (case-insensitive). |
+| `REVIEW_LOGIN_CODE` | At least 12 characters. Shorter, or either variable empty: the feature is off. |
+
+Make the code something you can paste into a form and a reviewer can type on a
+phone: letters and digits, 16+ characters, e.g. `openssl rand -base64 18 | tr -d '/+=' | cut -c1-16`.
+
+Rules: no email is sent to a reviewer address; the code is compared in constant
+time; per-IP limits match Supabase's sign-in limits (30 per 5 minutes) plus 10
+wrong codes per address per 5 minutes; every reviewer sign-in is logged
+(`[auth] reviewer sign-in` with the address and time, never the code). Every
+other address is unchanged: it gets an emailed code, and the review code does
+nothing for it.
+
+To turn it off after review: empty either variable and redeploy.
+
+## Demo account
+
+    node scripts/seed-review-account.mjs <email>          # dry run: prints target and content
+    node scripts/seed-review-account.mjs <email> --yes    # create, or reset to the sample content
+
+Reads `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from the
+environment or `.env.local` (`--env-file <path>` for another file). HTTPS only
+(Supabase Admin API + REST), no database connection string. Creates the account
+if missing on the Draft plan with three notes ("Welcome to JustNoted" with
+headings, in the "Getting started" notebook; "Weekend to-do" with a task list;
+"Story ideas", tagged "ideas"). Re-running replaces the account's notes,
+notebooks and tags with the samples and resets the plan to Draft (removing a
+sandbox purchase from an earlier review).
+
+It only resets an account it created (marked `app_metadata.review_demo`); an
+existing account without the mark is refused so a typo can't wipe someone's
+notes. `--adopt` overrides that for an account you know is the demo one.
+
+## Reviewer instructions (paste into the stores)
+
+App Store Connect → the app → the version → **App Review Information** →
+Sign-in required: User name = the review address, Password = the review code,
+and this in **Notes**. Play Console → the app → **App content → App access** →
+"All or some functionality is restricted" → add instructions: name "Demo
+account", username = the review address, password = the review code, and this
+in **Any other information**.
+
+> JustNoted signs in with a one-time code sent by email, with no password. For
+> review, use the demo account below; no email is needed.
+>
+> 1. The app works without an account. To sign in, open **Settings** and tap
+>    **Sign in (optional)**.
+> 2. Enter the email: **REVIEW_EMAIL** and tap **Send code**. No email will arrive.
+> 3. On the "Check your email" screen, tap **Have a review code?**
+> 4. Enter this code instead of waiting for an email: **REVIEW_CODE**, then tap
+>    **Sign in with review code**.
+>
+> The account is on the free Draft plan and has sample notes, a notebook and a
+> tag. Purchases (Scribe, monthly or yearly) go through the store's sandbox
+> (App Store sandbox / Google Play test purchases); no real money is charged.
