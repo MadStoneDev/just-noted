@@ -43,6 +43,37 @@ It only resets an account it created (marked `app_metadata.review_demo`); an
 existing account without the mark is refused so a typo can't wipe someone's
 notes. `--adopt` overrides that for an account you know is the demo one.
 
+### Showcase content (store screenshots)
+
+    node scripts/seed-review-account.mjs <email> --showcase --partner <email2> --yes
+
+Six notes on varied topics ("Weekly review" pinned, with a task list; "Lisbon in
+May" with headings, lists and a quote; "Packing list"; "Lemon olive-oil cake";
+"Story ideas"; "Book club: March"), two notebooks with covers ("Lisbon trip",
+blue gradient; "Kitchen", green with a lemon mark) and four tags. `<email2>`
+is a second demo account (username samrivera, on Scribe through a manual
+grant) that owns "Community garden plan", shared with `<email>` as Can edit,
+with three chat messages between the two. The main account (alexmorgan) stays
+on Draft. Re-running resets both accounts. Running the plain command (without
+`--showcase`) afterwards puts the main account back to the three review notes;
+the partner's shared note stays until the next `--showcase` run.
+
+Both addresses must be in `REVIEW_LOGIN_EMAILS` to sign in to them with the
+review code (the partner signs in on the web, for the live cursor).
+
+### Capturing the Android screenshots
+
+Emulator: the `jn_store_pixel7` AVD (Pixel 7, 1080×2400, Android 15). Light
+and dark come from the system setting: `adb shell cmd uimode night no|yes`.
+Capture: `adb exec-out screencap -p > docs/store/screenshots/android/<name>-<light|dark>.png`.
+
+1. Production APK of the current version on the emulator, signed in to the
+   main demo account with the review code.
+2. Notes list; a note open with the formatting bar showing; Notebooks;
+   "Community garden plan" from Shared with its chat open while the partner is
+   signed in on the web and has the same note open (their cursor shows);
+   search with a tag filter; Settings › Plan.
+
 ## Reviewer instructions (paste into the stores)
 
 App Store Connect → the app → the version → **App Review Information** →
