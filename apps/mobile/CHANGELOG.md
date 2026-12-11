@@ -5,6 +5,10 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.4 (2026-12-11)
+
+- Store reviewers can sign in with a review code (Settings › Sign in › Have a review code?) instead of waiting for an emailed code.
+
 ## 0.5.3 (2026-12-05)
 
 - Sheets and dialogs with a text field (Share, tags, notebooks, chat, link, prompts, roadmap) move up with the keyboard instead of going under it.
