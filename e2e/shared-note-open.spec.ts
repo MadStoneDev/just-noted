@@ -17,6 +17,12 @@ import { makeSharedNote, SHARED_BODY } from "./fixtures/collab";
 //     Since the rail redesign Shared leaves /n/ alone, and this sequence no
 //     longer hangs even without the fix, so it guards the flow, not the race;
 //     the retry itself is unit-tested (use-retry-after-navigation.test.tsx).
+//     Its waits are long on purpose. Next.js runs server actions one at a time
+//     and a navigation commits only once the queue drains, so with every action
+//     held 1.5 s the note shows after 1.5 s × the actions queued ahead of it.
+//     That count grows with what earlier specs left in B's account (a restored
+//     own note whose collab editor saves on connect, its share status, tags), so
+//     in the full suite it took ~25 s, past the old 20 s wait. A hang never loads.
 
 const BASE_URL = process.env.E2E_BASE_URL || "http://localhost:3050";
 
@@ -33,6 +39,7 @@ async function watchForAccessError(page: Page) {
 const accessErrorSeen = (page: Page) => page.evaluate(() => (window as any).__accessErrorSeen as boolean);
 
 test("the Shared list loads when a navigation overtakes its fetch on a slow server", async ({ page }) => {
+  test.setTimeout(150_000);
   test.skip(seededAccounts().length < 2, "needs 2 seeded accounts");
   const [a, b] = seededAccounts();
   const { shortcode, title } = await makeSharedNote(a, b);
@@ -61,13 +68,13 @@ test("the Shared list loads when a navigation overtakes its fetch on a slow serv
     (document.querySelector('nav[aria-label="Main"] button[aria-label="Shared"]') as HTMLButtonElement).click();
   }, shortcode);
   await expect(page.getByRole("heading", { name: "Shared", level: 2 })).toBeVisible();
-  await expect(page.locator('main[aria-label="Shared note"]').locator(".ProseMirror").first()).toContainText(SHARED_BODY, { timeout: 20_000 });
+  await expect(page.locator('main[aria-label="Shared note"]').locator(".ProseMirror").first()).toContainText(SHARED_BODY, { timeout: 60_000 });
   // Once loaded, the list may switch to the tab holding a note open in the
   // editor; the note shared with B is under With me.
   await expect(async () => {
     await page.getByRole("button", { name: /^With me/ }).click();
-    await expect(page.locator("h3", { hasText: title })).toBeVisible({ timeout: 2_000 });
-  }).toPass({ timeout: 25_000 });
+    await expect(page.locator("h3", { hasText: title })).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
 });
 
 test.describe("shared note open", () => {
