@@ -8,6 +8,7 @@ adds a heading here; each APK build adds its line.
 ## 0.5.4 (2026-12-11)
 
 - Store reviewers can sign in with a review code (Settings › Sign in › Have a review code?) instead of waiting for an emailed code.
+- Android build 10 (prod) from 2dcc305, 2026-12-11: APK and App Bundle.
 
 ## 0.5.3 (2026-12-05)
 
