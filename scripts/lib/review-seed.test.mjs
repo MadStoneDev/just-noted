@@ -155,7 +155,8 @@ describe("seedShowcase (store screenshots)", () => {
     expect(mine.length).toBeGreaterThanOrEqual(5);
     expect(mine.length).toBeLessThanOrEqual(6);
     expect(svc.tables.notebooks.filter((n) => n.owner === r.userId)).toHaveLength(2);
-    expect(svc.tables.notebooks.every((n) => n.cover && n.cover.type)).toBe(true);
+    expect(svc.tables.notebooks.map((n) => n.cover_type).sort()).toEqual(["gradient", "photo"]);
+    expect(svc.tables.notebooks.every((n) => n.cover_value)).toBe(true);
     expect(svc.tables.tags.filter((t) => t.owner === r.userId).length).toBeGreaterThanOrEqual(3);
     expect(mine.some((n) => /^- \[ \] /m.test(n.content))).toBe(true);
     expect(svc.tables.note_tags.length).toBeGreaterThan(0);

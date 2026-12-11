@@ -50,7 +50,7 @@ notes. `--adopt` overrides that for an account you know is the demo one.
 Six notes on varied topics ("Weekly review" pinned, with a task list; "Lisbon in
 May" with headings, lists and a quote; "Packing list"; "Lemon olive-oil cake";
 "Story ideas"; "Book club: March"), two notebooks with covers ("Lisbon trip",
-blue gradient; "Kitchen", green with a lemon mark) and four tags. `<email2>`
+the ocean gradient; "Kitchen", the stock coffee photo) and four tags. `<email2>`
 is a second demo account (username samrivera, on Scribe through a manual
 grant) that owns "Community garden plan", shared with `<email>` as Can edit,
 with three chat messages between the two. The main account (alexmorgan) stays

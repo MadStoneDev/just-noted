@@ -74,8 +74,10 @@ export const SAMPLE = {
 export const SHOWCASE = {
   usernames: { main: "alexmorgan", partner: "samrivera" },
   notebooks: [
-    { key: "travel", name: "Lisbon trip", colour: "blue", cover: { type: "gradient" }, description: "Planning a week in Lisbon." },
-    { key: "kitchen", name: "Kitchen", colour: "green", cover: { type: "flat", mark: { emoji: "🍋" } }, description: "Recipes worth keeping." },
+    // Covers are cover_type/cover_value, as the web and app draw them (the
+    // "ocean" gradient and the stock coffee photo from public/covers/).
+    { key: "travel", name: "Lisbon trip", colour: "blue", cover_type: "gradient", cover_value: "linear-gradient(135deg, #3b82f6, #14b8a6)", description: "Planning a week in Lisbon." },
+    { key: "kitchen", name: "Kitchen", colour: "green", cover_type: "photo", cover_value: "/covers/coffee.jpg", description: "Recipes worth keeping." },
   ],
   tags: [
     { key: "travel", name: "travel", color: "#3b82f6" },

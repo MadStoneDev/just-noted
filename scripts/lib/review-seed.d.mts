@@ -14,7 +14,7 @@ export function seedReviewAccount(
 ): Promise<{ userId: string; created: boolean; noteIds: string[]; notebookId: string; tagId: string }>;
 export const SHOWCASE: {
   usernames: { main: string; partner: string };
-  notebooks: { key: string; name: string; colour: string; cover: unknown; description: string }[];
+  notebooks: { key: string; name: string; colour: string; cover_type: string; cover_value: string; description: string }[];
   tags: { key: string; name: string; color: string }[];
   notes: { title: string; notebook: string | null; tags: string[]; pinned?: boolean; ageMinutes: number; content: string }[];
   shared: { title: string; ageMinutes: number; content: string; chat: { from: "main" | "partner"; body: string; minutesAgo: number }[] };
