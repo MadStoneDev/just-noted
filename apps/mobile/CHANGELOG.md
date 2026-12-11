@@ -5,6 +5,10 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.6 (2026-12-12)
+
+- Notebook covers: gradient and colour covers fill the whole card in the notebooks grid (they stopped short of the right and bottom edges).
+
 ## 0.5.5 (2026-12-11)
 
 - Store review build: the review-code sign-in (Settings › Sign in › Have a review code?) and the pen-nib app icon.
