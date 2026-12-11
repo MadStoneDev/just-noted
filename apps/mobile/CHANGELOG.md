@@ -8,6 +8,7 @@ adds a heading here; each APK build adds its line.
 ## 0.5.6 (2026-12-12)
 
 - Notebook covers: gradient and colour covers fill the whole card in the notebooks grid (they stopped short of the right and bottom edges).
+- Android build 12 (prod) from 130d9f6, 2026-12-12: APK and App Bundle.
 
 ## 0.5.5 (2026-12-11)
 

@@ -74,6 +74,23 @@ Capture: `adb exec-out screencap -p > docs/store/screenshots/android/<name>-<lig
    signed in on the web and has the same note open (their cursor shows);
    search with a tag filter; Settings › Plan.
 
+Captured 2026-12-12 from 0.5.6 (`docs/store/screenshots/android/`, 1080×2400):
+`1-notes-list`, `2-editor-formatting`, `3-notebooks-grid`, `4a-shared-note`,
+`4b-shared-chat` (on a phone the chat is a full screen of its own),
+`5-search-filter` ("walk" with the travel tag), `6-settings-plan`. Notes:
+
+- Status bar: Android's demo mode (`sysui_demo_allowed`, then the
+  `com.android.systemui.demo` broadcasts: clock 09:41, full battery and signal,
+  no notifications). The app's own UI is untouched.
+- Editor: the emulator exposes a PS/2 keyboard, so Gboard shows only a floating
+  toolbar over the text. Disable it for that shot (`adb shell ime disable …`;
+  enable it again after): the note shows its cursor and the formatting bar.
+- Open a full-screen sheet (the chat) in the mode being captured: a Modal
+  copies the status bar style when it opens, so switching light/dark with it
+  open leaves dark icons on black.
+- Settings' main page shows the account's address: don't capture it.
+- The Sign in screen's Cloudflare check needs a person to tick it.
+
 ## Reviewer instructions (paste into the stores)
 
 App Store Connect → the app → the version → **App Review Information** →
