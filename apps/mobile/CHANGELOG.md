@@ -8,6 +8,7 @@ adds a heading here; each APK build adds its line.
 ## 0.5.5 (2026-12-11)
 
 - Store review build: the review-code sign-in (Settings › Sign in › Have a review code?) and the pen-nib app icon.
+- Android build 11 (prod) from 20b0a53, 2026-12-11: APK and App Bundle.
 
 ## 0.5.4 (2026-12-11)
 
