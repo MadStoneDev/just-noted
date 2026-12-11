@@ -36,25 +36,28 @@ export function NotebookCover({
       {paint.kind === "image" ? (
         <Image source={{ uri: paint.uri }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
       ) : (
-        <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
+        // Sized by the style alone, drawn in a unit viewBox: width/height "100%"
+        // resolve against the padded content box, which left the gradient short
+        // of the card's right and bottom edges by the cover's padding.
+        <Svg style={StyleSheet.absoluteFill} viewBox="0 0 1 1" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id={gid} {...gradientVector(paint.angle)}>
               <Stop offset="0" stopColor={paint.from} />
               <Stop offset="1" stopColor={paint.to} />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${gid})`} />
+          <Rect x="0" y="0" width="1" height="1" fill={`url(#${gid})`} />
         </Svg>
       )}
       {fade ? (
-        <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none" pointerEvents="none">
+        <Svg style={StyleSheet.absoluteFill} viewBox="0 0 1 1" preserveAspectRatio="none" pointerEvents="none">
           <Defs>
             <LinearGradient id={fid} x1="0" y1="1" x2="0" y2="0">
               <Stop offset="0" stopColor="#000" stopOpacity={0.45} />
               <Stop offset="1" stopColor="#000" stopOpacity={0} />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${fid})`} />
+          <Rect x="0" y="0" width="1" height="1" fill={`url(#${fid})`} />
         </Svg>
       ) : null}
       {children}
