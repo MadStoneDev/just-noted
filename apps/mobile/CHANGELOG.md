@@ -9,6 +9,7 @@ adds a heading here; each APK build adds its line.
 
 - Ticking or unticking a task keeps the note exactly where it is (it jumped back to the caret, often near the top), with the keyboard up or put away.
 - Shared notes: edits made while a live note reconnects (coming back to the app, a slow connection) are kept and merged with everyone's changes; ticks no longer come undone. Live editing also connects on phones with an older Android System WebView.
+- Android build 13 (prod) from 0bd591e, 2026-12-12: APK and App Bundle.
 
 ## 0.5.6 (2026-12-12)
 
