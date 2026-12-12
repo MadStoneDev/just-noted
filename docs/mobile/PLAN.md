@@ -512,8 +512,8 @@ The app's version follows the milestones: **minor per milestone, patch for every
 
 Known problems kept out of a release, one file each in `docs/tickets/` (that folder also holds older web tickets, open and closed).
 
-- **Flaky editor test "8: the line-break button inserts the same soft break"** (`docs/tickets/flaky-webview-line-break-button-test.md`). Open, test only; found 2026-12-12 (0.5.7). Fails some runs on the code before 0.5.7 as well.
-- **Flaky editor test "checklist off: tasks become plain lines, not bullets"** (`docs/tickets/flaky-webview-checklist-off-test.md`). Open, test only; found 2026-12-12 (0.5.7). Fails some runs on the code before 0.5.7 as well.
+- **Flaky editor test "8: the line-break button inserts the same soft break"** (`docs/tickets/flaky-webview-line-break-button-test.md`). Closed: fixed 2026-12-12 (the caret is set directly in the test). Test only; found 2026-12-12 (0.5.7), it failed some runs on the code before 0.5.7 as well.
+- **Flaky editor test "checklist off: tasks become plain lines, not bullets"** (`docs/tickets/flaky-webview-checklist-off-test.md`). Closed: fixed 2026-12-12 (the caret is set directly in the test). Test only; found 2026-12-12 (0.5.7), it failed some runs on the code before 0.5.7 as well.
 
 ### Open questions (decided 2026-11-30)
 

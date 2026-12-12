@@ -1,6 +1,6 @@
 # Flaky editor test: "8: the line-break button inserts the same soft break"
 
-- **Status:** open. Found 2026-12-12 while testing app 0.5.7.
+- **Status:** fixed 2026-12-12 (the suggested fix below: the caret is set directly with the spec's `caretAt` helper, which focuses the editor, sets a Range and waits for the selectionchange ProseMirror reads, then checks the caret; 10 of 10 stressed runs of both tests and 5 full-spec runs in a row clean). Found 2026-12-12 while testing app 0.5.7.
 - **Severity:** low (test only). The behaviour under test works; the test's
   caret setup is unreliable. While it flakes, it can hide a real regression in
   the line-break button.

@@ -389,11 +389,45 @@ test("12: desktop Shift+Enter still makes the same soft break", async ({ page })
   await expect.poll(() => lastMd(page)).toMatch(/^one(\\| {2})\ntwo$/);
 });
 
+/**
+ * Put the caret in the nth element matching `selector` (a text block) at
+ * `offset` ("end": after its last character), and make sure the editor itself
+ * holds it before the test goes on. Bridge commands act on ProseMirror's
+ * selection, which follows the DOM's on the next selectionchange; click + End
+ * raced that (docs/tickets/flaky-webview-line-break-button-test.md,
+ * flaky-webview-checklist-off-test.md). So: focus first (the editor puts its
+ * own selection back on focus), then set the range and wait for the
+ * selectionchange that ProseMirror reads, and check the caret stayed put.
+ */
+async function caretAt(page: Page, selector: string, nth: number, offset: number | "end") {
+  await page.waitForFunction(([sel, i]) => document.querySelectorAll(sel).length > i, [selector, nth] as const);
+  await page.focus(".ProseMirror");
+  await page.waitForTimeout(50);
+  const want = await page.evaluate(
+    async ([sel, i, off]) => {
+      const el = document.querySelectorAll(sel)[i];
+      const text = el.firstChild ?? el;
+      const at = off === "end" ? (el.textContent ?? "").length : off;
+      const seen = new Promise<void>((res) => document.addEventListener("selectionchange", () => setTimeout(res, 0), { once: true }));
+      const r = document.createRange();
+      r.setStart(text, at);
+      r.collapse(true);
+      const s = window.getSelection()!;
+      s.removeAllRanges();
+      s.addRange(r);
+      await seen;
+      return { text: el.textContent, at };
+    },
+    [selector, nth, offset] as const,
+  );
+  await page.waitForTimeout(50);
+  expect(await page.evaluate(() => ({ text: getSelection()?.anchorNode?.textContent, at: getSelection()?.anchorOffset }))).toEqual(want);
+}
+
 test("8: the line-break button inserts the same soft break", async ({ page }) => {
   await open(page);
   await loadNote(page, "one");
-  await page.click(".ProseMirror");
-  await page.keyboard.press("End");
+  await caretAt(page, ".ProseMirror p", 0, "end");
   await send(page, { type: "command", noteId: "n1", command: { name: "lineBreak" } });
   await page.keyboard.type("two");
   await expect.poll(() => lastMd(page)).toMatch(/^one(\\| {2})\ntwo$/);
@@ -573,8 +607,7 @@ const lastChange = async (page: Page) => (await msgs(page)).filter((m) => m.type
 test("checklist off: tasks become plain lines, not bullets", async ({ page }) => {
   await open(page);
   await loadNote(page, "- [ ] one\n- [ ] two");
-  await page.click(".ProseMirror li >> nth=1");
-  await page.keyboard.press("End");
+  await caretAt(page, ".ProseMirror li > p", 1, "end");
   await send(page, { type: "command", noteId: "n1", command: { name: "checklist" } });
   await expect.poll(() => lastChange(page)).toBe("- [ ] one\n\ntwo");
 });
