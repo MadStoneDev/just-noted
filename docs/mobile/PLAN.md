@@ -508,6 +508,13 @@ The app's version follows the milestones: **minor per milestone, patch for every
 - **R10. Realtime connection count.** Each phone adds sockets (notes, notifications, chat, presence, yjs) to the Supabase Realtime quota.
 - **R11. WebView memory on old phones** with very long notes or long-running collab sessions.
 
+### Tickets
+
+Known problems kept out of a release, one file each in `docs/tickets/` (that folder also holds older web tickets, open and closed).
+
+- **Flaky editor test "8: the line-break button inserts the same soft break"** (`docs/tickets/flaky-webview-line-break-button-test.md`). Open, test only; found 2026-12-12 (0.5.7). Fails some runs on the code before 0.5.7 as well.
+- **Flaky editor test "checklist off: tasks become plain lines, not bullets"** (`docs/tickets/flaky-webview-checklist-off-test.md`). Open, test only; found 2026-12-12 (0.5.7). Fails some runs on the code before 0.5.7 as well.
+
 ### Open questions (decided 2026-11-30)
 
 - **Q1.** Start milestones (a)–(c) before the readiness gate is fully passed? (They don't need realtime authz or the subscription work; (d), (e) and (f) do.)
