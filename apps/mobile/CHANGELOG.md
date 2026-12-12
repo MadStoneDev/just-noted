@@ -5,6 +5,11 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.7 (2026-12-12)
+
+- Ticking or unticking a task keeps the note exactly where it is (it jumped back to the caret, often near the top), with the keyboard up or put away.
+- Shared notes: edits made while a live note reconnects (coming back to the app, a slow connection) are kept and merged with everyone's changes; ticks no longer come undone. Live editing also connects on phones with an older Android System WebView.
+
 ## 0.5.6 (2026-12-12)
 
 - Notebook covers: gradient and colour covers fill the whole card in the notebooks grid (they stopped short of the right and bottom edges).
