@@ -199,4 +199,71 @@ test.describe("live collaboration", () => {
       await ctx.close();
     }
   });
+
+  // 0.5.7: back in the app on a live note, ticks made in the first seconds
+  // were undone when it connected. The editor had (re)loaded the note (Android
+  // kills a backgrounded WebView; the app reloads it), the shared doc had
+  // moved on meanwhile (a peer's edit), and binding dropped every edit made
+  // while connecting. Now they're merged into the doc.
+  test("edits made while the note connects are merged into a doc that moved on, never dropped", async ({ browser }) => {
+    const ctxA = await browser.newContext();
+    const ctxB = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 839 } });
+    try {
+      const noteId = randomUUID();
+      const opened = "- [ ] one\n- [ ] two\n- [ ] three";
+      // A peer adds a line while the phone isn't watching: the doc now holds more than the phone's copy.
+      const a = await openEditor(ctxA);
+      await loadCollab(a, noteId, opened, "ann");
+      await typeAtEnd(a, "\n\nPeer line");
+      await expect.poll(() => a.evaluate(() => (window as any).__saved.length), { timeout: 10_000 }).toBeGreaterThan(0);
+      await a.waitForTimeout(1500);
+      const serverState = await a.evaluate(() => (window as any).__saved.at(-1));
+      await ctxA.close();
+
+      // The phone reloads the note from its copy; the doc takes 2 s to load.
+      const b = await openEditor(ctxB);
+      await b.evaluate((st) => {
+        const w = window as any;
+        w.__serverState = st;
+        const post = w.ReactNativeWebView.postMessage;
+        w.ReactNativeWebView.postMessage = (s: string) => {
+          const m = JSON.parse(s);
+          if (m.type !== "collabLoad") return post(s);
+          w.__msgs.push(m);
+          setTimeout(() => w.__jn.receive({ type: "collabLoaded", noteId: m.noteId, requestId: m.requestId, ok: true, state: w.__serverState, localStates: [] }), 2000);
+        };
+      }, serverState);
+      await b.evaluate(
+        ({ noteId, opened, url, anon }) =>
+          (window as any).__jn.receive({
+            type: "load", noteId, markdown: opened, contentFormat: "markdown", readOnly: false, placeholder: "", focus: false,
+            collab: { roomKey: noteId, user: { name: "bob", color: "#7C6FF0" }, realtime: { url, apiKey: anon, accessToken: null }, editableWhileUnavailable: false },
+          }),
+        { noteId, opened, url: URL_, anon: ANON },
+      );
+      // Connecting: tick "two", and type at the end of "three".
+      await expect(b.locator("li[data-item-type='task']")).toHaveCount(3);
+      const box = (await b.locator("li[data-item-type='task']").nth(1).boundingBox())!;
+      await b.touchscreen.tap(box.x + 8, box.y + 14);
+      await expect(b.locator("li[data-item-type='task']").nth(1)).toHaveAttribute("data-checked", "true");
+      await b.locator("li[data-item-type='task'] p").nth(2).click();
+      await b.keyboard.press("End");
+      await b.keyboard.type(" and four");
+      expect((await msgs(b)).some((m) => m.type === "collabState" && m.state === "ready")).toBe(false);
+
+      await expect.poll(async () => (await msgs(b)).some((m) => m.type === "collabState" && m.state === "ready"), { timeout: 15_000 }).toBe(true);
+      await b.waitForTimeout(500);
+      // Both: the peer's line and everything done while connecting.
+      expect(await text(b)).toContain("Peer line");
+      expect(await text(b)).toContain("three and four");
+      await expect(b.locator("li[data-item-type='task']").nth(1)).toHaveAttribute("data-checked", "true");
+      // …and it's in the doc the app saves (so it reaches everyone).
+      await expect.poll(() => b.evaluate(() => (window as any).__saved.length), { timeout: 10_000 }).toBeGreaterThan(0);
+      const md = (await msgs(b)).filter((m) => m.type === "change").at(-1)?.markdown ?? "";
+      expect(md).toContain("- [x] two");
+      expect(md).toContain("Peer line");
+    } finally {
+      await ctxB.close().catch(() => {});
+    }
+  });
 });

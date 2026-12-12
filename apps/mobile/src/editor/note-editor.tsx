@@ -362,6 +362,24 @@ export const NoteEditor = forwardRef<
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [noteId, ready, roomKey, roomPrivate, adapterKind]);
 
+    // Android: the keyboard put away with Back (or the keyboard's own button)
+    // ends editing, exactly like the bar's dismiss button: the editor lets go
+    // of its focus. Left focused with no keyboard, the next tap anywhere in
+    // the note (a checkbox included) brought the keyboard back and scrolled
+    // the note to the caret.
+    const focusedRef = useRef(false);
+    focusedRef.current = focused;
+    const urlAskRef = useRef(urlAsk);
+    urlAskRef.current = urlAsk;
+    useEffect(() => {
+      if (Platform.OS !== "android") return;
+      const sub = Keyboard.addListener("keyboardDidHide", () => {
+        // Not while the link prompt has the keyboard (it hands the editor its answer).
+        if (focusedRef.current && !urlAskRef.current) send({ type: "blur" });
+      });
+      return () => sub.remove();
+    }, [send]);
+
     // Read-only changed for the open note (a recipient's edit access changed).
     const readOnly = adapter.readOnly;
     useEffect(() => {

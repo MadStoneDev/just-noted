@@ -15,13 +15,19 @@
 //     conflict-checked). A recipient stays locked.
 //  2. No doc yet → seed deterministically (seedCollabDoc): at once when alone
 //     in the room, after a peer's state had its chance to arrive otherwise.
-//  3. Local edits made meanwhile → written into the doc as a diff when the doc
-//     still holds the text they were made from.
+//  3. Local edits made meanwhile (every step since the editor opened the
+//     note) → merged into the doc: rebased over whatever the doc gained since
+//     the text they were made from (collab-rebase.ts), never dropped. Opening
+//     a note, Android killing the WebView in the background and a retried load
+//     all pass through here, and the doc has often moved on by then: peers
+//     edited while this phone wasn't watching.
 //  4. Connect: the editor renders the doc.
 
 import { editorViewCtx, parserCtx, serializerCtx, type Editor } from "@milkdown/core";
 import { collabServiceCtx } from "@milkdown/plugin-collab";
 import type { Node as ProseNode } from "@milkdown/prose/model";
+import type { Step } from "@milkdown/prose/transform";
+import type { Transaction } from "@milkdown/prose/state";
 import { RealtimeClient } from "@supabase/realtime-js";
 import * as Y from "yjs";
 import { Awareness } from "y-protocols/awareness";
@@ -36,6 +42,7 @@ import {
 import type { ChatAnchor, CollabConfig } from "../bridge";
 import { collabDocIsBlank, COLLAB_FRAGMENT } from "../collab-doc";
 import { seedCollabDoc } from "../collab-seed";
+import { rebaseLocalEdits } from "../collab-rebase";
 import { YjsRealtimeProvider, type RealtimeLike } from "../yjs-provider";
 import { TitleSync } from "../title-sync";
 
@@ -67,6 +74,17 @@ export function unb64(s: string): Uint8Array {
   return out;
 }
 
+/**
+ * The Realtime socket's URL for the project URL the app passes (https://…).
+ * A WebSocket needs ws:// or wss://: Android System WebView before Chrome 125
+ * refuses an http(s) URL outright ("The URL's scheme must be either 'ws' or
+ * 'wss'"), so live editing never connected on those phones. supabase-js does
+ * this conversion itself; the bare RealtimeClient doesn't.
+ */
+export function realtimeEndpoint(projectUrl: string): string {
+  return `${projectUrl.replace(/\/+$/, "").replace(/^http(s?):\/\//i, (_m, s: string) => (s ? "wss://" : "ws://"))}/realtime/v1`;
+}
+
 /** One Realtime socket for the WebView's lifetime (it outlives note switches). */
 let realtime: RealtimeClient | null = null;
 let realtimeKey = "";
@@ -78,7 +96,7 @@ export function realtimeFor(cfg: CollabConfig["realtime"]): RealtimeClient {
     try {
       realtime?.disconnect();
     } catch {}
-    realtime = new RealtimeClient(`${cfg.url.replace(/\/$/, "")}/realtime/v1`, { params: { apikey: cfg.apiKey } });
+    realtime = new RealtimeClient(realtimeEndpoint(cfg.url), { params: { apikey: cfg.apiKey } });
     realtimeKey = key;
   }
   if (cfg.accessToken) authDone = Promise.resolve(realtime.setAuth(cfg.accessToken)).catch(() => {});
@@ -101,6 +119,9 @@ export class CollabBinding {
   private persistHandler: ((u: Uint8Array, origin: unknown) => void) | null = null;
   private remoteTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly titleSync: TitleSync;
+  /** The editor's doc when this binding started, and every local step since (until bound). */
+  private startDoc: ProseNode | null = null;
+  private localSteps: Step[] = [];
 
   constructor(
     private readonly editor: Editor,
@@ -112,8 +133,19 @@ export class CollabBinding {
     this.titleSync = new TitleSync(cfg.title ?? "", (t) => {
       if (!this.cancelled) host.remoteTitle?.(t);
     });
+    try {
+      editor.action((ctx) => {
+        this.startDoc = ctx.get(editorViewCtx).state.doc;
+      });
+    } catch {}
     host.onState("connecting");
     void this.bind();
+  }
+
+  /** A local edit (typing, a tick) made before the editor is bound to the doc: kept to merge in when it is. */
+  noteLocal(tr: Transaction): void {
+    if (this.ready || this.cancelled || !this.startDoc) return;
+    for (const step of tr.steps) this.localSteps.push(step);
   }
 
   get isReady(): boolean {
@@ -373,13 +405,25 @@ export class CollabBinding {
       const localMd = md(localNode);
       const baseNode = base ? parse(base) : null;
       const baseMd = baseNode && typeof baseNode !== "string" ? md(baseNode as ProseNode) : "";
-      const docMd = md(yXmlFragmentToProseMirrorRootNode(fragment, schema) as ProseNode);
+      const docNode = yXmlFragmentToProseMirrorRootNode(fragment, schema) as ProseNode;
+      const docMd = md(docNode);
       docMovedOn = docMd !== baseMd;
-      if (localMd !== docMd && localMd !== baseMd && docMd === baseMd) {
+      // What goes into the doc before the editor shows it: the local edits
+      // carried onto the doc as it is now (peers' changes kept too).
+      let carry: ProseNode | null = null;
+      if (this.localSteps.length && this.startDoc && !localNode.eq(docNode)) {
+        const merged = rebaseLocalEdits(this.startDoc, localNode, this.localSteps, docNode);
+        if (merged) carry = merged.doc;
+      }
+      // (No steps to go on: the doc still holds the opened text, so the editor's text is simply newer.)
+      if (!carry && localMd !== docMd && localMd !== baseMd && docMd === baseMd) carry = localNode;
+      if (carry && !carry.eq(docNode)) {
+        const next = carry;
         doc.transact(() => {
-          updateYFragment(doc, fragment, localNode, { mapping: new Map(), isOMark: new Map() } as never);
+          updateYFragment(doc, fragment, next, { mapping: new Map(), isOMark: new Map() } as never);
         }, "local");
       }
+      this.localSteps = [];
       const hadFocus = view.hasFocus();
       this.service!.connect();
       if (hadFocus && !view.hasFocus()) view.focus();

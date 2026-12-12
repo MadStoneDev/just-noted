@@ -154,7 +154,11 @@ const changeOrigin = $prose(
           const root = (tr.getMeta("appendedTransaction") as typeof tr | undefined) ?? tr;
           const y = root.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean } | undefined;
           if (y?.isChangeOrigin) remoteDirty = true;
-          else localDirty = true;
+          else {
+            localDirty = true;
+            // Not bound to the shared doc yet (still connecting): kept, to merge in on binding.
+            binding?.noteLocal(tr);
+          }
         }
         return null;
       },
@@ -196,10 +200,63 @@ const seedEmittedDoc = $prose(
     }),
 );
 
+// ── Ticking a task keeps the note exactly where it is ─────────────────────
+// A tap on a checkbox while the editor has focus (keyboard up, or put away
+// with Back) makes Android's WebView ask for the keyboard again, and asking
+// scrolls the caret into view: the note jumped to wherever the caret was,
+// often near the top, though the tap itself never moved the caret. Nothing in
+// the page asks for that scroll, so it can't be stopped at its source: for a
+// moment after a tick, any scroll the reader didn't make is put back.
+// (Releases early on the reader's next touch.)
+const TICK_HOLD_MS = 1000;
+let scrollHold: { y: number; until: number } | null = null;
+function holdScroll(): void {
+  scrollHold = { y: window.scrollY, until: Date.now() + TICK_HOLD_MS };
+}
+function scrollHeld(): boolean {
+  if (scrollHold && Date.now() > scrollHold.until) scrollHold = null;
+  return !!scrollHold;
+}
+window.addEventListener(
+  "scroll",
+  () => {
+    if (!scrollHeld() || Math.abs(window.scrollY - scrollHold!.y) < 1) return;
+    window.scrollTo(0, scrollHold!.y);
+  },
+  { passive: true },
+);
+// A new touch is the reader's own: it may scroll. (Capture: ahead of the
+// checkbox's handler, which starts a new hold if this touch ticks.)
+window.addEventListener("touchstart", () => (scrollHold = null), { capture: true, passive: true });
+
 const taskOpts = {
-  onBeforeEdit: () => inputSeen(),
-  onToggled: () => post({ type: "haptic", style: "light" }),
+  onBeforeEdit: () => {
+    holdScroll();
+    inputSeen();
+  },
+  onToggled: (_checked: boolean, from: number) => {
+    post({ type: "haptic", style: "light" });
+    const v = view();
+    if (v) caretToTickedTask(v, from);
+  },
 };
+
+// With the keyboard up and the caret scrolled out of sight, the WebView's
+// scroll to the caret (above) still starts before the hold puts it back: a
+// flicker. So the caret comes to the end of the task just ticked: then
+// there's nothing to scroll to. A caret already in sight stays where it is.
+function caretToTickedTask(v: EditorView, from: number): void {
+  if (!v.hasFocus()) return;
+  try {
+    const c = v.coordsAtPos(v.state.selection.head);
+    if (c.bottom > 0 && c.top < window.innerHeight) return;
+    const item = v.state.doc.nodeAt(from);
+    const first = item?.firstChild;
+    if (!item || !first || !first.isTextblock) return;
+    const end = from + 1 + first.nodeSize - 1;
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, end)).setMeta("addToHistory", false));
+  } catch {}
+}
 
 function reportSelection(view: EditorView): void {
   if (!noteId) return;
@@ -643,7 +700,8 @@ window.addEventListener("resize", () => {
   if (resizeTimer) clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     const v = view();
-    if (v?.hasFocus()) v.dispatch(v.state.tr.scrollIntoView());
+    // Not while a tick holds the note still (the keyboard it brought back is no reason to move).
+    if (v?.hasFocus() && !scrollHeld()) v.dispatch(v.state.tr.scrollIntoView());
   }, 60);
 });
 

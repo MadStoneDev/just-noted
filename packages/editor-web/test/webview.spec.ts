@@ -176,6 +176,83 @@ test("C9: a mouse click on the checkbox ticks it too (the web's path)", async ({
   await expect.poll(() => lastMd(page)).toBe("- [x] one");
 });
 
+// 0.5.7: ticking a box scrolled the note back to the caret (Android). A tap
+// on a focused editor makes the WebView ask for the keyboard, and that
+// scrolls the caret into view. Desktop Chromium has no soft keyboard, so these
+// check each part of the fix with real touch input (CDP).
+async function realTap(page: Page, x: number, y: number) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
+  await page.waitForTimeout(30);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
+const LONG_TASKS = `${Array.from({ length: 30 }, (_, i) => `Paragraph ${i}.`).join("\n\n")}\n\n- [ ] a\n- [ ] b\n- [ ] c\n\n${Array.from({ length: 30 }, (_, i) => `After ${i}.`).join("\n\n")}`;
+async function scrollToTask(page: Page, nth: number) {
+  await page.evaluate((i) => document.querySelectorAll("li[data-item-type='task']")[i].scrollIntoView({ block: "center" }), nth);
+  await page.waitForTimeout(100);
+  return page.evaluate(() => window.scrollY);
+}
+
+test("0.5.7: a tap that ticks ends there: no tap on the editor (no focus, no mouse events, no error)", async ({ page }) => {
+  await open(page);
+  await loadNote(page, LONG_TASKS);
+  await scrollToTask(page, 1);
+  await page.evaluate(() => {
+    (window as any).__mouse = [];
+    for (const t of ["mousedown", "mouseup", "click"]) window.addEventListener(t, () => (window as any).__mouse.push(t), true);
+  });
+  const p = await checkboxPoint(page, 1);
+  await realTap(page, p.x, p.y);
+  await expect.poll(() => checked(page, 1)).toBe("true");
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as any).__mouse)).toEqual([]);
+  expect(await page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(false);
+  // The swipe code reading the item the tap had just redrawn threw "Position -1 out of range".
+  expect((await msgs(page)).filter((m) => m.type === "error")).toEqual([]);
+});
+
+test("0.5.7: right after a tick, a scroll the reader didn't make is put back", async ({ page }) => {
+  await open(page);
+  await loadNote(page, LONG_TASKS);
+  const y = await scrollToTask(page, 1);
+  expect(y).toBeGreaterThan(500);
+  const p = await checkboxPoint(page, 1);
+  // Stand-in for the WebView's own scroll to the caret, ~130 ms after the tap.
+  await page.evaluate(() => setTimeout(() => window.scrollTo(0, 0), 130));
+  await realTap(page, p.x, p.y);
+  await page.waitForTimeout(400);
+  expect(await checked(page, 1)).toBe("true");
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - y)).toBeLessThan(2);
+  // Afterwards the reader scrolls freely again.
+  await page.waitForTimeout(800);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("0.5.7: with the editor focused, a caret out of sight comes to the ticked task; one in sight stays", async ({ page }) => {
+  await open(page);
+  await loadNote(page, LONG_TASKS);
+  // Caret at the top (keyboard up there), then the reader scrolls down to the tasks.
+  const first = page.locator(".ProseMirror p").first();
+  const fb = (await first.boundingBox())!;
+  await realTap(page, fb.x + fb.width - 2, fb.y + fb.height / 2);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains("ProseMirror"))).toBe(true);
+  const y = await scrollToTask(page, 1);
+  const p = await checkboxPoint(page, 1);
+  await realTap(page, p.x, p.y);
+  await expect.poll(() => checked(page, 1)).toBe("true");
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => getSelection()?.anchorNode?.textContent)).toBe("b");
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - y)).toBeLessThan(2);
+  // The caret (now on "b") is in sight: ticking "c" leaves it there.
+  const q = await checkboxPoint(page, 2);
+  await realTap(page, q.x, q.y);
+  await expect.poll(() => checked(page, 2)).toBe("true");
+  expect(await page.evaluate(() => getSelection()?.anchorNode?.textContent)).toBe("b");
+});
+
 // I4: swipes are sent through Chromium's real touch input (CDP
 // Input.dispatchTouchEvent on the Pixel 7 profile: the Android System
 // WebView's engine), not TouchEvents dispatched by hand. Real input goes

@@ -349,8 +349,8 @@ export const listKeys = $prose(() =>
 export interface TaskToggleOptions {
   /** Called before the change is dispatched (the host's "user input" signal). */
   onBeforeEdit?: () => void;
-  /** Called after a task was ticked (true) or unticked (false). */
-  onToggled?: (checked: boolean) => void;
+  /** Called after a task was ticked (true) or unticked (false); `from` is the task item's position. */
+  onToggled?: (checked: boolean, from: number) => void;
 }
 
 /** Whether a point (client coordinates) hits a task item's checkbox. */
@@ -364,13 +364,17 @@ export function taskCheckboxHit(li: HTMLElement, clientX: number): boolean {
 /** Tick / untick the task item whose DOM is `li`. True if it toggled. */
 /** The document position of the task item drawn as `li` (null if it isn't one). */
 export function taskItemPos(view: EditorView, li: HTMLElement): number | null {
-  let pos: number;
+  // An item ProseMirror has just redrawn (a tap ticked it a moment ago) has
+  // left the document: posAtDOM answers -1 for it, not a position.
+  if (!li.isConnected || !view.dom.contains(li)) return null;
+  let $pos;
   try {
-    pos = view.posAtDOM(li, 0);
+    const pos = view.posAtDOM(li, 0);
+    if (pos < 0 || pos > view.state.doc.content.size) return null;
+    $pos = view.state.doc.resolve(pos);
   } catch {
     return null;
   }
-  const $pos = view.state.doc.resolve(pos);
   for (let d = $pos.depth; d > 0; d--) {
     const node = $pos.node(d);
     if (node.type.name === "list_item" && node.attrs.checked != null) return $pos.before(d);
@@ -397,7 +401,7 @@ export function toggleTaskItemAt(view: EditorView, from: number, opts: TaskToggl
   if (checked) tr.setMeta(taskTickKey, { add: from });
   view.dispatch(tr);
   if (checked) scheduleTickClear(view);
-  opts.onToggled?.(checked);
+  opts.onToggled?.(checked, from);
   return true;
 }
 
@@ -465,6 +469,28 @@ export function taskCheckbox(opts: TaskToggleOptions = {}) {
   // touchstart listener is passive, so preventDefault can't stop the second
   // one: ignore a mouse press that follows a touch toggle.
   let lastTouchToggle = 0;
+  // The touch that just ticked a box: its touchend is cancelled, so the touch
+  // doesn't end as a tap on the editor. (ProseMirror listens to touchstart
+  // passively: preventDefault there does nothing.) When the editor has focus
+  // (keyboard up, or put away with Back), Android's WebView answers that tap
+  // by showing the keyboard and scrolling the caret into view: the note
+  // jumped back to wherever the caret was, often near the top.
+  // Listened for on the element the touch started on: ticking redraws the
+  // item, and the browser sends the rest of the touch to that element even
+  // once it has left the document, where the editor's own listeners never
+  // hear it (as the swipe code in webview/main.ts does).
+  const cancelTapOf = (event: Event) => {
+    const target = event.target;
+    if (!target) return;
+    const end = (e: Event) => {
+      if ((e as TouchEvent).touches?.length) return; // another finger is still down
+      target.removeEventListener("touchend", end);
+      target.removeEventListener("touchcancel", end);
+      if (e.type === "touchend" && e.cancelable) e.preventDefault();
+    };
+    target.addEventListener("touchend", end, { passive: false });
+    target.addEventListener("touchcancel", end, { passive: false });
+  };
   const press = (view: EditorView, event: Event, clientX: number, touch: boolean): boolean => {
     const target = event.target as HTMLElement | null;
     const li = target?.closest?.("li[data-item-type='task']") as HTMLElement | null;
@@ -473,7 +499,10 @@ export function taskCheckbox(opts: TaskToggleOptions = {}) {
     if (event.cancelable) event.preventDefault();
     if (!touch && Date.now() - lastTouchToggle < 800) return true;
     const done = toggleTaskItem(view, li, opts);
-    if (done && touch) lastTouchToggle = Date.now();
+    if (done && touch) {
+      lastTouchToggle = Date.now();
+      cancelTapOf(event);
+    }
     return done;
   };
   return [
