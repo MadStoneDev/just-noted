@@ -607,6 +607,18 @@ export async function sharingOperation(params: SharingOperationParams) {
           return { success: false, error: "Shared note not found" };
         }
 
+        // The note's owner opening their own share link: it is their note,
+        // not a share to them (they are no reader of it, so the checks below
+        // refused them with "Can't access note"). The client opens it in
+        // their own editor instead (0.5.9).
+        if (
+          authenticatedUserId &&
+          (shareData as any).note_owner_id === authenticatedUserId &&
+          (shareData.storage || "supabase") === "supabase"
+        ) {
+          return { success: false, error: "OWN_NOTE", ownNoteId: (shareData as any).note_id as string };
+        }
+
         // Check expiration
         if ((shareData as any).expires_at) {
           const expiresAt = new Date((shareData as any).expires_at);

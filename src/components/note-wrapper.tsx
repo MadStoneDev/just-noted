@@ -692,6 +692,14 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
                         }
                       : undefined
                   }
+                  onOwnNote={(noteId) => {
+                    // Your own note's share link: open the note in your editor.
+                    restoredSharedRef.current = null;
+                    setSharedShortcode(null);
+                    useNotesStore.getState().setActiveNoteId(noteId);
+                    window.dispatchEvent(new Event("justnoted:show-notes"));
+                    if (window.location.pathname.startsWith("/n/")) router.replace("/");
+                  }}
                   onToggleSplit={() => setSharedSplitNoteId((v) => (v ? null : "pick"))}
                 />
               </div>

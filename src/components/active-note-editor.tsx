@@ -14,7 +14,9 @@ import { createClient } from "@/utils/supabase/client";
 import { sharingOperation } from "@/app/actions/sharing";
 import { saveCollabDoc } from "@/app/actions/collabActions";
 import { fetchCollabState } from "@/lib/collab-client";
-import { colorForUser } from "@/hooks/use-presence";
+import { colorForUser, usePresence } from "@/hooks/use-presence";
+import { PresenceStack } from "@/components/presence-stack";
+import { collabIdentity, type IdentityClient } from "@/lib/collab-identity";
 import { exportNote, EXPORT_FORMATS } from "@/utils/export-note";
 import { useNotesStore, useNotebooks, useNoteById } from "@/stores/notes-store";
 import { useAutoSave, type SaveAttempt } from "@/hooks/use-auto-save";
@@ -527,6 +529,10 @@ export function NoteEditor({
   // granted access) — drives the subtle teal "shared" tell on the owner's own
   // view. Derived from the same getUsers probe below, so no extra fetch.
   const [noteIsShared, setNoteIsShared] = useState(false);
+  // The owner announces themselves on a shared note's presence channel like
+  // its recipients do (shared-note-inline.tsx), so the others (web and app)
+  // see their avatar; and sees who else is in it.
+  const presence = usePresence(noteIsShared && isAuthenticated && note.source === "supabase" ? note.id : null);
   // Bumped when this note's sharing changes (via the justnoted:shares-changed
   // event) so the probe below re-runs and the editor switches into/out of live
   // collaboration without a reload (A1).
@@ -593,8 +599,9 @@ export function NoteEditor({
         if (!shouldCollab) { exitCollab(); return; }
         // Already collaborating on this note — nothing to switch.
         if (collabConfigRef.current && collabConfigRef.current.roomKey === note.id) return;
-        const supabase = createClient();
-        const { data: a } = await supabase.from("authors").select("username").eq("id", userId).single();
+        // The caret's name and colour come from the signed-in account: the
+        // `userId` prop is this browser's local id, not the account.
+        const me = await collabIdentity(createClient() as unknown as IdentityClient);
         if (cancelled || note.id !== prevNoteIdRef.current) return;
         // Flush pending local/cloud saves before switching a live note into
         // collab, so the ydoc seeds from the latest content (the editor's
@@ -612,7 +619,7 @@ export function NoteEditor({
         setCollabConfig({
           roomKey: nid,
           titleSync,
-          user: { name: (a as any)?.username || "Someone", color: colorForUser(userId) },
+          user: me ? { name: me.name, color: me.color } : { name: "Someone", color: colorForUser(userId) },
           load: () => fetchCollabState({ noteId: nid }),
           save: (state) => saveCollabDoc({ noteId: nid, state }).then((r) => r.state ?? null),
           // The text this note opened on: edits made since (in the plain editor
@@ -2039,6 +2046,7 @@ export function NoteEditor({
       <NoteActionBar
         isShared={noteIsShared}
         className="print:hidden hidden md:flex"
+        presence={noteIsShared && presence.length > 0 ? <PresenceStack users={presence} /> : undefined}
         left={
           <div className="flex items-center gap-2">
             <span className="px-1.5 py-0.5 rounded-[var(--radius-5)] bg-[var(--color-raised-soft)] text-label text-[var(--color-ink-4)]">

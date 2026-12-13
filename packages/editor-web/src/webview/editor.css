@@ -266,10 +266,19 @@ body { min-height: 100%; display: flex; flex-direction: column; }
 
 /* Collaboration carets (the web's design surface 05, src/app/globals.css):
    y-prosemirror draws a remote caret with the person's colour inline; the
-   flag with their name shows for 2 s after a move, then fades. */
+   flag with their name shows for 2 s after a move, then fades.
+   The caret is an inline span of zero net width (2px border, -1px margins), so
+   it spans the text's own height and moves nothing; the flag is absolute, out
+   of flow. A caret at a line's end is followed by ProseMirror's separator
+   image (prosemirror-view/style/prosemirror.css): without that sheet's rule
+   it took a line of its own and opened a gap under the line (0.5.9). */
+img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+}
 .ProseMirror-yjs-cursor {
-  position: absolute;
-  height: 1em;
+  position: relative;
   margin-left: -1px;
   margin-right: -1px;
   border-left: 2px solid;
@@ -280,9 +289,9 @@ body { min-height: 100%; display: flex; flex-direction: column; }
   pointer-events: none;
 }
 .ProseMirror-yjs-cursor > div {
-  position: relative;
-  top: -1.45em;
-  left: -1px;
+  position: absolute;
+  top: -1.7em;
+  left: -2px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 10px;
   font-weight: 600;
@@ -292,6 +301,7 @@ body { min-height: 100%; display: flex; flex-direction: column; }
   color: #04100f;
   white-space: nowrap;
   user-select: none;
+  pointer-events: none;
   animation: jn-caret-flag 0.3s ease 2s forwards;
 }
 @keyframes jn-caret-flag {

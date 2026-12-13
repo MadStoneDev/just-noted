@@ -20,8 +20,6 @@ export const SAMPLE = {
       inNotebook: true,
       tagged: false,
       content: [
-        "# Welcome to JustNoted",
-        "",
         "JustNoted is a calm place to write. Notes save as you type and sync to your other devices.",
         "",
         "## Organise",
@@ -112,8 +110,6 @@ export const SHOWCASE = {
       tags: ["travel"],
       ageMinutes: 90,
       content: [
-        "# Lisbon in May",
-        "",
         "Seven days, no rush. Mornings walking, afternoons slow.",
         "",
         "## Places",
@@ -202,8 +198,6 @@ export const SHOWCASE = {
     title: "Community garden plan",
     ageMinutes: 12,
     content: [
-      "# Community garden plan",
-      "",
       "## Beds",
       "",
       "- Bed 1: tomatoes and basil",

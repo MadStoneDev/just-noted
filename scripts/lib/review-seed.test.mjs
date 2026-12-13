@@ -88,6 +88,18 @@ function fakeSvc(users = []) {
   };
 }
 
+describe("sample notes", () => {
+  // The app and the web show the title above the body: a body that opens
+  // with the title as a heading shows it twice.
+  it("no note's body starts with its own title", () => {
+    const all = [...SAMPLE.notes, ...SHOWCASE.notes, SHOWCASE.shared];
+    for (const n of all) {
+      const first = n.content.split("\n").find((l) => l.trim() !== "") ?? "";
+      expect(first.replace(/^#+\s*/, "").trim(), n.title).not.toBe(n.title);
+    }
+  });
+});
+
 describe("seedReviewAccount", () => {
   it("creates the marked demo account with the sample content on the Draft plan", async () => {
     const svc = fakeSvc();
@@ -100,7 +112,7 @@ describe("seedReviewAccount", () => {
     expect(svc.tables.note_tags).toHaveLength(1);
     const contents = svc.tables.notes.map((n) => n.content);
     expect(contents.some((c) => /^- \[ \] /m.test(c) && /^- \[x\] /m.test(c))).toBe(true); // task list
-    expect(contents.some((c) => /^# /m.test(c) && /^## /m.test(c))).toBe(true); // headings
+    expect(contents.some((c) => /^## /m.test(c))).toBe(true); // headings
     expect(svc.tables.notes.every((n) => n.content_format === "markdown" && n.author === r.userId)).toBe(true);
     expect(svc.tables.notes.filter((n) => n.notebook_id === r.notebookId)).toHaveLength(1);
     expect(svc.tables.subscriptions).toHaveLength(0);

@@ -11,7 +11,8 @@ import {
 import { fetchCollabState } from "@/lib/collab-client";
 import { createClient } from "@/utils/supabase/client";
 import type { ContentFormat } from "@/types/combined-notes";
-import { usePresence, colorForUser } from "@/hooks/use-presence";
+import { usePresence } from "@/hooks/use-presence";
+import { collabIdentity, type IdentityClient } from "@/lib/collab-identity";
 import { SharedHistoryPanel } from "@/components/shared-history-panel";
 import { saveCollabDoc } from "@/app/actions/collabActions";
 import { decideEditorChange } from "@/utils/editor-save-decision";
@@ -35,6 +36,8 @@ interface SharedNoteInlineProps {
    * of showing "Can't access note".
    */
   onUnavailable?: () => void;
+  /** The viewer owns this note (their own share link): open it in their editor. */
+  onOwnNote?: (noteId: string) => void;
 }
 
 type SaveStatus = "idle" | "saving" | "saved" | "error";
@@ -46,9 +49,11 @@ type SaveStatus = "idle" | "saving" | "saved" | "error";
  * enforced server-side). Chrome is the shared <NoteView> (phase 1 of the merge);
  * this component owns the fetch, access gating, presence, collab and autosave.
  */
-export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, onUnavailable }: SharedNoteInlineProps) {
+export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, onUnavailable, onOwnNote }: SharedNoteInlineProps) {
   const onUnavailableRef = useRef(onUnavailable);
   onUnavailableRef.current = onUnavailable;
+  const onOwnNoteRef = useRef(onOwnNote);
+  onOwnNoteRef.current = onOwnNote;
   const [note, setNote] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -123,16 +128,9 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
     // so there's no reason to make the note wait behind two extra round-trips.
     void (async () => {
       try {
-        const { data: userData } = await supabase.auth.getUser();
-        if (!userData?.user) return;
-        const { data: a } = await supabase
-          .from("authors")
-          .select("username")
-          .eq("id", userData.user.id)
-          .single();
-        const username = (a as any)?.username ?? null;
-        if (!current()) return;
-        setMe({ name: username || "Someone", color: colorForUser(userData.user.id) });
+        const me = await collabIdentity(supabase as unknown as IdentityClient);
+        if (!me || !current()) return;
+        setMe({ name: me.name, color: me.color });
       } catch {}
     })();
 
@@ -173,6 +171,8 @@ export default function SharedNoteInline({ shortcode, onClose, onToggleSplit, on
         setSaveStatus("idle");
         setRequiresPassword(false);
         setError(null);
+      } else if (result.ownNoteId && onOwnNoteRef.current) {
+        onOwnNoteRef.current(result.ownNoteId);
       } else if (result.requiresPassword) {
         setRequiresPassword(true);
         if (pw) setPwError("Incorrect password");
