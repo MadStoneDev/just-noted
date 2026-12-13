@@ -27,12 +27,14 @@
 html, body {
   margin: 0;
   padding: 0;
-  height: 100%;
   background: var(--canvas);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }
+html { height: 100%; }
+/* The header, then the note filling the rest (tapping below the text focuses it). */
+body { min-height: 100%; display: flex; flex-direction: column; }
 
 /* The note fills the WebView (tapping below the text focuses it) without
    ever being taller than its content plus a small fixed margin. 100vh used to
@@ -40,7 +42,7 @@ html, body {
    keyboard resizes it, so scrolling down revealed a growing empty gap. */
 #editor {
   padding: 8px 20px var(--bottom-inset);
-  min-height: 100%;
+  flex: 1 0 auto;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -50,6 +52,72 @@ html, body {
   display: flex;
   flex-direction: column;
 }
+
+/* The top of the note (bridge.ts NoteHeader): it scrolls with the text; the
+   app's bar shows a small copy of the title once this one is out of sight. */
+#head { padding: 6px 20px 0; flex: none; }
+#head[hidden], #head [hidden] { display: none !important; }
+#banner {
+  background: var(--accentTint);
+  color: var(--accentText);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding: 8px 12px;
+  border-radius: 10px;
+  margin: 0 0 12px;
+}
+#banner > div + div { margin-top: 2px; }
+#title, #title-ro {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: var(--font-editor);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#title {
+  resize: none;
+  outline: none;
+  overflow: hidden;
+  caret-color: var(--accentText);
+  border-radius: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+#title::placeholder { color: var(--ink4); opacity: 0.6; }
+#title-ro.empty { color: var(--ink4); }
+#status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  margin-top: 6px;
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink4);
+}
+/* An 8px dot in a 44px touch target (the margins keep the line's layout). */
+#dot {
+  width: 44px;
+  height: 44px;
+  margin: -12px -16px -12px -18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+#dot > span { width: 8px; height: 8px; border-radius: 4px; background: var(--ink4); }
+#dot[data-tone="green"] > span { background: #3da35d; }
+#dot[data-tone="amber"] > span { background: var(--warn, #8a6608); }
+#dot[data-tone="grey"] > span { background: var(--ink4); }
 
 .milkdown, .milkdown .ProseMirror {
   outline: none !important;

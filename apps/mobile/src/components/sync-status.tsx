@@ -1,5 +1,6 @@
-// The note header's sync icon (account notes only) and the sheet it opens.
-// States, wording and colours: sync/sync-status.ts (the web's).
+// The sheet the note header's sync dot opens (account notes only), and the
+// one a live shared note's dot opens. States, wording and colours:
+// sync/sync-status.ts (the web's); the dot itself: editor/note-header.ts.
 import { useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import * as haptics from "@/lib/haptics";
@@ -26,60 +27,58 @@ function StatusIcon({ view, size, color }: { view: NoteSyncView; size: number; c
   }
 }
 
-export function SyncStatusButton({ note }: { note: CombinedNote }) {
+export function SyncSheet({ note, visible, onClose }: { note: CombinedNote; visible: boolean; onClose: () => void }) {
   const notes = useNotes();
   const theme = useTheme();
   const s = styles(theme);
-  const [open, setOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const view = notes.noteSync(note);
   if (!view) return null; // local notes never show it
   const color = toneColor(theme, view.tone);
 
   return (
-    <>
-      <Pressable
-        onPress={() => setOpen(true)}
-        accessibilityRole="button"
-        accessibilityLabel={`${view.label}. Sync status`}
-        hitSlop={8}
-        style={s.iconBtn}
-        testID="sync-status"
-      >
-        <StatusIcon view={view} size={20} color={color} />
-      </Pressable>
-      <BottomSheet visible={open} onClose={() => setOpen(false)} accessibilityLabel="Sync status">
-        <View style={s.headRow}>
-          <StatusIcon view={view} size={22} color={color} />
-          <Text style={[s.title, { color }]}>{view.title}</Text>
-        </View>
-        <Text style={s.body}>{view.body}</Text>
-        {view.canSyncNow ? (
-          <Pressable
-            disabled={syncing}
-            onPress={async () => {
-              setSyncing(true);
-              haptics.select();
-              try {
-                await notes.retrySync();
-              } finally {
-                setSyncing(false);
-              }
-            }}
-            style={({ pressed }) => [s.btn, pressed && { opacity: 0.85 }]}
-            accessibilityRole="button"
-          >
-            {syncing ? <ActivityIndicator color={theme.colors.accentOnFill} /> : <Text style={s.btnText}>Sync now</Text>}
-          </Pressable>
-        ) : null}
-      </BottomSheet>
-    </>
+    <BottomSheet visible={visible} onClose={onClose} accessibilityLabel="Sync status">
+      <View style={s.headRow}>
+        <StatusIcon view={view} size={22} color={color} />
+        <Text style={[s.title, { color }]}>{view.title}</Text>
+      </View>
+      <Text style={s.body}>{view.body}</Text>
+      {view.canSyncNow ? (
+        <Pressable
+          disabled={syncing}
+          onPress={async () => {
+            setSyncing(true);
+            haptics.select();
+            try {
+              await notes.retrySync();
+            } finally {
+              setSyncing(false);
+            }
+          }}
+          style={({ pressed }) => [s.btn, pressed && { opacity: 0.85 }]}
+          accessibilityRole="button"
+        >
+          {syncing ? <ActivityIndicator color={theme.colors.accentOnFill} /> : <Text style={s.btnText}>Sync now</Text>}
+        </Pressable>
+      ) : null}
+    </BottomSheet>
+  );
+}
+
+/** A live shared note's connection, in words (its dot's sheet). */
+export function LiveStatusSheet({ status, visible, onClose }: { status: { title: string; body: string } | null; visible: boolean; onClose: () => void }) {
+  const theme = useTheme();
+  const s = styles(theme);
+  return (
+    <BottomSheet visible={visible && !!status} onClose={onClose} accessibilityLabel="Sync status">
+      <Text style={[s.title, { color: theme.colors.ink, marginBottom: theme.space.sm }]}>{status?.title}</Text>
+      <Text style={s.body}>{status?.body}</Text>
+    </BottomSheet>
   );
 }
 
 const styles = ({ colors, space, type, radius }: Theme) =>
   StyleSheet.create({
-    iconBtn: { padding: space.sm },
     headRow: { flexDirection: "row", alignItems: "center", gap: space.sm, marginBottom: space.sm },
     title: { fontSize: type.title, fontWeight: "600" },
     body: { color: colors.ink2, fontSize: type.body, lineHeight: 22, marginBottom: space.lg },

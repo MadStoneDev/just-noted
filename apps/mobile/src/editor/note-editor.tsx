@@ -53,7 +53,7 @@ import { LinkPopover } from "./link-popover";
 import { onRestoreRequest, takeRestore } from "./restore-bus";
 import NetInfo from "@react-native-community/netinfo";
 import type { EditorCollab } from "@/collab/use-collab";
-import type { NoteViewState } from "@justnoted/editor-web/bridge";
+import type { NoteHeader, NoteViewState } from "@justnoted/editor-web/bridge";
 import { registerAnchors, registerHtmlExport } from "./html-bus";
 
 /** What the editor shows and where its edits go. */
@@ -104,6 +104,7 @@ function editorTheme(theme: Theme, bottomInset: number, reduceMotion: boolean): 
       accentFill: c.accentFill,
       accentTint: c.accentTint,
       warnTint: c.warnTint,
+      warn: c.warn,
     },
     fontSize: 18,
     bottomInset,
@@ -126,9 +127,24 @@ export const NoteEditor = forwardRef<
     onUserInput?: () => void;
     /** Someone else in the room renamed the note (live collaboration): show it; they save it. */
     onRemoteTitle?: (noteId: string, title: string) => void;
+    /** The top of the note (banner, large title, status line), drawn in the page so it scrolls with the text. */
+    header?: NoteHeader | null;
+    /** Renaming in the header's title: started, typed, done (save it). */
+    onTitleFocus?: (noteId: string) => void;
+    onTitleInput?: (noteId: string, title: string) => void;
+    onTitleDone?: (noteId: string, title: string) => void;
+    /** The header's sync dot was tapped. */
+    onStatusTap?: () => void;
+    /** The large title went out of sight under the bar (true), or came back. */
+    onTitleCollapsed?: (collapsed: boolean) => void;
   }
 >(
-  function NoteEditor({ note, focusOnOpen = false, onFocusChange, adapter: adapterProp, collab = null, onCollabStatus, onUserInput, onRemoteTitle }, ref) {
+  function NoteEditor(
+    { note, focusOnOpen = false, onFocusChange, adapter: adapterProp, collab = null, onCollabStatus, onUserInput, onRemoteTitle, header = null, ...headerEvents },
+    ref,
+  ) {
+    const headerEventsRef = useRef(headerEvents);
+    headerEventsRef.current = headerEvents;
     const onUserInputRef = useRef(onUserInput);
     onUserInputRef.current = onUserInput;
     const onRemoteTitleRef = useRef(onRemoteTitle);
@@ -456,6 +472,13 @@ export const NoteEditor = forwardRef<
       [webKey],
     );
 
+    // The top of the note: sent whenever it says something new (and to a new WebView).
+    const headerKey = JSON.stringify(header);
+    useEffect(() => {
+      if (ready) send({ type: "header", header });
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ready, headerKey, send]);
+
     // Restoring a version (History screen): through the editor, as an edit.
     const applyPendingRestore = useCallback(() => {
       const n = loadedNote.current;
@@ -587,6 +610,21 @@ export const NoteEditor = forwardRef<
             setCapsHint(m.show);
             if (m.show) capsTimer.current = setTimeout(() => setCapsHint(false), CAPS_HINT_MS);
             return;
+          case "titleFocus":
+            headerEventsRef.current.onTitleFocus?.(m.noteId);
+            return;
+          case "titleInput":
+            headerEventsRef.current.onTitleInput?.(m.noteId, m.title);
+            return;
+          case "titleDone":
+            headerEventsRef.current.onTitleDone?.(m.noteId, m.title);
+            return;
+          case "statusTap":
+            headerEventsRef.current.onStatusTap?.();
+            return;
+          case "titleCollapsed":
+            headerEventsRef.current.onTitleCollapsed?.(m.collapsed);
+            return;
           case "viewState": {
             const n = loadedNote.current;
             if (n && n.id === m.noteId) adapterRef.current.setViewState(n, m.view);
@@ -606,6 +644,7 @@ export const NoteEditor = forwardRef<
     const onRendererGone = useCallback(() => {
       crashedNoteId.current = loadedNote.current?.id ?? crashedNoteId.current;
       setReady(false);
+      headerEventsRef.current.onTitleCollapsed?.(false);
       setCrashing(false);
       setFocused(false);
       onFocusChange?.(false);

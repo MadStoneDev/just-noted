@@ -45,6 +45,13 @@ export function isCollaborative(r: { linkPermission?: string; users?: { role: st
 }
 
 const collabKey = (noteId: string) => `share:collab:${noteId}`;
+const sharedKey = (noteId: string) => `share:any:${noteId}`;
+
+/** Is the owner's note shared at all (people, or a link that's on)? The bar's people icon. */
+export function isShared(r: { linkPermission?: string; users?: unknown[] }): boolean {
+  return (r.users ?? []).length > 0 || (!!r.linkPermission && r.linkPermission !== "off");
+}
+const sharedListeners = new Set<(noteId: string) => void>();
 const ME_KEY = "me:author";
 
 export interface Me {
@@ -140,6 +147,11 @@ export function useCollabFor(
       if (!live || !r.ok) return;
       const on = isCollaborative(r);
       store.setMeta(collabKey(ownNoteId), on ? "1" : "0");
+      const any = isShared(r);
+      if ((store.getMeta(sharedKey(ownNoteId)) === "1") !== any) {
+        store.setMeta(sharedKey(ownNoteId), any ? "1" : "0");
+        for (const l of sharedListeners) l(ownNoteId);
+      }
       // No longer collaborative: its doc goes on the server too (collab-lifecycle).
       if (!on) forget(store, ownNoteId);
       setOwnCollab({ noteId: ownNoteId, on });
@@ -180,4 +192,25 @@ export function useCollabFor(
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomKey, host, userId, me?.handle, token, shared?.shortcode, priv]);
+}
+
+/**
+ * My account note is shared with someone (or by a link): remembered, so it
+ * shows offline too; useCollabFor's probe keeps it current.
+ */
+export function useOwnNoteShared(note: CombinedNote | null): boolean {
+  const notes = useNotes();
+  const store = notes.engineFor("supabase")?.store as MetaStore | undefined;
+  const id = note?.source === "supabase" ? note.id : null;
+  const read = () => !!(id && store && store.getMeta(sharedKey(id)) === "1");
+  const [shared, setShared] = useState(read);
+  useEffect(() => {
+    setShared(read());
+    if (!id) return;
+    const l = (changed: string) => changed === id && setShared(read());
+    sharedListeners.add(l);
+    return () => void sharedListeners.delete(l);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, store]);
+  return shared;
 }

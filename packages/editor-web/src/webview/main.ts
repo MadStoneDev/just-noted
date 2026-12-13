@@ -60,7 +60,7 @@ import { htmlToMarkdown } from "../html-to-markdown";
 import { computeActive, createFormatActions, type ActiveState } from "../format-commands";
 import { capsLockHint } from "../caps-hint";
 import { linkAtSelection, unlinkTr, updateLinkTr } from "../link-at-caret";
-import { BRIDGE_VERSION, type CollabConfig, type CaretLink, type NoteViewState, type EditorTheme, type FormatCommand, type FromEditor, type HScrollRect, type ToEditor } from "../bridge";
+import { BRIDGE_VERSION, type CollabConfig, type CaretLink, type NoteViewState, type EditorTheme, type FormatCommand, type FromEditor, type HScrollRect, type NoteHeader, type ToEditor } from "../bridge";
 
 declare global {
   interface Window {
@@ -740,6 +740,117 @@ window.addEventListener("scroll", () => {
   if (lastLink !== "" && lastLink !== "null") reportLink();
 }, { passive: true });
 
+// ── The top of the note: banner, title, status line (bridge.ts NoteHeader) ──
+// In the page, so it scrolls with the text exactly; the app's bar fades in a
+// small copy of the title once this one has gone under it (titleCollapsed).
+const headEl = document.getElementById("head") as HTMLElement;
+const bannerEl = document.getElementById("banner") as HTMLElement;
+const titleEl = document.getElementById("title") as HTMLTextAreaElement;
+const titleRoEl = document.getElementById("title-ro") as HTMLElement;
+const statusEl = document.getElementById("status") as HTMLElement;
+const dotEl = document.getElementById("dot") as HTMLButtonElement;
+const statusTextEl = document.getElementById("status-text") as HTMLElement;
+let header: NoteHeader | null = null;
+/** The note the title field is renaming (its edits and its "done" go to this one). */
+let titleNoteId = "";
+
+function sizeTitle(): void {
+  if (titleEl.hidden) return;
+  titleEl.style.height = "auto";
+  titleEl.style.height = `${titleEl.scrollHeight}px`;
+}
+
+function setHeader(h: NoteHeader | null): void {
+  // Another note while renaming this one: finish the rename first (blur → titleDone).
+  if (document.activeElement === titleEl && (!h || !h.editable || h.noteId !== titleNoteId)) titleEl.blur();
+  header = h;
+  headEl.hidden = !h;
+  if (h) {
+    bannerEl.hidden = h.banner.length === 0;
+    bannerEl.replaceChildren(
+      ...h.banner.map((line) => {
+        const d = document.createElement("div");
+        d.textContent = line;
+        return d;
+      }),
+    );
+    titleEl.hidden = !h.editable;
+    titleRoEl.hidden = h.editable;
+    if (h.editable) {
+      // Never under the person's fingers: the field is theirs while it has the focus.
+      if (document.activeElement !== titleEl && titleEl.value !== h.title) titleEl.value = h.title;
+      titleNoteId = h.noteId;
+      titleEl.placeholder = h.placeholder;
+    } else {
+      titleRoEl.textContent = h.title || h.placeholder;
+      titleRoEl.classList.toggle("empty", !h.title);
+    }
+    statusEl.hidden = !h.status;
+    if (h.status) {
+      statusTextEl.textContent = h.status.text;
+      dotEl.hidden = !h.status.dot;
+      if (h.status.dot) {
+        dotEl.dataset.tone = h.status.dot;
+        dotEl.setAttribute("aria-label", h.status.dotLabel);
+      }
+    }
+  }
+  sizeTitle();
+  checkCollapsed();
+}
+
+titleEl.addEventListener("focus", () => {
+  if (titleNoteId) post({ type: "titleFocus", noteId: titleNoteId });
+});
+titleEl.addEventListener("input", () => {
+  // One line of text, however it wraps (a pasted newline becomes a space).
+  if (/[\r\n]/.test(titleEl.value)) {
+    const at = titleEl.selectionStart;
+    titleEl.value = titleEl.value.replace(/\r?\n|\r/g, " ");
+    titleEl.setSelectionRange(at, at);
+  }
+  sizeTitle();
+  if (titleNoteId) post({ type: "titleInput", noteId: titleNoteId, title: titleEl.value });
+});
+titleEl.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    titleEl.blur();
+  }
+});
+titleEl.addEventListener("blur", () => {
+  if (titleNoteId) post({ type: "titleDone", noteId: titleNoteId, title: titleEl.value });
+});
+dotEl.addEventListener("click", () => {
+  if (header) post({ type: "statusTap", noteId: header.noteId });
+});
+
+let collapsed = false;
+let collapseQueued = false;
+function checkCollapsed(): void {
+  collapseQueued = false;
+  const el = !header ? null : header.editable ? titleEl : titleRoEl;
+  const now = !!el && el.getBoundingClientRect().bottom <= 0;
+  if (now === collapsed) return;
+  collapsed = now;
+  post({ type: "titleCollapsed", collapsed: now });
+}
+function scheduleCollapsed(): void {
+  if (collapseQueued) return;
+  collapseQueued = true;
+  requestAnimationFrame(checkCollapsed);
+}
+window.addEventListener("scroll", scheduleCollapsed, { passive: true });
+window.addEventListener("resize", () => {
+  sizeTitle();
+  scheduleCollapsed();
+});
+// Fonts settling change the title's height.
+void document.fonts?.ready.then(() => {
+  sizeTitle();
+  scheduleCollapsed();
+});
+
 function receive(raw: ToEditor | string): void {
   let msg: ToEditor;
   try {
@@ -753,6 +864,9 @@ function receive(raw: ToEditor | string): void {
       return;
     case "theme":
       applyTheme(msg.theme);
+      return;
+    case "header":
+      setHeader(msg.header);
       return;
     case "command":
       if (msg.noteId === noteId) runCommand(msg.command);

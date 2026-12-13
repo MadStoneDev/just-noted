@@ -14,7 +14,7 @@
 import type { ActiveState } from "./active-state";
 
 /** Bump when a message changes shape. The app refuses a bundle with another version. */
-export const BRIDGE_VERSION = 6;
+export const BRIDGE_VERSION = 7;
 
 export interface EditorTheme {
   scheme: "light" | "dark";
@@ -32,6 +32,8 @@ export interface EditorTheme {
     accentFill: string;
     accentTint: string;
     warnTint: string;
+    /** The sync dot's amber (optional: older apps don't send it). */
+    warn?: string;
   };
   /** Body text size in px (the web's default is 18). */
   fontSize: number;
@@ -39,6 +41,27 @@ export interface EditorTheme {
   bottomInset: number;
   /** The OS's reduce-motion setting: no tick / strike / swipe animations. */
   reduceMotion?: boolean;
+}
+
+/**
+ * The top of the note, drawn in the page above the text so it scrolls with
+ * it: the shared banner, the title (large; editable for my own notes) and
+ * the status line ("Synced · edited just now", with the sync dot). The app's
+ * bar shows a small copy of the title once this one has scrolled under it
+ * (`titleCollapsed`).
+ */
+export interface NoteHeader {
+  /** The note the header is for (echoed in `titleInput` / `titleDone`). */
+  noteId: string;
+  title: string;
+  /** Renaming allowed here (my own note). */
+  editable: boolean;
+  /** Shown when the title is empty. */
+  placeholder: string;
+  /** The shared banner's lines (empty: no banner). */
+  banner: string[];
+  /** The status line; dot null: none (a local note). */
+  status: { text: string; dot: "green" | "grey" | "amber" | null; dotLabel: string } | null;
 }
 
 /** A horizontally scrollable region (wide table, code block), in WebView viewport px. */
@@ -137,6 +160,8 @@ export type ToEditor =
   | { type: "captureAnchor"; noteId: string; requestId: string }
   /** Chat: select and scroll to a quote (answered with `anchorShown`). */
   | { type: "showAnchor"; noteId: string; requestId: string; anchor: ChatAnchor }
+  /** The top of the note (null: none, e.g. nothing open). */
+  | { type: "header"; header: NoteHeader | null }
   /** Live collaboration: this person renamed the note (sent as they type). */
   | { type: "title"; noteId: string; title: string }
   | { type: "command"; noteId: string; command: FormatCommand }
@@ -212,6 +237,16 @@ export type FromEditor =
   | { type: "capsHint"; show: boolean }
   /** Scroll or caret moved (debounced): kept so the note reopens where it was. */
   | { type: "viewState"; noteId: string; view: NoteViewState }
+  /** The person is renaming the note (the header's title, as they type). */
+  | { type: "titleInput"; noteId: string; title: string }
+  /** The title field got the focus (renaming starts). */
+  | { type: "titleFocus"; noteId: string }
+  /** Renaming ended (Done, or the field lost the focus): save it. */
+  | { type: "titleDone"; noteId: string; title: string }
+  /** The header's sync dot was tapped: the app opens its sync sheet. */
+  | { type: "statusTap"; noteId: string }
+  /** The large title has scrolled fully out of sight (true), or back (false). */
+  | { type: "titleCollapsed"; collapsed: boolean }
   | { type: "error"; message: string };
 
 const FROM_TYPES = new Set([
@@ -236,6 +271,11 @@ const FROM_TYPES = new Set([
   "html",
   "anchor",
   "anchorShown",
+  "titleInput",
+  "titleFocus",
+  "titleDone",
+  "statusTap",
+  "titleCollapsed",
   "error",
 ]);
 

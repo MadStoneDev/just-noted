@@ -713,3 +713,69 @@ test("exportHtml: the note as HTML for PDF and print (only for the open note)", 
   expect(a.html).toContain('data-checked="true"');
   expect(b).toEqual({ type: "html", noteId: "other", requestId: "h2", html: null });
 });
+
+// ── The top of the note (bridge.ts NoteHeader) ─────────────────────────────
+const HEADER = {
+  noteId: "n1",
+  title: "A long note",
+  editable: true,
+  placeholder: "Untitled",
+  banner: [],
+  status: { text: "Synced · edited just now", dot: "green", dotLabel: "Synced. Sync status" },
+};
+
+test("header: renaming reports focus, input and done; it scrolls with the note and says when the title is out of sight", async ({ page }) => {
+  await open(page);
+  await loadNote(page, Array.from({ length: 80 }, (_, i) => `Line ${i}`).join("\n\n"));
+  await send(page, { type: "header", header: HEADER });
+  const title = page.locator("#title");
+  await expect(title).toHaveValue("A long note");
+  await expect(page.getByRole("button", { name: "Synced. Sync status" })).toBeVisible();
+  const box = await page.getByRole("button", { name: "Synced. Sync status" }).boundingBox();
+  expect(box!.width).toBeGreaterThanOrEqual(44);
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+
+  await title.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await page.keyboard.press("Enter");
+  const all = await msgs(page);
+  expect(all.some((m) => m.type === "titleFocus" && m.noteId === "n1")).toBe(true);
+  expect(all.filter((m) => m.type === "titleInput").at(-1)).toEqual({ type: "titleInput", noteId: "n1", title: "A long note!" });
+  expect(all.filter((m) => m.type === "titleDone").at(-1)).toEqual({ type: "titleDone", noteId: "n1", title: "A long note!" });
+  // Renaming is not an edit of the note.
+  expect(all.filter((m) => m.type === "inputSeen" || m.type === "change")).toEqual([]);
+
+  await page.evaluate(() => window.scrollTo(0, 400));
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "titleCollapsed").at(-1)?.collapsed).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(async () => (await msgs(page)).filter((m) => m.type === "titleCollapsed").at(-1)?.collapsed).toBe(false);
+
+  await page.getByRole("button", { name: "Synced. Sync status" }).click();
+  await expect.poll(async () => (await msgs(page)).some((m) => m.type === "statusTap")).toBe(true);
+});
+
+test("header: a shared note's title is read-only text; the banner shows; a local note has no dot", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "Hello");
+  await send(page, { type: "header", header: { ...HEADER, editable: false, title: "Theirs", banner: ["Shared by @ann · Can view"], status: { text: "edited 2h ago", dot: null, dotLabel: "" } } });
+  await expect(page.locator("#title")).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Theirs" })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Shared by @ann · Can view");
+  await expect(page.locator("#dot")).toBeHidden();
+  await send(page, { type: "header", header: null });
+  await expect(page.locator("#head")).toBeHidden();
+});
+
+test("header: a remote rename never overwrites the title while it's being typed in", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "Hello");
+  await send(page, { type: "header", header: HEADER });
+  await page.locator("#title").click();
+  await page.keyboard.type("x");
+  await send(page, { type: "header", header: { ...HEADER, title: "Someone else's" } });
+  await expect(page.locator("#title")).not.toHaveValue("Someone else's");
+  await page.keyboard.press("Enter");
+  await send(page, { type: "header", header: { ...HEADER, title: "Someone else's" } });
+  await expect(page.locator("#title")).toHaveValue("Someone else's");
+});
