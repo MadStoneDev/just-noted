@@ -1,6 +1,6 @@
 {
   "name": "@justnoted/mobile",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "main": "expo-router/entry",
   "dependencies": {
     "@justnoted/api-client": "*",
