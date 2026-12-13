@@ -8,6 +8,7 @@ adds a heading here; each APK build adds its line.
 ## 0.5.8 (2026-12-13)
 
 - Note screen: one action bar at the top. The note's title is large and scrolls with the note (with the shared banner and a "Synced · edited just now" line); once it scrolls away, a small title fades into the bar. Shared notes show a people icon (aqua if you can edit, grey if view-only) that opens the share details. Sync is a small dot (green synced, grey waiting, amber problem) that opens the sync sheet; Pin is in the ··· menu.
+- Android build 14 (prod) from 25f60df, 2026-12-13: APK and App Bundle.
 
 ## 0.5.7 (2026-12-12)
 
