@@ -8,6 +8,7 @@ adds a heading here; each APK build adds its line.
 ## 0.5.9 (2026-12-14)
 
 - Shared notes: someone else's live cursor sits on the text and no longer opens a gap between lines; a note's owner editing on the website now shows with their avatar and their own name and colour on their cursor.
+- Android build 15 (prod) from 204c2ed, 2026-12-14: APK and App Bundle.
 
 ## 0.5.8 (2026-12-13)
 
