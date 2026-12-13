@@ -5,6 +5,10 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.10 (2026-12-14)
+
+- Notes lists: the preview under each title keeps headings, list items and paragraphs apart (separated by a dot) and no longer repeats a note's title when its text starts with it as a heading.
+
 ## 0.5.9 (2026-12-14)
 
 - Shared notes: someone else's live cursor sits on the text and no longer opens a gap between lines; a note's owner editing on the website now shows with their avatar and their own name and colour on their cursor.
