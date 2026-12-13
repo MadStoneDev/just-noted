@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { DEMO_MARK, SAMPLE, SHOWCASE, seedReviewAccount, seedShowcase } from "./review-seed.mjs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEMO_MARK, SAMPLE, SHOWCASE, maskEmail, pickReviewAccounts, seedReviewAccount, seedShowcase } from "./review-seed.mjs";
 
 // In-memory stand-in for the service-role client: enough of auth.admin and
 // the PostgREST builder for the seed (eq / in filters, insert().select()).
@@ -97,6 +101,35 @@ describe("sample notes", () => {
       const first = n.content.split("\n").find((l) => l.trim() !== "") ?? "";
       expect(first.replace(/^#+\s*/, "").trim(), n.title).not.toBe(n.title);
     }
+  });
+});
+
+describe("--review-accounts", () => {
+  it("picks the +partner address and the same address without it", () => {
+    expect(pickReviewAccounts(" Rev@x.test , other@y.test, rev+partner@x.test ")).toEqual({ main: "rev@x.test", partner: "rev+partner@x.test" });
+    expect(pickReviewAccounts("rev+partner@x.test, else@x.test")).toBeNull();
+    expect(pickReviewAccounts("")).toBeNull();
+  });
+
+  it("masks addresses", () => {
+    expect(maskEmail("review@justnoted.app")).toBe("re…@justnoted.app");
+    expect(maskEmail("review+partner@justnoted.app")).toBe("re…+partner@justnoted.app");
+  });
+
+  it("the script's dry run takes both from the env file and prints neither in full", () => {
+    const dir = mkdtempSync(join(tmpdir(), "seed-"));
+    const env = join(dir, ".env");
+    writeFileSync(env, "NEXT_PUBLIC_SUPABASE_URL=https://db.example.test\r\nSUPABASE_SERVICE_ROLE_KEY=not-a-real-key\r\nREVIEW_LOGIN_EMAILS=secretname@x.test,secretname+partner@x.test\r\n");
+    const out = execFileSync(process.execPath, ["scripts/seed-review-account.mjs", "--showcase", "--review-accounts", "--env-file", env], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH },
+    });
+    expect(out).toContain("Supabase: db.example.test");
+    expect(out).toContain("Account:  se…@x.test");
+    expect(out).toContain("Partner:  se…+partner@x.test");
+    expect(out).toContain("Dry run.");
+    expect(out).not.toContain("secretname");
+    expect(out).not.toContain("not-a-real-key");
   });
 });
 

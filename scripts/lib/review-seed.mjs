@@ -223,6 +223,29 @@ function check(res, what) {
   return res.data;
 }
 
+/**
+ * The two showcase accounts from REVIEW_LOGIN_EMAILS (comma-separated): the
+ * partner is the "+partner" address, the main account the same address
+ * without it. Null unless both are listed.
+ */
+export function pickReviewAccounts(list) {
+  const emails = String(list || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const partner = emails.find((e) => /\+partner@/.test(e));
+  if (!partner) return null;
+  const main = partner.replace("+partner@", "@");
+  return emails.includes(main) ? { main, partner } : null;
+}
+
+/** An address as the seed prints it: "re…@justnoted.app" (the review addresses are kept out of logs). */
+export function maskEmail(email) {
+  const [local, domain] = String(email).split("@");
+  if (!domain) return "…";
+  return `${local.slice(0, 2)}…${local.includes("+partner") ? "+partner" : ""}@${domain}`;
+}
+
 const MISSING_TABLE = new Set(["42P01", "PGRST205"]);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

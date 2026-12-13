@@ -61,6 +61,13 @@ the partner's shared note stays until the next `--showcase` run.
 Both addresses must be in `REVIEW_LOGIN_EMAILS` to sign in to them with the
 review code (the partner signs in on the web, for the live cursor).
 
+Without typing either address (both come from `REVIEW_LOGIN_EMAILS`: the
+`+partner` one and the same address without it), and with every address it
+prints masked:
+
+    node scripts/seed-review-account.mjs --showcase --review-accounts          # dry run
+    node scripts/seed-review-account.mjs --showcase --review-accounts --yes
+
 ### Capturing the Android screenshots
 
 Emulator: the `jn_store_pixel7` AVD (Pixel 7, 1080×2400, Android 15). Light
@@ -101,12 +108,11 @@ Captured 2026-12-13 from 0.5.8 build 14 (`docs/store/screenshots/android/`, 1080
 - Shared note: the partner signs in on the web with a session from
   `POST /api/auth/review-sign-in` (the review code; no admin key), set as the
   `@supabase/ssr` cookie in a headless browser, and opens the note there
-  (their caret shows in the app). The web's owner editor doesn't join the
-  note's presence channel (only the recipient view, `shared-note-inline.tsx`,
-  does), so for the avatar the partner's own session also joins
-  `presence:<noteId>` (private) from Node with supabase-js, as the web
-  recipient view does. The caret's name tag reads "Someone" for a web owner:
-  capture after it fades.
+  (their caret shows in the app). From the web build of 0.5.9 on (once it is
+  deployed from main) the owner's editor joins the note's presence itself and
+  its caret carries the partner's name and colour: no presence script, and
+  the name tag can be captured. Before that deploy, the 0.5.8 captures joined
+  `presence:<noteId>` from Node and waited for the "Someone" tag to fade.
 
 ## Reviewer instructions (paste into the stores)
 

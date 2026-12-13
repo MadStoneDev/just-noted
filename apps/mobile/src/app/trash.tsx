@@ -1,7 +1,8 @@
 // Trash (accounts): the server's trashed notes, restore or delete for good.
 // Retention as on the web: notes past the account's window are already
 // hidden by the server; each row counts down the days it has left.
-import { formatWhen, notePreview } from "@justnoted/core";
+import { formatWhen } from "@justnoted/core";
+import { listPreview } from "../lib/list-preview";
 import type { TrashedNote } from "@justnoted/api-client";
 import { trashCountdownLabel, trashCountdownTone, trashDaysLeft, trashSummary } from "@/lib/trash";
 import { useCallback, useEffect, useState } from "react";
@@ -70,7 +71,7 @@ export default function Trash() {
             {item.title || "Untitled"}
           </Text>
           <Text style={s.preview} numberOfLines={2}>
-            {notePreview(item.content, { format: item.contentFormat, maxLength: 140 }) || " "}
+            {listPreview(item, 140) || " "}
           </Text>
           <View style={s.metaRow}>
             <Text style={s.meta}>Deleted {item.deletedAt ? formatWhen(item.deletedAt) : ""}</Text>

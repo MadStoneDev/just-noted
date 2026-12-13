@@ -15,12 +15,12 @@ import {
   isPrivateNotebook,
   wordsIn,
   notebookStats,
-  notePreview,
   notesCountLabel,
   SHOW_PRIVATE_NOTEBOOKS_KEY,
   type CombinedNote,
   type Notebook,
 } from "@justnoted/core";
+import { listPreview } from "../lib/list-preview";
 import { IconChartBar, IconLock, IconPin } from "@/components/icons";
 import * as haptics from "@/lib/haptics";
 import { router, Stack, usePreventRemove } from "expo-router";
@@ -342,7 +342,7 @@ function NoteCard({ note, onPress }: { note: CombinedNote; onPress: () => void }
         </Text>
       </View>
       <Text style={s.preview} numberOfLines={4}>
-        {notePreview(note.content, { format: note.contentFormat, maxLength: 200 }) || " "}
+        {listPreview(note, 200) || " "}
       </Text>
       {tags.length ? (
         <View style={s.tags}>

@@ -7,12 +7,12 @@ import {
   formatWhen,
   isPrivateNotebook,
   notebookDotColour,
-  notePreview,
   notesCountLabel,
   SHOW_PRIVATE_NOTEBOOKS_KEY,
   type CombinedNote,
   type Notebook,
 } from "@justnoted/core";
+import { listPreview } from "../lib/list-preview";
 import {
   IconChevronDown,
   IconChevronRight,
@@ -383,7 +383,7 @@ export function NotesPanel({
                 </Text>
               </View>
               <Text style={s.preview} numberOfLines={2}>
-                {notePreview(item.content, { format: item.contentFormat, maxLength: 160 }) || " "}
+                {listPreview(item, 160) || " "}
               </Text>
               <View style={s.metaRow}>
                 <Text style={s.meta}>{formatWhen(item.updatedAt)}</Text>

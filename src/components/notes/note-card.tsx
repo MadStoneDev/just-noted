@@ -26,8 +26,8 @@ export function relativeTime(timestamp: number): string {
   return formatWhen(timestamp);
 }
 
-export function getNotePreview(content: string, maxLength = 60, format?: ContentFormat): string {
-  return notePreview(content, { format, maxLength });
+export function getNotePreview(content: string, maxLength = 60, format?: ContentFormat, title?: string | null): string {
+  return notePreview(content, { format, maxLength, title });
 }
 
 interface NoteCardProps {
@@ -103,7 +103,7 @@ function NoteCard({
           </span>
         ))}
       <p className="text-[13.5px] md:text-meta text-[var(--color-ink-5)] truncate mt-0.5 leading-relaxed">
-        {getNotePreview(note.content, 60, note.contentFormat) || "Empty note"}
+        {getNotePreview(note.content, 60, note.contentFormat, note.title) || "Empty note"}
       </p>
       <div className="flex items-center gap-1.5 mt-1">
         {onStorageInfo ? (

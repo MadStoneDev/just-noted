@@ -59,7 +59,7 @@ test.describe("notebooks panel and excerpts (web)", () => {
     await expect(page.getByRole("heading", { name: "All Notes" }).first()).toBeVisible();
     const card = page.locator(`[data-note-card="${ids.note}"]`);
     await expect(card).toBeVisible();
-    await expect(card).toContainText("Bold start, _escaped_ and a link a task code & more");
+    await expect(card).toContainText("Bold start, _escaped_ and a link · a task · code & more");
     const text = await card.innerText();
     expect(text).not.toMatch(/\*\*|\\|&nbsp;|&amp;|\[ \]|`/);
   });

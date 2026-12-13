@@ -25,3 +25,5 @@ export function seedShowcase(
   partnerEmail: string,
   opts?: { adopt?: boolean; log?: (m: string) => void },
 ): Promise<{ userId: string; partnerId: string; created: boolean; noteIds: string[]; sharedNoteId: string; shortcode: string }>;
+export function pickReviewAccounts(list: string | undefined | null): { main: string; partner: string } | null;
+export function maskEmail(email: string): string;
