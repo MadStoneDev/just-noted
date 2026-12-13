@@ -74,7 +74,7 @@ Capture: `adb exec-out screencap -p > docs/store/screenshots/android/<name>-<lig
    signed in on the web and has the same note open (their cursor shows);
    search with a tag filter; Settings › Plan.
 
-Captured 2026-12-12 from 0.5.6 (`docs/store/screenshots/android/`, 1080×2400):
+Captured 2026-12-13 from 0.5.8 build 14 (`docs/store/screenshots/android/`, 1080×2400; first set 2026-12-12 from 0.5.6):
 `1-notes-list`, `2-editor-formatting`, `3-notebooks-grid`, `4a-shared-note`,
 `4b-shared-chat` (on a phone the chat is a full screen of its own),
 `5-search-filter` ("walk" with the travel tag), `6-settings-plan`. Notes:
@@ -82,14 +82,31 @@ Captured 2026-12-12 from 0.5.6 (`docs/store/screenshots/android/`, 1080×2400):
 - Status bar: Android's demo mode (`sysui_demo_allowed`, then the
   `com.android.systemui.demo` broadcasts: clock 09:41, full battery and signal,
   no notifications). The app's own UI is untouched.
-- Editor: the emulator exposes a PS/2 keyboard, so Gboard shows only a floating
-  toolbar over the text. Disable it for that shot (`adb shell ime disable …`;
-  enable it again after): the note shows its cursor and the formatting bar.
+- Editor (taken scrolled to the top, so the large title shows): the emulator
+  exposes a PS/2 keyboard, so Gboard shows only a floating toolbar over the
+  text. For that shot clear the keyboards (`settings put secure
+  enabled_input_methods '""'` and `default_input_method '""'`; `ime disable`
+  alone makes Android fall back to Gboard or voice input) and turn the spell
+  checker off (`spell_checker_enabled 0`; reopen the note to drop old
+  squiggles). Save the three settings first and put them back after. Tap the
+  caret in, then swipe down to the top: the note shows its cursor and the
+  formatting bar. The caret blinks: take a few frames and keep one with it.
+- Notes list and search: the drawer's second stage (swipe right) shows the
+  rail; the search shot uses the first stage (panel only).
 - Open a full-screen sheet (the chat) in the mode being captured: a Modal
   copies the status bar style when it opens, so switching light/dark with it
   open leaves dark icons on black.
 - Settings' main page shows the account's address: don't capture it.
 - The Sign in screen's Cloudflare check needs a person to tick it.
+- Shared note: the partner signs in on the web with a session from
+  `POST /api/auth/review-sign-in` (the review code; no admin key), set as the
+  `@supabase/ssr` cookie in a headless browser, and opens the note there
+  (their caret shows in the app). The web's owner editor doesn't join the
+  note's presence channel (only the recipient view, `shared-note-inline.tsx`,
+  does), so for the avatar the partner's own session also joins
+  `presence:<noteId>` (private) from Node with supabase-js, as the web
+  recipient view does. The caret's name tag reads "Someone" for a web owner:
+  capture after it fades.
 
 ## Reviewer instructions (paste into the stores)
 
