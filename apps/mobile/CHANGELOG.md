@@ -9,6 +9,7 @@ adds a heading here; each APK build adds its line.
 
 - Notes ending in a list no longer save a stray empty line ("&nbsp;") after it; notes already saved that way are cleaned up when they open. Empty lines typed mid-note are kept.
 - iPhone and iPad: Enter at the end of a list item adds a new item (bullets, numbers and tasks), and Enter on an empty item ends the list, as on Android.
+- Android build 17 (prod) from 4b80f78, 2026-12-14: APK and App Bundle.
 
 ## 0.5.10 (2026-12-14)
 
