@@ -100,7 +100,14 @@ async function typeAtEnd(page: Page, s: string) {
 // The page is served from a made-up origin; Chromium's local-network checks
 // would stop it reaching the loopback Supabase (the app's WebView talks to
 // the public production host, which isn't affected).
-test.use({ launchOptions: { args: ["--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights"] } });
+// Chromium flags: WebKit refuses to launch with them, and has no such checks.
+test.use({
+  launchOptions: [
+    async ({ browserName }, use) =>
+      use(browserName === "chromium" ? { args: ["--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights"] } : {}),
+    { scope: "worker" },
+  ],
+});
 
 test.describe("live collaboration", () => {
   test.beforeAll(async () => {

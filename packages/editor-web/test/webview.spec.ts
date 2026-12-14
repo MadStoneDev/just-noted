@@ -179,8 +179,13 @@ test("C9: a mouse click on the checkbox ticks it too (the web's path)", async ({
 // 0.5.7: ticking a box scrolled the note back to the caret (Android). A tap
 // on a focused editor makes the WebView ask for the keyboard, and that
 // scrolls the caret into view. Desktop Chromium has no soft keyboard, so these
-// check each part of the fix with real touch input (CDP).
+// check each part of the fix with real touch input (CDP). WebKit (iOS) has no
+// CDP: there the tap is Playwright's touchscreen tap, WebKit's own tap input.
 async function realTap(page: Page, x: number, y: number) {
+  if (page.context().browser()?.browserType().name() !== "chromium") {
+    await page.touchscreen.tap(x, y);
+    return;
+  }
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
   await page.waitForTimeout(30);
@@ -272,6 +277,10 @@ async function realSwipe(
   const x0 = box.x + Math.min(box.width * 0.6, box.width - 4);
   const y0 = box.y + box.height / 2;
   const steps = opts.steps ?? 12;
+  if (page.context().browser()?.browserType().name() !== "chromium") {
+    await touchEventSwipe(page, x0, y0, dx, opts.dy ?? 0, steps, opts.check);
+    return;
+  }
   const cdp = await page.context().newCDPSession(page);
   const at = (i: number) => [{ x: x0 + (dx * i) / steps, y: y0 + ((opts.dy ?? 0) * i) / steps, id: 1 }];
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
@@ -282,6 +291,48 @@ async function realSwipe(
   await opts.check?.();
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await cdp.detach();
+}
+/**
+ * WebKit (iOS) stand-in for realSwipe: Playwright has no touch-move input for
+ * WebKit (only a tap), so the swipe is touch events dispatched in the page, as
+ * WebKit delivers a real one: every move and the end go to the element the
+ * touch started on, even after it has left the document. What this can't
+ * show is the browser's own gesture choice (touch-action, scrolling).
+ */
+async function touchEventSwipe(
+  page: Page,
+  x0: number,
+  y0: number,
+  dx: number,
+  dy: number,
+  steps: number,
+  check?: () => Promise<void>,
+) {
+  const send = (type: string, x: number, y: number) =>
+    page.evaluate(
+      ([type, x, y]) => {
+        const w = window as any;
+        if (type === "touchstart") w.__swipeTarget = document.elementFromPoint(x as number, y as number);
+        const target = w.__swipeTarget as Element;
+        // Playwright's Linux WebKit won't construct Touch / TouchEvent ("Illegal
+        // constructor"), so the event is built by hand with what a real one carries.
+        const touch = { identifier: 1, target, clientX: x as number, clientY: y as number, pageX: (x as number) + scrollX, pageY: (y as number) + scrollY };
+        const active = type === "touchend" ? [] : [touch];
+        const ev = new Event(type as string, { bubbles: true, cancelable: true, composed: true });
+        for (const [k, v] of [["touches", active], ["targetTouches", active], ["changedTouches", [touch]]] as const) {
+          Object.defineProperty(ev, k, { value: v });
+        }
+        target.dispatchEvent(ev);
+      },
+      [type, x, y] as const,
+    );
+  await send("touchstart", x0, y0);
+  for (let i = 1; i <= steps; i++) {
+    await send("touchmove", x0 + (dx * i) / steps, y0 + (dy * i) / steps);
+    await page.waitForTimeout(16);
+  }
+  await check?.();
+  await send("touchend", x0 + dx, y0 + dy);
 }
 const checked = (page: Page, nth = 0) =>
   page.evaluate((i) => document.querySelectorAll("li[data-item-type='task']")[i]?.getAttribute("data-checked"), nth);

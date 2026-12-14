@@ -41,7 +41,14 @@ async function loadCollab(page: Page, noteId: string, markdown: string, name: st
   }), { noteId, markdown, name, url: URL_, anon: ANON });
   await expect.poll(async () => (await page.evaluate(() => (window as any).__msgs as any[])).some((m) => m.type === "collabState" && m.noteId === noteId && m.state === "ready"), { timeout: 15_000 }).toBe(true);
 }
-test.use({ launchOptions: { args: ["--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights"] } });
+// Chromium flags: WebKit refuses to launch with them, and has no such checks.
+test.use({
+  launchOptions: [
+    async ({ browserName }, use) =>
+      use(browserName === "chromium" ? { args: ["--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights"] } : {}),
+    { scope: "worker" },
+  ],
+});
 
 const tops = (page: Page) =>
   page.evaluate(() => Array.from(document.querySelectorAll(".ProseMirror li, .ProseMirror p")).map((e) => Math.round(e.getBoundingClientRect().top)));
@@ -55,6 +62,11 @@ const caretAndText = (page: Page) =>
     const b = c.getBoundingClientRect();
     return { caret: [Math.round(b.top), Math.round(b.bottom)], text: [Math.round(t.top), Math.round(t.bottom)] };
   });
+// Where `s` ends: the left edge of its LAST character. Not the first: the
+// caret splits the text node right before `s`, and WebKit reports a range
+// that starts a text node with different rounding (96 vs 97 here) though the
+// glyphs don't move a pixel (checked by screenshot). A range inside the run
+// is measured the same way before and after.
 const rightOf = (page: Page, s: string) =>
   page.evaluate((s) => {
     const walker = document.createTreeWalker(document.querySelector(".ProseMirror")!, NodeFilter.SHOW_TEXT);
@@ -62,7 +74,7 @@ const rightOf = (page: Page, s: string) =>
       const i = n.textContent!.indexOf(s);
       if (i < 0) continue;
       const r = document.createRange();
-      r.setStart(n, i);
+      r.setStart(n, i + s.length - 1);
       r.setEnd(n, i + s.length);
       return Math.round(r.getBoundingClientRect().left);
     }
