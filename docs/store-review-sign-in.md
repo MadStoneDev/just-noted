@@ -81,7 +81,10 @@ Capture: `adb exec-out screencap -p > docs/store/screenshots/android/<name>-<lig
    signed in on the web and has the same note open (their cursor shows);
    search with a tag filter; Settings › Plan.
 
-Captured 2026-12-13 from 0.5.8 build 14 (`docs/store/screenshots/android/`, 1080×2400; first set 2026-12-12 from 0.5.6):
+Captured from production builds on 1080×2400 (`docs/store/screenshots/android/`): `1-notes-list`,
+`2-editor-formatting`, `4a-shared-note` and `5-search-filter` on 2026-12-14 from 0.5.10
+build 16 (after the 0.5.9/0.5.10 web deploy and a re-seed); the others on 2026-12-13
+from 0.5.8 build 14 (first set 2026-12-12 from 0.5.6). Screens:
 `1-notes-list`, `2-editor-formatting`, `3-notebooks-grid`, `4a-shared-note`,
 `4b-shared-chat` (on a phone the chat is a full screen of its own),
 `5-search-filter` ("walk" with the travel tag), `6-settings-plan`. Notes:
@@ -113,6 +116,15 @@ Captured 2026-12-13 from 0.5.8 build 14 (`docs/store/screenshots/android/`, 1080
   its caret carries the partner's name and colour: no presence script, and
   the name tag can be captured. Before that deploy, the 0.5.8 captures joined
   `presence:<noteId>` from Node and waited for the "Someone" tag to fade.
+  On the partner's page: decline the privacy banner; `.env.local` has CRLF
+  line endings (split on `/\r?\n/`); the note list has a hidden, inert copy
+  at desktop width, so click the visible `[data-note-card]` (or skip it when
+  the note is already open). To keep the name tag showing (it fades 2 s after
+  a move), the partner clicks the line and presses Home, then End, every 3 s;
+  keep the frame that has it. The chat's unread badge after a re-seed: open
+  the chat once and come back.
+- Status bar Wi-Fi: add `-e fully true` to the demo-mode `network` broadcast,
+  or the icon shows "!".
 
 ## Reviewer instructions (paste into the stores)
 
