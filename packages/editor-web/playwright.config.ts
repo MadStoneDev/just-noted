@@ -11,6 +11,15 @@ export default defineConfig({
   // set PW_WEBKIT=1 once they're there.
   projects: [
     { name: "chromium", use: { ...devices["Pixel 7"] } },
-    ...(process.env.PW_WEBKIT === "1" ? [{ name: "webkit", use: { ...devices["iPhone 15"] } }] : []),
+    // Not installable without root here: run them in Playwright's image, e.g.
+    //   docker run --rm --network host -u $(id -u):$(id -g) -e HOME=/tmp -e PW_WEBKIT=1 \
+    //     -v $PWD:/repo -w /repo/packages/editor-web mcr.microsoft.com/playwright:v1.65.0-noble \
+    //     npx playwright test --project=ipad --project=webkit
+    ...(process.env.PW_WEBKIT === "1"
+      ? [
+          { name: "webkit", use: { ...devices["iPhone 15"] } },
+          { name: "ipad", use: { ...devices["iPad (gen 7)"] } },
+        ]
+      : []),
   ],
 });

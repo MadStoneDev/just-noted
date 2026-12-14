@@ -286,6 +286,47 @@ export function syncSelectionFromDom(view: EditorView): void {
   } catch {}
 }
 
+// ── Enter on iPad / iPhone Safari ───────────────────────────────────────────
+// On iOS ProseMirror never handles Enter's keydown (preventing it confuses the
+// on-screen keyboard): it lets WebKit insert the paragraph, then guesses from
+// the DOM change that Enter was pressed and runs the Enter keymap. At the end
+// of the last list item WebKit's change doesn't look like Enter to it, so the
+// DOM was read as-is: an empty paragraph after the list instead of a new item
+// (both keyboards; an iPad with a hardware keyboard is iOS too). WebKit does
+// announce the key as a cancelable `beforeinput` "insertParagraph" first, so
+// on Apple's WebKit that event runs the same Enter commands as a desktop
+// keydown (new item, empty item ends the list, task items start unticked) and
+// cancels ProseMirror's own fallback for the key. Desktop Safari handles
+// Enter's keydown, so its beforeinput never comes; Android keeps its path.
+const appleWebKit =
+  typeof navigator !== "undefined" && /Apple Computer/.test(navigator.vendor ?? "");
+
+/** A keydown for Enter as ProseMirror makes one to run the keymaps. */
+function enterKeyEvent(): KeyboardEvent {
+  const event = document.createEvent("Event") as KeyboardEvent & { keyCode: number; key: string; code: string };
+  event.initEvent("keydown", true, true);
+  Object.defineProperty(event, "keyCode", { value: 13 });
+  Object.defineProperty(event, "key", { value: "Enter" });
+  Object.defineProperty(event, "code", { value: "Enter" });
+  return event;
+}
+
+/** beforeinput "insertParagraph" on Apple's WebKit → the Enter keymap. */
+function handleAppleEnter(view: EditorView, event: InputEvent): boolean {
+  if (event.inputType !== "insertParagraph" || !event.cancelable) return false;
+  if (!appleWebKit || !view.editable || view.composing) return false;
+  // A tap just before may not be read from the DOM yet: the new line goes where the caret is.
+  syncSelectionFromDom(view);
+  const handled = view.someProp("handleKeyDown", (f) => f(view, enterKeyEvent()));
+  if (!handled) return false;
+  event.preventDefault();
+  // ProseMirror's iOS Enter fallback (a timer that runs Enter itself if no DOM
+  // change came) must not press it a second time.
+  const input = (view as unknown as { input?: { lastIOSEnter: number } }).input;
+  if (input) input.lastIOSEnter = 0;
+  return true;
+}
+
 export const softBreak = $prose(
   () =>
     new Plugin({
@@ -300,6 +341,7 @@ export const softBreak = $prose(
         },
         handleDOMEvents: {
           beforeinput: (view, event) => {
+            if (handleAppleEnter(view, event as InputEvent)) return true;
             if ((event as InputEvent).inputType !== "insertLineBreak" || !view.editable) return false;
             const br = view.state.schema.nodes.hardbreak;
             if (!br) return false;

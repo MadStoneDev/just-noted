@@ -62,8 +62,12 @@ export default defineConfig({
         permissions: ["microphone"],
       },
     },
-    // Add firefox/webkit + a mobile viewport project once the core specs are green.
-    // { name: "mobile-safari", use: { ...devices["iPhone 13"] } },
+    // iPad Safari: WebKit with the iPad profile, for the specs written for it.
+    // WebKit needs system libraries this machine lacks (no root): with
+    // PW_WEBKIT=1, run it in Playwright's image (e2e/README.md, "iPad WebKit").
+    ...(process.env.PW_WEBKIT === "1"
+      ? [{ name: "ipad-webkit", testMatch: /ipad-.*\.spec\.ts/, use: { ...devices["iPad (gen 7)"] } }]
+      : []),
   ],
   // With E2E_BASE_URL the app is assumed up and is not managed here. Otherwise we
   // start it; reuseExistingServer lets you pre-run `next start -p 3050` yourself to

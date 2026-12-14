@@ -40,6 +40,7 @@ import {
 } from "@justnoted/editor-web/plugins";
 import {
   cleanCorruptedMarkdown,
+  trimTrailingEmptyLines,
   markdownStringifyOptions,
   emptyLineMarker,
 } from "./markdown-io";
@@ -192,7 +193,7 @@ function toEditorMarkdown(content: string | null | undefined, contentFormat?: Co
   const looksLikeHtml = /<[a-z][\s\S]*>/i.test(content.trim());
   const actuallyMarkdown = contentFormat === "markdown" || !looksLikeHtml;
   const md = actuallyMarkdown ? content : htmlToMarkdown(content);
-  return cleanCorruptedMarkdown(md);
+  return trimTrailingEmptyLines(cleanCorruptedMarkdown(md));
 }
 
 // Uint8Array <-> base64 for shuttling Yjs state to/from the server.

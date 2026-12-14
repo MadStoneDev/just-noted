@@ -20,6 +20,7 @@ type StringifyOptions =
 type JoinFn = NonNullable<StringifyOptions["join"]>[number];
 type Handlers = NonNullable<StringifyOptions["handlers"]>;
 type HtmlHandler = NonNullable<Handlers["html"]>;
+type RootHandler = NonNullable<Handlers["root"]>;
 
 // CommonMark code spans: a run of N backticks up to the next run of exactly N.
 const CODE_SPAN = /(`+)[\s\S]*?\1/g;
@@ -98,6 +99,79 @@ export const emptyLineHtmlHandler: HtmlHandler = (node, parent) => {
   return value;
 };
 
+// ── Empty lines at the end of a note ────────────────────────────────────────
+//
+// An empty paragraph after the last block is not an intentional empty line:
+// Milkdown's trailing plugin keeps one after a final list / heading / code
+// block so there is somewhere to type, Enter on an empty list item ends the
+// list with one, and iPad Safari's Enter used to leave one after the list
+// instead of adding an item. Stored, each became a `&nbsp;` line ("- item\n\n
+// &nbsp;\n") that previews, exports and other viewers showed as a stray gap.
+//
+//   save: emptyLineRootHandler leaves the document's trailing empty paragraphs
+//         out (empty lines between blocks and inside list items are kept).
+//   load: trimTrailingEmptyLines drops a note's trailing marker lines, so notes
+//         already saved that way open (and next save) without them.
+
+/** An mdast paragraph that is an empty line: no content, the preset's `<br />`, or the parsed marker. */
+function isEmptyLineParagraph(node: MdNode): boolean {
+  if (node.type !== "paragraph") return false;
+  const kids = node.children ?? [];
+  if (kids.length === 0) return true;
+  if (kids.length !== 1) return false;
+  const [only] = kids;
+  const value = String(only.value ?? "");
+  if (only.type === "html") return BR.test(value.trim());
+  return only.type === "text" && isEmptyLineMarkerText(value);
+}
+
+/** remark-stringify `root` handler: the default one, minus trailing empty paragraphs. */
+export const emptyLineRootHandler: RootHandler = (node, _parent, state, info) => {
+  let end = node.children.length;
+  while (end > 0 && isEmptyLineParagraph(node.children[end - 1] as MdNode)) end--;
+  const root = end === node.children.length ? node : { ...node, children: node.children.slice(0, end) };
+  // As mdast-util-to-markdown's own root handler: a root holding phrasing
+  // content (never the case for an editor doc) is written as phrasing.
+  const hasPhrasing = root.children.some((child: { type: string }) => PHRASING.has(child.type));
+  return hasPhrasing ? state.containerPhrasing(root, info) : state.containerFlow(root, info);
+};
+
+// mdast-util-phrasing's list (html is ambiguous, so not in it).
+const PHRASING = new Set([
+  "break", "delete", "emphasis", "footnote", "footnoteReference", "image", "imageReference",
+  "inlineCode", "inlineMath", "link", "linkReference", "mdxJsxTextElement",
+  "mdxTextExpression", "strong", "text", "textDirective",
+]);
+
+// A whole top-level line that is only an empty-line marker: `&nbsp;`, a bare
+// U+00A0, or the legacy `<br />`. Indented ones belong to a list item or code.
+const TOP_LEVEL_MARKER_LINE = /^(?:&nbsp;|\u00a0|<br\s*\/?>)[ \t]*$/i;
+const FENCE_LINE = /^[ \t]{0,3}(`{3,}|~{3,})/;
+
+/**
+ * Load-side cleanup: remove empty-line marker lines (and the blank lines
+ * around them) from the end of a note. Only top-level lines after the last
+ * real content: marker lines between blocks, indented ones in list items and
+ * anything inside a fenced code block (even one left unclosed) are kept.
+ */
+export function trimTrailingEmptyLines(md: string): string {
+  if (!md) return md;
+  const lines = md.split("\n");
+  let end = lines.length;
+  while (end > 0 && (lines[end - 1].trim() === "" || TOP_LEVEL_MARKER_LINE.test(lines[end - 1]))) end--;
+  if (!lines.slice(end).some((l) => TOP_LEVEL_MARKER_LINE.test(l))) return md;
+  // A fence still open at `end` means the "markers" are code content.
+  let fence: string | null = null;
+  for (let i = 0; i < end; i++) {
+    const f = FENCE_LINE.exec(lines[i]);
+    if (!f) continue;
+    if (!fence) fence = f[1];
+    else if (f[1][0] === fence[0] && f[1].length >= fence.length && lines[i].trim() === f[1]) fence = null;
+  }
+  if (fence) return md;
+  return end === 0 ? "" : lines.slice(0, end).join("\n") + "\n";
+}
+
 /** Parse-side transform: a paragraph holding only the marker → empty paragraph. */
 export function restoreEmptyLines(tree: MdNode): void {
   const walk = (node: MdNode) => {
@@ -149,5 +223,5 @@ export const markdownStringifyOptions: StringifyOptions = {
   bullet: "-",
   listItemIndent: "one",
   join: [listSpreadJoin],
-  handlers: { html: emptyLineHtmlHandler },
+  handlers: { html: emptyLineHtmlHandler, root: emptyLineRootHandler },
 };

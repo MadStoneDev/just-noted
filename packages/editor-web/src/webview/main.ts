@@ -40,7 +40,7 @@ import { DOMSerializer } from "@milkdown/prose/model";
 import type { Node as ProseNode } from "@milkdown/prose/model";
 import type { EditorView } from "@milkdown/prose/view";
 import { EDITING_INPUT_EVENTS, isEditingInputEvent } from "@justnoted/core/editor-save-decision";
-import { cleanCorruptedMarkdown, markdownStringifyOptions, emptyLineMarker } from "../markdown-io";
+import { cleanCorruptedMarkdown, trimTrailingEmptyLines, markdownStringifyOptions, emptyLineMarker } from "../markdown-io";
 import { highlight } from "../highlight-plugin";
 import {
   markdownPaste,
@@ -178,7 +178,7 @@ function toEditorMarkdown(content: string, contentFormat: "markdown" | "html"): 
   if (!content) return "";
   const looksLikeHtml = /<[a-z][\s\S]*>/i.test(content.trim());
   const actuallyMarkdown = contentFormat === "markdown" || !looksLikeHtml;
-  return cleanCorruptedMarkdown(actuallyMarkdown ? content : htmlToMarkdown(content));
+  return trimTrailingEmptyLines(cleanCorruptedMarkdown(actuallyMarkdown ? content : htmlToMarkdown(content)));
 }
 
 // Records the loaded doc when the view mounts, as the baseline flush and the

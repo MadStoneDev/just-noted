@@ -6,7 +6,7 @@ import { currentSurface, isFullPageRoute, railItemFor, type MainView } from "@/u
 import { Shortcut } from "@/components/ui/shortcut";
 import { useShortcut } from "@/utils/shortcut-label";
 import { useEscapeLayer, useDismissableLayer } from "@/utils/escape-stack";
-import { useMediaQuery, OVERLAY_VIEWPORT } from "@/hooks/use-media-query";
+import { useMediaQuery, OVERLAY_VIEWPORT, isOverlayViewport } from "@/hooks/use-media-query";
 import { usePathname } from "next/navigation";
 import { useNotesStore } from "@/stores/notes-store";
 import { useShallow } from "zustand/react/shallow";
@@ -443,8 +443,8 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
     (noteId: string) => {
       setActiveNoteId(noteId);
 
-      // Close sidebar first on mobile for better UX
-      if (window.innerWidth < 768) {
+      // Close the list first where it covers the screen (phones, iPad portrait)
+      if (isOverlayViewport()) {
         setSidebarOpen(false);
       }
 

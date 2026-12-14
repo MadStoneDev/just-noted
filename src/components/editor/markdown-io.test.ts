@@ -16,6 +16,7 @@ import {
   cleanCorruptedMarkdown,
   emptyLineMarker,
   markdownStringifyOptions,
+  trimTrailingEmptyLines,
 } from "./markdown-io";
 
 // Round-trip tests for the editor's markdown boundary: the real Milkdown parser
@@ -27,7 +28,8 @@ const parse = (md: string): ProseNode => editor.ctx.get(parserCtx)(md);
 const serialise = (doc: ProseNode): string => editor.ctx.get(serializerCtx)(doc);
 
 /** What the app does: load (clean → parse) then save (serialise). */
-const loadAndSave = (md: string): string => serialise(parse(cleanCorruptedMarkdown(md)));
+const loadAndSave = (md: string): string =>
+  serialise(parse(trimTrailingEmptyLines(cleanCorruptedMarkdown(md))));
 
 async function makeEditor(markdown = ""): Promise<Editor> {
   const root = document.createElement("div");
@@ -226,6 +228,74 @@ describe("intentional empty lines mid-note", () => {
         }
         expect(sameStructure(parse(current), build())).toBe(true);
       });
+    });
+  }
+});
+
+// Empty paragraphs after the last block: the trailing plugin's paragraph after a
+// final list, Enter on an empty item ending the list, iPad Safari's Enter. They
+// are not intentional empty lines and used to be saved as "\n\n&nbsp;\n".
+describe("empty lines at the end of a note", () => {
+  const schema = () => parse("a").type.schema;
+  const p = (text?: string) =>
+    schema().nodes.paragraph.create(null, text ? schema().text(text) : null);
+  const li = (...content: ProseNode[]) => schema().nodes.list_item.create(null, content);
+  const ul = (...items: ProseNode[]) => schema().nodes.bullet_list.create(null, items);
+  const ol = (...items: ProseNode[]) => schema().nodes.ordered_list.create(null, items);
+  const task = (text: string) =>
+    schema().nodes.list_item.create({ checked: false }, [p(text)]);
+  const doc = (...content: ProseNode[]) => schema().nodes.doc.create(null, content);
+
+  const SAVE_CASES: Array<[string, () => ProseNode, string]> = [
+    ["bullet list then an empty paragraph (the reported note)", () => doc(ul(li(p("last items entered"))), p()), "- last items entered\n"],
+    ["numbered list then an empty paragraph", () => doc(ol(li(p("one")), li(p("two"))), p()), "1. one\n2. two\n"],
+    ["task list then an empty paragraph", () => doc(ul(task("a"), task("b")), p()), "- [ ] a\n- [ ] b\n"],
+    ["paragraph then several empty paragraphs", () => doc(p("x"), p(), p(), p()), "x\n"],
+    ["only empty paragraphs", () => doc(p(), p()), ""],
+    [
+      "empty lines mid-note are kept, the trailing one is not",
+      () => doc(ul(li(p("one"))), p(), p("b"), p()),
+      "- one\n\n&nbsp;\n\nb\n",
+    ],
+    ["a leading empty line is kept", () => doc(p(), p("x")), "&nbsp;\n\nx\n"],
+    ["an empty line inside the last list item is kept", () => doc(ul(li(p("one"), p()))), "- one\n\n  &nbsp;\n"],
+  ];
+
+  for (const [name, build, stored] of SAVE_CASES) {
+    it(`${name}: saves without the trailing marker and is stable over reloads`, () => {
+      let md = serialise(build());
+      expect(md).toBe(stored);
+      for (let i = 0; i < 3; i++) {
+        md = loadAndSave(md);
+        expect(md).toBe(stored);
+      }
+    });
+  }
+
+  const LOAD_CASES: Array<[string, string, string]> = [
+    ["the reported note", "- last items entered\n\n&nbsp;\n", "- last items entered\n"],
+    ["several trailing markers and blank lines", "x\n\n&nbsp;\n\n&nbsp;\n\n\n", "x\n"],
+    ["legacy <br /> and bare U+00A0 trailing lines", "- a\n\n<br />\n\n\u00a0\n", "- a\n"],
+    ["no trailing newline", "- a\n\n&nbsp;", "- a\n"],
+  ];
+  for (const [name, stored, loaded] of LOAD_CASES) {
+    it(`load cleans ${name}`, () => {
+      expect(trimTrailingEmptyLines(stored)).toBe(loaded);
+      expect(loadAndSave(stored)).toBe(loaded);
+    });
+  }
+
+  const KEEP_CASES: Array<[string, string]> = [
+    ["markers between blocks", "a\n\n&nbsp;\n\n&nbsp;\n\nb\n"],
+    ["an indented marker in the last list item", "- one\n\n  &nbsp;\n"],
+    ["a marker inside a closed code block", "```\n&nbsp;\n```\n"],
+    ["a marker in an unclosed code block", "```\ncode\n\n&nbsp;\n"],
+    ["a note with no trailing marker", "- a\n- b\n"],
+    ["text containing &nbsp; on the last line", "a&nbsp;b\n"],
+  ];
+  for (const [name, md] of KEEP_CASES) {
+    it(`load keeps ${name}`, () => {
+      expect(trimTrailingEmptyLines(md)).toBe(md);
     });
   }
 });

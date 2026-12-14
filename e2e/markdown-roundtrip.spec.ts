@@ -74,10 +74,10 @@ async function typeSource(page: Page, markdown: string): Promise<void> {
 }
 
 /**
- * The note's markdown, as "View markdown source" shows it. Trailing blank lines
- * are normalised to one newline: a note ending in a list or code block gets an
- * invisible trailing empty paragraph (Milkdown's trailing plugin), which saves
- * as one extra blank line. It carries no meaning and is stable once written.
+ * The note's markdown, as "View markdown source" shows it, trailing blank lines
+ * normalised to one newline. (The invisible empty paragraph Milkdown's trailing
+ * plugin keeps after a final list or code block is no longer saved at all:
+ * ipad-list-enter.spec.ts checks the stored text exactly.)
  */
 async function readMarkdown(page: Page): Promise<string> {
   await sourceToggle(page).click();

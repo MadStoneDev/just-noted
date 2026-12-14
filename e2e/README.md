@@ -19,6 +19,30 @@ verifies it isn't built against production):
 E2E_BASE_URL=https://staging.example npm run test:e2e
 ```
 
+### iPad WebKit
+
+`ipad-*.spec.ts` also run in an `ipad-webkit` project (WebKit, Playwright's iPad
+profile) when `PW_WEBKIT=1`. WebKit needs system libraries this dev machine lacks
+(installing them needs root), so run that project in Playwright's Docker image
+against the app on :3050. Docker Desktop's containers don't share the host's
+`localhost`, and the browser bundle points at `localhost:54321`, so forward the
+app, Supabase and Valkey ports inside the container first:
+
+```bash
+cat > /tmp/fwd.cjs <<'JS'
+const net = require("node:net");
+for (const port of [3050, 54321, 6380])
+  net.createServer((c) => { const u = net.connect(port, "host.docker.internal"); c.pipe(u).pipe(c);
+    c.on("error", () => u.destroy()); u.on("error", () => c.destroy()); }).listen(port, "127.0.0.1");
+JS
+docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/repo -v /tmp/fwd.cjs:/fwd.cjs -w /repo \
+  mcr.microsoft.com/playwright:v1.65.0-noble bash -c \
+  'node /fwd.cjs & sleep 1; PW_WEBKIT=1 E2E_BASE_URL=http://localhost:3050 npx playwright test e2e/ipad-list-enter.spec.ts --project=ipad-webkit'
+```
+
+Keep the image tag in step with `@playwright/test`. The same image runs the
+WebView editor's WebKit projects (see packages/editor-web/playwright.config.ts).
+
 ### Environment — isolated test database only
 
 The suite never touches production. It uses **only `.env.e2e`** (gitignored;

@@ -37,6 +37,7 @@ import { NotesErrorBoundary } from "@/components/error-boundary";
 import { useNotesSync } from "@/hooks/use-notes-sync";
 import { useNotesOperations } from "@/hooks/use-notes-operations";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
+import { isOverlayViewport } from "@/hooks/use-media-query";
 import { useNotesStore } from "@/stores/notes-store";
 import { useNotifications } from "@/hooks/use-notifications";
 import { SkipLinks } from "@/hooks/use-accessibility";
@@ -394,7 +395,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
   // is aborted by the navigation and never resolves, leaving "Loading…".
   const openSharedFromNotification = useCallback((shortcode: string) => {
     const target = `/n/${encodeURIComponent(shortcode)}`;
-    revealSharedRef.current = { shortcode, narrow: window.innerWidth < 768 };
+    revealSharedRef.current = { shortcode, narrow: isOverlayViewport() };
     if (window.location.pathname === target) {
       // Already on the link (the note was open before Notifications): the
       // route sync won't run, so apply it here.
@@ -403,7 +404,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
       setSharedShortcode(shortcode);
       window.dispatchEvent(new Event("justnoted:show-shared"));
       setMobileTab("shared");
-      setSidebarOpen(window.innerWidth >= 768);
+      setSidebarOpen(!isOverlayViewport());
       return;
     }
     router.push(target);
@@ -591,7 +592,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
             setShowTrash(true);
             // Phone: the list fills the screen, so Trash (in the main area) would
             // open off-screen. Hide the list, as opening a shared note does.
-            if (typeof window !== "undefined" && window.innerWidth < 768) setSidebarOpen(false);
+            if (isOverlayViewport()) setSidebarOpen(false);
           }}
           onNewNote={handleNewNote}
           onTogglePin={(noteId, isPinned) => notesOperations.updatePinStatus(noteId, isPinned)}
@@ -599,7 +600,7 @@ export default function NoteWrapper({ mainSlot }: { mainSlot?: React.ReactNode }
           onReorderNote={(draggedId, targetId) => notesOperations.reorderByDrag(draggedId, targetId)}
           onOpenShared={(shortcode) => {
             setSharedShortcode(shortcode);
-            if (typeof window !== "undefined" && window.innerWidth < 768) {
+            if (isOverlayViewport()) {
               setSidebarOpen(false);
             }
           }}
