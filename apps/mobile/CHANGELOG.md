@@ -5,6 +5,11 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.11 (2026-12-14)
+
+- Notes ending in a list no longer save a stray empty line ("&nbsp;") after it; notes already saved that way are cleaned up when they open. Empty lines typed mid-note are kept.
+- iPhone and iPad: Enter at the end of a list item adds a new item (bullets, numbers and tasks), and Enter on an empty item ends the list, as on Android.
+
 ## 0.5.10 (2026-12-14)
 
 - Notes lists: the preview under each title keeps headings, list items and paragraphs apart (separated by a dot) and no longer repeats a note's title when its text starts with it as a heading.
