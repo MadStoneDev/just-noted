@@ -8,6 +8,7 @@ adds a heading here; each APK build adds its line.
 ## 0.5.10 (2026-12-14)
 
 - Notes lists: the preview under each title keeps headings, list items and paragraphs apart (separated by a dot) and no longer repeats a note's title when its text starts with it as a heading.
+- Android build 16 (prod) from 49421e5, 2026-12-14: APK and App Bundle.
 
 ## 0.5.9 (2026-12-14)
 
