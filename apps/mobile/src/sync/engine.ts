@@ -606,6 +606,8 @@ export class SyncEngine {
       },
       this.now(),
     );
+    // Moved to Trash here: the phone's text goes to Trash with it, as a copy.
+    if (this.store.isPendingDelete(op.noteId)) this.store.deleteNote(copy.id, this.now());
     this.emit("remoteNote", { ...current, source: this.store.source });
     this.emit("conflict", op.noteId);
   }
@@ -620,6 +622,7 @@ export class SyncEngine {
     // The copy id fixed at enqueue: the same edit never makes two notes.
     const id = op.copy?.id && !this.store.getNote(op.copy.id) ? op.copy.id : this.deps.uuid();
     const base = local ?? current;
+    const trashedHere = this.store.isPendingDelete(op.noteId);
     this.store.completeOp(op.seq);
     if (base) {
       this.store.createNote(
@@ -637,6 +640,8 @@ export class SyncEngine {
         },
         this.now(),
       );
+      // Moved to Trash here too: the recovered text goes to Trash, not the list.
+      if (trashedHere) this.store.deleteNote(id, this.now());
     }
     this.store.dropNote(op.noteId);
     this.emit("moved", op.noteId, id);

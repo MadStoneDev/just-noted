@@ -494,3 +494,69 @@ test.describe("delete never comes back — cloud (Supabase)", () => {
     await undoRestoresLatestText(page, "cloud");
   });
 });
+
+// Audit 2026-12-16 (release blocker): an account note moved to Trash while
+// offline must reach the server's Trash with the text it had here, whether it
+// existed before (an offline edit) or was created offline. Before, the delete
+// dropped the queued edit or create: Trash held the old text, or nothing.
+async function trashedRow(id: string): Promise<{ deleted_at: string | null; content: string } | null> {
+  const { data } = await adminClient().from("notes").select("deleted_at, content").eq("id", id).maybeSingle();
+  return (data as { deleted_at: string | null; content: string } | null) ?? null;
+}
+
+test.describe("offline move to Trash keeps the latest text — cloud (Supabase)", () => {
+  test.describe.configure({ mode: "serial" });
+  test.skip(seededAccounts().length < 1, "needs seeded accounts (service-role key in .env.e2e)");
+
+  test("an existing note edited offline, then deleted: Trash has the edit after reconnecting", async ({ page }) => {
+    test.setTimeout(90_000);
+    await signIn(page, seededAccounts()[0]);
+    await page.goto("/");
+    await waitForApp(page);
+    const marker = `trash-offline-edit-${Date.now()}`;
+    const id = await newNoteWith(page, marker);
+    await expect.poll(() => liveOnServer("cloud", () => null, id), { timeout: 15_000 }).toBe(true);
+
+    await page.context().setOffline(true);
+    await page.locator(EDITOR).first().click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" typed offline");
+    await page.waitForTimeout(1500); // its save fails and is queued
+    await deleteFromSidebar(page, id);
+    await expect(card(page, id)).toHaveCount(0, { timeout: 1000 });
+    await page.waitForTimeout(500);
+    await page.context().setOffline(false);
+
+    await expect
+      .poll(async () => {
+        const r = await trashedRow(id);
+        return r && r.deleted_at ? r.content : null;
+      }, { timeout: 30_000 })
+      .toContain(`${marker} typed offline`);
+  });
+
+  test("a note created offline, then deleted: it reaches Trash with its text after reconnecting", async ({ page }) => {
+    test.setTimeout(90_000);
+    await signIn(page, seededAccounts()[0]);
+    await page.goto("/");
+    await waitForApp(page);
+    await page.context().setOffline(true);
+    const marker = `trash-offline-new-${Date.now()}`;
+    const id = await newNoteWith(page, marker);
+    await page.waitForTimeout(1500); // its create fails and is queued
+    await deleteFromSidebar(page, id);
+    await expect(card(page, id)).toHaveCount(0, { timeout: 1000 });
+    await page.waitForTimeout(500);
+    await page.context().setOffline(false);
+
+    await expect
+      .poll(async () => {
+        const r = await trashedRow(id);
+        return r && r.deleted_at ? r.content : null;
+      }, { timeout: 30_000 })
+      .toContain(marker);
+    // And it stays out of the list.
+    await page.waitForTimeout(2000);
+    await expect(card(page, id)).toHaveCount(0);
+  });
+});

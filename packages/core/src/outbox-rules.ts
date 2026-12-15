@@ -4,7 +4,9 @@
 // these functions as QueueOpView and applies what they decide.
 //
 //   - Collapse (collapseQueued): what a new op does to the ops already queued
-//     for the same note. A delete clears everything before it; a queued create
+//     for the same note. A delete never clears what is queued before it (the
+//     create, the latest text: they replay first, so the Trash holds them);
+//     only a purge drops queued edits; a queued create
 //     absorbs a later content or title change; otherwise a newer op of the same
 //     kind takes the place of the older one, except that a content edit only
 //     replaces one made from the same server version (an older edit on a
@@ -100,8 +102,12 @@ export function collapseQueued<Id>(
 ): CollapseDecision<Id> {
   const none: CollapseDecision<Id> = { remove: [], replace: null, absorbInto: null };
 
-  // A delete wins: nothing queued before it for the note is sent.
-  if (incoming.kind === "delete") return { ...none, remove: existing.map((o) => o.id) };
+  // To Trash: everything queued before it is still sent first (its create,
+  // its latest text, its fields), so the Trash holds the note as it was, and
+  // Restore brings that back. Only an older queued delete is superseded.
+  if (incoming.kind === "delete") {
+    return { ...none, remove: existing.filter((o) => o.kind === "delete").map((o) => o.id) };
+  }
 
   // A note not on the server yet: its create carries the text and the title.
   const create = existing.find((o) => o.kind === "create");

@@ -45,9 +45,14 @@ describe("backoff", () => {
 });
 
 describe("collapseQueued", () => {
-  it("a delete removes everything queued for the note", () => {
+  it("a delete keeps the queued create, latest text and fields: they reach the server's Trash first (audit 2026-12-16)", () => {
     const d = collapseQueued([op("c", "create"), op("u", "content", { baseVersion: 1 }), op("t", "field", { field: "title" })], { kind: "delete" });
-    expect(d).toEqual({ remove: ["c", "u", "t"], replace: null, absorbInto: null });
+    expect(d).toEqual({ remove: [], replace: null, absorbInto: null });
+  });
+
+  it("a delete supersedes only an older queued delete", () => {
+    const d = collapseQueued([op("u", "content", { baseVersion: 1 }), op("d", "delete")], { kind: "delete" });
+    expect(d).toEqual({ remove: ["d"], replace: null, absorbInto: null });
   });
 
   it("a queued create absorbs content and the title, but not other fields", () => {

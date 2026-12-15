@@ -928,15 +928,22 @@ export function useNotesSync() {
       else stop();
     };
     const onFocus = () => fullRefresh();
+    // Back online: send what was queued offline now (edits, creates, deletes
+    // to Trash), rather than at the next refresh or reload.
+    const onOnline = () => {
+      processQueue().catch(() => {});
+    };
 
     if (typeof document === "undefined" || document.visibilityState === "visible") start();
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
 
     return () => {
       stop();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
     };
   }, [refreshNotes]);
 

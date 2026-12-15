@@ -438,11 +438,10 @@ export class SpaceStore {
 
   /**
    * Delete (accounts: to Trash; local notes: for good). Hidden at once and
-   * marked pending; nothing queued before it is sent (the shared "delete wins"
-   * rule). The delete itself is always queued, even for a note whose create
-   * hasn't been confirmed: that create may have landed with its answer lost,
-   * and a delete of a note the server never had is answered "not found",
-   * which counts as done.
+   * marked pending; nothing new is queued onto it. Everything queued before it
+   * (its create, its latest text, its fields) stays and is sent first, so the
+   * server's Trash holds the note as it was here and Restore brings that back
+   * (the shared rule; audit 2026-12-16). The delete itself is always queued.
    */
   deleteNote(noteId: string, now: number): void {
     if (this.localOnly) {
@@ -556,7 +555,14 @@ export class SpaceStore {
   clearPendingDeletes(ids: string[]): void {
     if (ids.length === 0) return;
     this.db.withTransactionSync(() => {
+      const queued = new Set(
+        this.db.getAllSync<{ note_id: string }>("SELECT DISTINCT note_id FROM outbox WHERE kind != 'delete'").map((r) => r.note_id),
+      );
       for (const id of ids) {
+        // Its create or latest text is still queued ahead of the delete: the
+        // server's list can't have settled it yet, and this row may be the
+        // only copy shown until those land.
+        if (queued.has(id)) continue;
         this.db.runSync("DELETE FROM pending_deletes WHERE id = ?", id);
         // Gone from the server: gone here too (unless restored meanwhile).
         const n = this.getNote(id);

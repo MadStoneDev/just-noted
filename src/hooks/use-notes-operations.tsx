@@ -29,10 +29,14 @@ import {
 } from "@/types/combined-notes";
 import { generateNoteId } from "@/utils/general/notes";
 import { withNoteLock, broadcastNoteUpdate, broadcastNoteDeleted, broadcastNotesChanged } from "@/utils/cross-tab";
-import { saveNoteToLocal, deleteLocalNote, setLocalNoteVersion, saveLocalEditNow } from "@/utils/notes-idb-cache";
+import { saveNoteToLocal, deleteLocalNote, setLocalNoteVersion, saveLocalEditNow, getLocalNote } from "@/utils/notes-idb-cache";
 import {
   enqueue,
   dropQueuedOps,
+  dropQueuedDeletes,
+  hasQueuedWrites,
+  hasQueuedOps,
+  processQueue,
   enqueueContentNow,
   dropSupersededUpdates,
   queueClock,
@@ -537,6 +541,43 @@ export function useNotesOperations(
       }
       const snapshot: CombinedNote = { ...live, content: latest };
 
+      // 0. Account notes go to Trash, and the Trash must hold this text (audit
+      //    2026-12-16). Text not yet on the server (keystrokes in the editor's
+      //    debounce) is queued now, while it still may be; if anything is
+      //    queued for the note (an offline create or edit), the delete is
+      //    queued behind it, so those reach the server first and the queue
+      //    sends the delete after them (also after a reload or reconnect).
+      let viaQueue = false;
+      if (live.source === "supabase") {
+        try {
+          // Unconfirmed: typed but no save has landed (an offline edit the
+          // editor kept as its write-ahead, keystrokes still in its debounce).
+          const cached = await getLocalNote(noteId);
+          const unconfirmed =
+            !sameNoteContent(latest, live.content) ||
+            !!live.localEdit ||
+            !!(cached?.localEdit && sameNoteContent(cached.content, latest));
+          if (unconfirmed) {
+            await enqueue({
+              type: "update",
+              noteId,
+              source: live.source,
+              userId,
+              content: latest,
+              goal: live.goal ?? 0,
+              goalType: live.goal_type ?? "",
+              // The version the text was typed on (the server's text, if it
+              // moved meanwhile, is kept and this becomes a conflicted copy).
+              baseVersion: cached?.version ?? live.version,
+            });
+          }
+          viaQueue = await hasQueuedWrites(noteId);
+          if (viaQueue) await enqueue({ type: "delete", noteId, source: live.source, userId });
+        } catch (error) {
+          console.error("Couldn't queue the note's latest text before Trash:", error);
+        }
+      }
+
       // 1. From here nothing can write to it (saves, retries, queued edits,
       //    background pushes) or bring it back (refresh, realtime, reconcile).
       //    Durable, so a reload during the window keeps it hidden too.
@@ -546,8 +587,10 @@ export function useNotesOperations(
         account: live.source === "supabase" ? getActiveSupabaseUser() : null,
         at: Date.now(),
       });
-      // 2. Nothing already queued for it replays onto it (offline edits, a create).
-      dropQueuedOps(noteId).catch(() => {});
+      // 2. Guest notes are deleted for good (no Trash; Undo puts back the
+      //    snapshot): nothing already queued for one replays onto it. An
+      //    account note's queued writes stay, ahead of its delete (step 0).
+      if (live.source === "redis") dropQueuedOps(noteId).catch(() => {});
       // Its editor's edits are moot now; a lingering "editing" mark would also
       // hold off refreshes.
       store.setEditing(noteId, false);
@@ -569,6 +612,20 @@ export function useNotesOperations(
 
       // 4. Delete on the server now; on failure the offline queue retries it.
       const call = (async (): Promise<"deleted" | "queued"> => {
+        if (viaQueue) {
+          // Send them now. The note's editor may still hold it for a moment
+          // (it lets go once its last save is done), which holds its queued
+          // text and the delete behind it: try again shortly rather than wait
+          // for the queue's 30 s retry. Offline, reconnecting sends them.
+          void (async () => {
+            for (let i = 0; i < 10; i++) {
+              await processQueue().catch(() => {});
+              if (!(await hasQueuedOps(noteId).catch(() => false))) return;
+              await new Promise((r) => setTimeout(r, 1000));
+            }
+          })();
+          return "queued";
+        }
         try {
           const result =
             live.source === "redis"
@@ -627,8 +684,12 @@ export function useNotesOperations(
     // Let the delete call settle first, so it can't land after the restore.
     const outcome = (await deleteCallsRef.current.get(noteId)) ?? "deleted";
     deleteCallsRef.current.delete(noteId);
-    // A delete that's still queued is simply cancelled.
-    if (outcome === "queued") await dropQueuedOps(noteId).catch(() => {});
+    // A delete that's still queued is simply cancelled. An account note's
+    // queued create and text stay (they sync as usual): only the delete goes.
+    if (outcome === "queued") {
+      if (snapshot.source === "supabase") await dropQueuedDeletes(noteId).catch(() => {});
+      else await dropQueuedOps(noteId).catch(() => {});
+    }
     await clearPendingDelete(noteId);
 
     reinstateNote(snapshot);
@@ -644,6 +705,9 @@ export function useNotesOperations(
     };
     try {
       if (snapshot.source === "supabase") {
+        // A create still queued (made offline) goes first: there is nothing
+        // to restore until the server has the note.
+        if (await hasQueuedWrites(noteId).catch(() => false)) await processQueue({ now: true });
         // Out of Trash (also harmless if the queued delete never ran).
         const r = await restoreSupabaseNote(noteId);
         if (!r?.success) throw new Error(r?.error || "Restore failed");

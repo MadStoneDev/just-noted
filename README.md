@@ -14,9 +14,36 @@ pnpm dev
 bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3050](http://localhost:3050) with your browser to see the result (`npm run dev` serves on port 3050).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+You can start editing the page by modifying `src/app/(app)/page.tsx`. The page auto-updates as you edit the file.
+
+The repo is an npm workspace: the web app at the root, the Expo app in
+`apps/mobile`, and the shared packages in `packages/` (`core`, `api-client`,
+`editor-web`). `npm test` runs only the root suite (web + scripts); each
+workspace has its own (`npm run test:core`, `npm run test:mobile`,
+`npm test -w @justnoted/api-client`, `npm test -w @justnoted/editor-web`).
+`npm run test:all` runs every suite.
+
+## Release check
+
+Before every release (a web deploy, an Android or iOS build) and before
+pushing release work, run:
+
+```bash
+npm run release:check
+```
+
+It runs, in one command (`scripts/release-check.mjs`): ESLint over the whole
+repo with no warnings allowed; TypeScript for the web app, the E2E specs and
+every workspace (core, api-client, editor-web, mobile); and every Vitest suite
+(the root and all workspaces). It prints a PASS/FAIL line per step and exits
+non-zero if any failed. A release needs it green.
+
+The seeded Playwright suite is separate, because it needs the local Supabase
+stack and the E2E Valkey: `npm run test:e2e` (see [e2e/README.md](e2e/README.md)).
+Run it too before a release that touches sync, delete/Trash, collaboration or
+the editor.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 

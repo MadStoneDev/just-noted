@@ -36,7 +36,9 @@
     "mobile:version": "node scripts/mobile-version.mjs",
     "mobile:licences": "node scripts/generate-licences.mjs",
     "mobile:ios": "node scripts/build-ios.mjs",
-    "mobile:ios:submit": "node scripts/submit-ios.mjs"
+    "mobile:ios:submit": "node scripts/submit-ios.mjs",
+    "release:check": "node scripts/release-check.mjs",
+    "test:all": "npm test --workspaces --include-workspace-root"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1117.0",

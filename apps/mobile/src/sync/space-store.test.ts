@@ -110,12 +110,13 @@ describe("SpaceStore", () => {
     expect(s.getNote("new")).toMatchObject({ title: "Hi", isPinned: true, content: "hello" });
   });
 
-  it("deleting a note whose create isn't confirmed: nothing else goes, the delete does (its create may have landed)", () => {
+  it("deleting a note whose create isn't confirmed: the create (with its latest text) goes first, then the delete", () => {
     const s = store();
     s.createNote(note("new"), 5);
     s.writeEdit("new", "x", 6);
     s.deleteNote("new", 7);
-    expect(s.outbox().map((o) => o.kind)).toEqual(["delete"]);
+    expect(s.outbox().map((o) => o.kind)).toEqual(["create", "delete"]);
+    expect(s.outbox()[0].payload.content).toBe("x");
     expect(s.isPendingDelete("new")).toBe(true);
     expect(s.getNote("new")!.deletedAt).toBe(7);
   });
@@ -152,16 +153,26 @@ describe("SpaceStore", () => {
     expect(s.status()).toBe("problem");
   });
 
-  it("deleting a synced note hides it, drops its queued writes and blocks new ones", () => {
+  it("deleting a synced note hides it, keeps its queued writes ahead of the delete and blocks new ones", () => {
     const s = store();
     s.replaceNotes([note("a", { content: "x" })]);
     s.writeEdit("a", "xy", 10);
     s.deleteNote("a", 11);
-    expect(s.outbox().map((o) => o.kind)).toEqual(["delete"]);
+    expect(s.outbox().map((o) => o.kind)).toEqual(["save", "delete"]);
+    expect(s.outbox()[0].payload.content).toBe("xy");
     expect(s.isPendingDelete("a")).toBe(true);
     expect(s.getNote("a")!.deletedAt).toBe(11);
     expect(s.writeEdit("a", "late flush", 12)).toBe(false);
-    expect(s.outbox().map((o) => o.kind)).toEqual(["delete"]);
+    expect(s.outbox().map((o) => o.kind)).toEqual(["save", "delete"]);
+  });
+
+  it("a pending delete whose writes are still queued is not settled by a server list (the note stays on disk)", () => {
+    const s = store();
+    s.createNote(note("new", { content: "only copy" }), 5);
+    s.deleteNote("new", 6);
+    s.clearPendingDeletes(["new"]);
+    expect(s.isPendingDelete("new")).toBe(true);
+    expect(s.getNote("new")!.content).toBe("only copy");
   });
 
   it("a server list never drops or overwrites unsynced text, and removes notes gone elsewhere", () => {

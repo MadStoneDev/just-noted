@@ -812,16 +812,26 @@ async function runPass(opts: ProcessQueueOptions): Promise<void> {
     // replay once the note is closed again (or are superseded by its saves).
     const notToWrite = await notesNotToWrite();
 
+    // Each note's latest queued delete: the writes queued before it are the
+    // note as it was when it went to Trash, and go first (audit 2026-12-16).
+    const deleteAt = new Map<string, number>();
+    for (const op of ops) if (op.payload.type === "delete") deleteAt.set(op.payload.noteId, op.timestamp);
+
     for (const op of ops) {
       const noteId = op.payload.noteId;
       if (!gate.mayRun(noteId, 0, null)) continue;
-      // Deleted on this device: only its delete may still go out (an older
-      // entry would replay onto the deleted note).
-      if (op.payload.type !== "delete" && isPendingDelete(noteId)) {
+      // Deleted on this device: a write queued before its delete still goes
+      // (its create, its latest text: what the Trash must hold). One with no
+      // delete queued after it would replay onto the deleted note: dropped.
+      if (op.payload.type !== "delete" && isPendingDelete(noteId) && !(op.timestamp < (deleteAt.get(noteId) ?? -Infinity))) {
         await deleteOp(op.id);
         continue;
       }
-      if (op.payload.type === "update" && notToWrite.has(noteId)) continue;
+      if (op.payload.type === "update" && notToWrite.has(noteId)) {
+        // Its later ops (a delete) never overtake it.
+        gate.hold(noteId);
+        continue;
+      }
 
       // B7: never send another account's cloud op under the current session.
       // Left in the queue untouched (no failure, no backoff) so it syncs once
@@ -844,8 +854,8 @@ async function runPass(opts: ProcessQueueOptions): Promise<void> {
         await deleteOp(op.id);
       } catch {
         // NEVER drop a queued edit. Keep it, back off, and retry later. Ops that
-        // are provably obsolete (superseded by a newer op for the same note, or
-        // a delete) are already removed at enqueue time (see enqueue()).
+        // are provably obsolete (superseded by a newer op of the same kind for
+        // the same note, or by a purge) are already removed at enqueue time.
         op.retryCount += 1;
         op.lastAttempt = Date.now();
         await putOp(op);
@@ -1247,8 +1257,28 @@ export async function dropSupersededUpdates(noteId: string, landed: LandedSave):
   }
 }
 
-// Drop every queued op for a note. Called when a note is deleted so a pending
-// create/update can't replay and resurrect it on the next processQueue cycle.
+/** Is anything other than a delete queued for this note (a create, text, a field)? */
+export async function hasQueuedWrites(noteId: string): Promise<boolean> {
+  return (await getOpsByNoteId(noteId)).some((o) => o.payload.type !== "delete");
+}
+
+/** Is anything at all (a delete included) queued for this note? */
+export async function hasQueuedOps(noteId: string): Promise<boolean> {
+  return (await getOpsByNoteId(noteId)).length > 0;
+}
+
+/**
+ * Undo of a queued delete: drop only the delete. The note's queued create and
+ * text stay and sync as usual.
+ */
+export async function dropQueuedDeletes(noteId: string): Promise<void> {
+  for (const o of await getOpsByNoteId(noteId)) if (o.payload.type === "delete") await deleteOp(o.id);
+  notifySubscribers(await countOps());
+}
+
+// Drop every queued op for a note: a guest note deleted for good, so a pending
+// create/update can't replay and resurrect it. (An account note going to Trash
+// keeps them: they replay ahead of its delete.)
 export async function dropQueuedOps(noteId: string): Promise<void> {
   await deleteOpsByNoteId(noteId);
   const count = await countOps();
