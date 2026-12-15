@@ -5,6 +5,10 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.13 (2026-12-16)
+
+- Moving a note to Trash while offline keeps your latest text: an edit or a new note made offline now reaches Trash and comes back on Restore (before, Trash held the old text, or the new note was lost). Also after restarting the app, and for bulk delete.
+
 ## 0.5.12 (2026-12-15)
 
 - First iOS build (TestFlight).
