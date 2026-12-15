@@ -19,7 +19,7 @@ Store Connect API key.
 | Icon | `apps/mobile/assets/icon.png` | 1024×1024, RGB with no transparency (App Store rule). Made by `scripts/generate-app-icons.py` |
 | Splash | `expo-splash-screen` plugin in `app.json` | `splash-icon.png` on the brand colour, same in dark mode |
 | iPhone only | `ios.supportsTablet: false` | |
-| In-app purchase | `react-native-purchases` (RevenueCat) | key `EXPO_PUBLIC_REVENUECAT_IOS_KEY` (`iap-setup.md`). **Without it** the build works and sells nothing: no Get Scribe in Settings, Plan or the share sheet, no prices, no Restore purchases |
+| In-app purchase | `react-native-purchases` (RevenueCat) **pinned to 11.1.1**: 12.x installs on iOS through Swift Package Manager only (its `PurchasesHybridCommon` 21.x pod isn't on CocoaPods, which went read-only in December 2026), and this Expo app builds with CocoaPods. Don't upgrade it until the app moves to SPM | key `EXPO_PUBLIC_REVENUECAT_IOS_KEY` (`iap-setup.md`). **Without it** the build works and sells nothing: no Get Scribe in Settings, Plan or the share sheet, no prices, no Restore purchases |
 | Crash reports | `@sentry/react-native` | `EXPO_PUBLIC_SENTRY_DSN`; empty = off |
 | Account deletion, restore purchases, terms, licences | in the app | App Review guidelines 5.1.1(v) and 3.1.1 |
 
