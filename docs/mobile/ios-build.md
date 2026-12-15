@@ -1,86 +1,100 @@
 # The first iOS build
 
 The iOS app is the same code as Android. Everything below is set up in the
-repo; what's left is Apple accounts, keys and the build itself.
+repo; what's left is Apple accounts, keys and the build itself. No Mac is
+needed: EAS builds in the cloud, and the upload to TestFlight uses an App
+Store Connect API key.
 
 ## What's configured (in the repo)
 
 | | Where | Value |
 |---|---|---|
 | Bundle ID | `apps/mobile/app.json` › `ios.bundleIdentifier` | `com.madstonedev.justnoted` |
-| Version / build | `apps/mobile/package.json`, `build-number.json` (via `app.config.js`; `eas.json` `appVersionSource: local`) | e.g. 0.5.x (build N); a build number is never reused across Android and iOS |
-| Icon | `apps/mobile/assets/icon.png` | 1024×1024, no transparency (App Store rule). Made by `scripts/generate-app-icons.py`; replace it with designed art whenever you like |
-| Splash | `expo-splash-screen` plugin in `app.json` | `splash-icon.png` on the canvas colour, dark variant for dark mode |
-| Permission strings | `app.json` plugins | Photos: chat pictures and notebook covers. Microphone: voice messages. No camera, location, contacts or tracking |
-| Encryption export | `ios.config.usesNonExemptEncryption: false` | HTTPS only: no export compliance questions per build |
+| Version / build | `apps/mobile/package.json`, `build-number.json` (via `app.config.js`; `eas.json` `appVersionSource: local`) | e.g. 0.5.x (build N). `npm run mobile:ios` takes the next build number, like the Android builds; a number is never reused across Android and iOS |
+| Build profile | `apps/mobile/eas.json` › `build.production` | store distribution, Node 22, `APP_VARIANT=prod`, `EXPO_PUBLIC_BACKEND=production`, the EAS **production** environment's variables |
+| Editor bundle | `apps/mobile/package.json` › `eas-build-post-install` | EAS uploads the working tree without git-ignored files, so the generated `editor-html.generated.ts` is built on the build server |
+| Encryption export | `ios.config.usesNonExemptEncryption: false` | `ITSAppUsesNonExemptEncryption = NO` in Info.plist: HTTPS only, no export compliance question per build |
+| Permission strings | `app.json` plugins | Photos (`NSPhotoLibraryUsageDescription`): chat pictures and notebook covers. Microphone (`NSMicrophoneUsageDescription`): voice messages in chat (set on both expo-audio and expo-image-picker: a `false` on either one removes it). No camera, Face ID, location, contacts or tracking |
+| Background modes | expo-audio `enableBackgroundPlayback: false` | none (App Review rejects an `audio` background mode the app doesn't use) |
+| Icon | `apps/mobile/assets/icon.png` | 1024×1024, RGB with no transparency (App Store rule). Made by `scripts/generate-app-icons.py` |
+| Splash | `expo-splash-screen` plugin in `app.json` | `splash-icon.png` on the brand colour, same in dark mode |
 | iPhone only | `ios.supportsTablet: false` | |
-| In-app purchase | `react-native-purchases` (RevenueCat) | key `EXPO_PUBLIC_REVENUECAT_IOS_KEY`; products `justnoted_scribe_monthly` / `_yearly`, entitlement `scribe` (`iap-setup.md`) |
-| Crash reports | `@sentry/react-native` plugin | `EXPO_PUBLIC_SENTRY_DSN`; uploading source maps is optional (`SENTRY_AUTH_TOKEN`) |
+| In-app purchase | `react-native-purchases` (RevenueCat) | key `EXPO_PUBLIC_REVENUECAT_IOS_KEY` (`iap-setup.md`). **Without it** the build works and sells nothing: no Get Scribe in Settings, Plan or the share sheet, no prices, no Restore purchases |
+| Crash reports | `@sentry/react-native` | `EXPO_PUBLIC_SENTRY_DSN`; empty = off |
 | Account deletion, restore purchases, terms, licences | in the app | App Review guidelines 5.1.1(v) and 3.1.1 |
 
-Every feature is cross-platform: there are iOS paths for the editor WebView
-recovery, haptics and Manage subscription (`Purchases.showManageSubscriptions`).
+Platform-specific code has an iOS path everywhere: haptics (Taptic Engine;
+the Android vibrator module `modules/jn-haptics` is Android-only and never
+loaded on iOS), background time to finish a sync (`modules/background-time`,
+iOS only), keyboard avoidance, the date picker and Manage subscription.
+
+`npm run mobile:ios -- --dry-run` checks the version and prints what it would run.
 
 ## What you need first (once)
 
 1. **Apple Developer Program** membership, active.
-2. **App Store Connect › Apps › +**: a new app with bundle ID
+2. **App Store Connect › Apps › +**: a new iOS app with bundle ID
    `com.madstonedev.justnoted` (register the ID under Certificates, IDs &
-   Profiles › Identifiers first if it isn't offered). Note the app's
-   **Apple ID** (a number): `eas submit` asks for it as `ascAppId`.
-3. The **subscriptions** and the **RevenueCat iOS app** from
-   `iap-setup.md` (App Store part). Without the key the app builds fine and
-   shows buying as unavailable.
-4. **The EAS production environment variables**, which the build servers
-   read instead of `.env.local`:
+   Profiles › Identifiers first if it isn't offered; EAS also registers it on
+   the first build). Any SKU, e.g. `justnoted-ios`.
+3. **An App Store Connect API key** (Users and Access › Integrations › App
+   Store Connect API › Team Keys, role **App Manager** or Admin). The `.p8` goes
+   outside the repo at `~/.justnoted/apple/AuthKey_EAS.p8` (`chmod 600` it).
+   Its Key ID and the Issuer ID go in **`apps/mobile/.env.asc.local`**
+   (git-ignored; copy `apps/mobile/.env.asc.example`):
    ```
-   cd apps/mobile
-   npx eas-cli@latest login
-   npx eas-cli@latest env:push --environment production --path .env.local
-   npx eas-cli@latest env:list --environment production
+   EXPO_ASC_KEY_ID=ABC123DEFG
+   EXPO_ASC_ISSUER_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
    ```
-   They must include `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`,
-   `EXPO_PUBLIC_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_REVENUECAT_IOS_KEY` and
-   `EXPO_PUBLIC_SENTRY_DSN`. Add `EXPO_PUBLIC_BACKEND=production` too.
+4. **The EAS production environment** (the build servers read it instead of
+   `.env.local`). It has `EXPO_PUBLIC_SUPABASE_URL`,
+   `EXPO_PUBLIC_SUPABASE_ANON_KEY`, `EXPO_PUBLIC_TURNSTILE_SITE_KEY` and
+   `EXPO_PUBLIC_TURNSTILE_BASE_URL`; `eas.json` adds `EXPO_PUBLIC_BACKEND`.
+   Later: `EXPO_PUBLIC_REVENUECAT_IOS_KEY` (purchases) and
+   `EXPO_PUBLIC_SENTRY_DSN` (crash reports), with
+   `npx eas-cli@latest env:create --environment production` in `apps/mobile`.
+   Check with `npx eas-cli@latest env:list --environment production`.
 
-## Option A: EAS Build in the cloud (no Mac needed; recommended)
-
-```
-npm run mobile:version patch -- --note "First iOS build"   # new version, as for every build
-npm run mobile:ios                                         # = node scripts/build-ios.mjs
-```
-
-The first run asks you to sign in with your Apple ID (2FA). Let EAS create
-and manage the **distribution certificate** and **provisioning profile**
-("Yes" to each). It then uploads the committed project and builds. A free
-EAS plan queues for a while; a build takes about 15–25 minutes.
-
-Then send it to TestFlight:
+## Building (EAS cloud, no Mac)
 
 ```
-cd apps/mobile && npx eas-cli@latest submit -p ios --latest
+npm run mobile:version patch -- --note "First iOS build (TestFlight)."
+npm run mobile:ios
 ```
 
-It asks for the App Store Connect app (the `ascAppId` from step 2) and
-creates an App Store Connect API key the first time. After Apple finishes
-processing (5–30 minutes), add yourself to an **internal testing** group in
-TestFlight and install it from the TestFlight app. Commit
-`apps/mobile/build-number.json` and `CHANGELOG.md` afterwards.
+Like every build, it takes a new patch version first, then the next build
+number. The first run asks you to sign in with your Apple ID (2FA) and to
+choose the team. Answer **Yes** to letting EAS create and manage the
+**distribution certificate** and **provisioning profile**. It then uploads the
+project and builds; a free EAS plan queues for a while, and a build takes
+about 15–25 minutes. Later builds reuse the certificates and don't ask.
 
-## Option B: on a Mac
+Afterwards commit `apps/mobile/build-number.json` and `CHANGELOG.md`.
 
-On a Mac with Xcode 16+, Node 22 and CocoaPods:
+## Submitting to TestFlight
 
 ```
-git clone … && cd justnoted && npm ci
-cp <your>/apps/mobile/.env.local apps/mobile/.env.local
-npm run mobile:ios -- --local          # eas build --local: same recipe, builds on the Mac
+npm run mobile:ios:submit
 ```
 
-This makes a signed `.ipa` in `apps/mobile`. Upload it with
-`npx eas-cli@latest submit -p ios --path <file>.ipa`, or with Apple's
-Transporter app. To run on a cable-connected iPhone during development
-instead: `cd apps/mobile && npx expo run:ios --device`.
+It reads the key ID and issuer ID from `apps/mobile/.env.asc.local`, checks
+that the `.p8` is there (never opening it), and runs
+`eas submit -p ios --profile production --latest`: no Apple ID sign-in. The
+first time it finds the App Store Connect app by bundle ID (step 2 above);
+to skip that lookup, add `"ascAppId": "<the app's Apple ID, a number>"` to
+`eas.json` › `submit.production.ios`. `-- --id <EAS build id>` or
+`-- --path <file>.ipa` submits a particular build.
+
+After Apple processes the build (5–30 minutes), add yourself to an
+**internal testing** group in TestFlight and install it with the TestFlight
+app. Commit `apps/mobile/CHANGELOG.md` (the script adds the upload line).
+
+## On a Mac (optional)
+
+With Xcode 16+, Node 22 and CocoaPods: `npm run mobile:ios -- --local`
+builds the same recipe on the Mac into a signed `.ipa`; submit it with
+`npm run mobile:ios:submit -- --path <file>.ipa`. To run on a cable-connected
+iPhone during development: `cd apps/mobile && npx expo run:ios --device`.
 
 ## Before submitting for review (not needed for TestFlight internal testing)
 
@@ -92,3 +106,5 @@ instead: `cd apps/mobile && npx expo run:ios --device`.
 - Sign-in for App Review: a demo account in App Review Information (the app
   signs in with an emailed code, so give them an account that works, or
   explain that the app is fully usable without signing in).
+- If the subscriptions are live: the RevenueCat iOS key in the EAS production
+  environment, the products attached to the version, and a new build.

@@ -8,7 +8,9 @@
 //   node scripts/build-ios.mjs --dry-run  checks and prints what it would run
 //
 // The JavaScript's EXPO_PUBLIC_* values come from the EAS "production"
-// environment (eas.json), not .env.local: the build servers never see it.
+// environment (eas.json), not .env.local: the build servers never see it
+// (EAS uploads the working tree minus .gitignore'd files, so also not the
+// generated editor bundle: package.json's eas-build-post-install builds it there).
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { addChangelogLine, CHANGELOG, localDate, MOBILE, nextBuildNumber, readAppVersion, readBuildNumber, ROOT, versionSection } from "./lib/app-version.mjs";
@@ -23,7 +25,12 @@ const fail = (m) => {
 
 if (local && process.platform !== "darwin") fail("--local needs a Mac with Xcode. Without one, run the EAS cloud build (no --local).");
 const version = readAppVersion();
-if (versionSection(fs.readFileSync(CHANGELOG, "utf8"), version) === null) fail(`CHANGELOG.md has no ${version} heading: npm run mobile:version patch (or minor)`);
+const section = versionSection(fs.readFileSync(CHANGELOG, "utf8"), version);
+if (section === null) fail(`CHANGELOG.md has no ${version} heading: npm run mobile:version patch (or minor)`);
+// One iOS build per version, as for Android: the next one gets a new patch version.
+if (/^- iOS build \d+/m.test(section) && process.env.ALLOW_REBUILD !== "1" && !dry) {
+  fail(`${version} already has an iOS build. Every build gets a new patch version: npm run mobile:version patch -- --note "what changed"`);
+}
 
 const git = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" }).stdout?.trim() ?? "";
 const dirty = git("status", "--porcelain", "--untracked-files=no").split("\n").filter((l) => l && !/apps\/mobile\/(build-number\.json|CHANGELOG\.md)$/.test(l));
@@ -46,4 +53,4 @@ const run = (cmd, a, opts) => {
 run("npm", ["run", "build", "-w", "@justnoted/editor-web"], { cwd: ROOT });
 run("npx", args, { cwd: MOBILE, env: { ...process.env, APP_COMMIT: commit } });
 fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, `iOS build ${build} (production, ${local ? "built on a Mac" : "EAS"}) from ${commit}, ${localDate()}.`));
-log(`done. Commit apps/mobile/build-number.json and CHANGELOG.md. Upload to TestFlight: cd apps/mobile && npx eas-cli@latest submit -p ios --latest`);
+log(`done. Commit apps/mobile/build-number.json and CHANGELOG.md. Upload to TestFlight: npm run mobile:ios:submit`);

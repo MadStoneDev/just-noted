@@ -35,7 +35,8 @@
     "mobile:play:upload": "node scripts/build-apk.mjs prod --upload-only",
     "mobile:version": "node scripts/mobile-version.mjs",
     "mobile:licences": "node scripts/generate-licences.mjs",
-    "mobile:ios": "node scripts/build-ios.mjs"
+    "mobile:ios": "node scripts/build-ios.mjs",
+    "mobile:ios:submit": "node scripts/submit-ios.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1117.0",

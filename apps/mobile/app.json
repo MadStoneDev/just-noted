@@ -42,7 +42,8 @@
       [
         "expo-secure-store",
         {
-          "configureAndroidBackup": true
+          "configureAndroidBackup": true,
+          "faceIDPermission": false
         }
       ],
       [
@@ -50,13 +51,14 @@
         {
           "photosPermission": "JustNoted uses your photos so you can send pictures in a note's chat and choose notebook covers.",
           "cameraPermission": false,
-          "microphonePermission": false
+          "microphonePermission": "JustNoted uses the microphone so you can send voice messages in a note's chat."
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "JustNoted uses the microphone so you can send voice messages in a note's chat."
+          "microphonePermission": "JustNoted uses the microphone so you can send voice messages in a note's chat.",
+          "enableBackgroundPlayback": false
         }
       ]
     ],

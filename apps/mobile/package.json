@@ -55,7 +55,8 @@
     "test": "vitest run",
     "typecheck": "npm run editor && tsc --noEmit",
     "doctor": "expo-doctor",
-    "editor": "npm run build -w @justnoted/editor-web"
+    "editor": "npm run build -w @justnoted/editor-web",
+    "eas-build-post-install": "npm run editor"
   },
   "private": true
 }

@@ -20,10 +20,24 @@
       }
     },
     "production": {
-      "environment": "production"
+      "environment": "production",
+      "node": "22.22.2",
+      "env": {
+        "APP_VARIANT": "prod",
+        "EXPO_PUBLIC_BACKEND": "production"
+      },
+      "ios": {
+        "distribution": "store"
+      }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascApiKeyPath": "$EXPO_ASC_API_KEY_PATH",
+        "ascApiKeyId": "$EXPO_ASC_KEY_ID",
+        "ascApiKeyIssuerId": "$EXPO_ASC_ISSUER_ID"
+      }
+    }
   }
 }
