@@ -54,7 +54,7 @@ export default function OfflineIndicator() {
 
   return (
     <div
-      className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full shadow-lg flex items-center gap-2 text-xs font-medium transition-all duration-300 ${
+      className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-[var(--z-toast)] px-4 py-2 rounded-full shadow-lg flex items-center gap-2 text-xs font-medium transition-all duration-300 ${
         isOnline
           ? "bg-[var(--color-success)] text-white"
           : "bg-[var(--color-warning)] text-white"

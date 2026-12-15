@@ -89,7 +89,7 @@ export default function UpdateAvailableBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-x-0 bottom-0 z-[9600] flex justify-center px-4 pb-[calc(env(safe-area-inset-bottom)+12px)] pointer-events-none print:hidden"
+      className="fixed inset-x-0 bottom-0 z-[var(--z-toast)] flex justify-center px-4 pb-[calc(env(safe-area-inset-bottom)+12px)] pointer-events-none print:hidden"
     >
       <div className="pointer-events-auto flex items-center gap-3 w-full sm:w-auto sm:max-w-[460px] rounded-[var(--radius-12)] border border-[var(--color-hairline)] bg-[var(--color-panel-alt)] shadow-[0_16px_40px_rgba(0,0,0,.35)] px-4 py-2.5">
         <span className="flex-1 text-[13px] leading-snug text-[var(--color-ink-1)]">

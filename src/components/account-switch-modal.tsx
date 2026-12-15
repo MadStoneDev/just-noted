@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Modal } from "@/components/ds/modal";
+import { LayerPortal } from "@/components/ds/layer";
 import { useNotesStore } from "@/stores/notes-store";
 import { useOfflineQueue } from "@/hooks/use-online-status";
 import { OFFLINE_SWITCH_MESSAGE, type DeviceAccount } from "@/utils/accounts";
@@ -118,8 +119,10 @@ export function AccountSwitchTransition({
 }: {
   target: { handle: string; displayName?: string; email: string; avatarUrl?: string };
 }) {
+  // Portaled: it's opened from the rail's account menu, inside the side panel.
   return (
-    <div className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-[var(--color-canvas)]">
+    <LayerPortal>
+    <div className="fixed inset-0 z-[var(--z-modal)] flex flex-col items-center justify-center bg-[var(--color-canvas)]">
       <div className="relative">
         <Avatar url={target.avatarUrl} name={target.displayName || target.email} size={56} className="ring-1 ring-[var(--color-hairline)]" />
         <span className="absolute inset-0 rounded-full ring-[3px] ring-[var(--color-accent-tint-border)] animate-ping" />
@@ -144,5 +147,6 @@ export function AccountSwitchTransition({
         }
       `}</style>
     </div>
+    </LayerPortal>
   );
 }

@@ -49,7 +49,7 @@ export function MobileTabBar({
   return (
     <nav
       aria-label="Primary"
-      className="lg:hidden relative z-50 flex-none flex items-stretch bg-[var(--color-panel)] border-t border-[var(--color-hairline)]"
+      className="lg:hidden relative z-[var(--z-sticky)] flex-none flex items-stretch bg-[var(--color-panel)] border-t border-[var(--color-hairline)]"
       style={{
         height: "calc(58px + env(safe-area-inset-bottom))",
         paddingBottom: "env(safe-area-inset-bottom)",
@@ -274,7 +274,7 @@ export function MobileFab({ onClick }: { onClick: () => void }) {
     <button
       onClick={onClick}
       aria-label="New note"
-      className="lg:hidden fixed right-[18px] z-40 w-14 h-14 rounded-full flex items-center justify-center shadow-[var(--shadow-lg)] active:scale-95 transition-transform"
+      className="lg:hidden fixed right-[18px] z-[var(--z-sticky)] w-14 h-14 rounded-full flex items-center justify-center shadow-[var(--shadow-lg)] active:scale-95 transition-transform"
       style={{
         bottom: "calc(94px + env(safe-area-inset-bottom))",
         backgroundColor: "var(--color-accent-fill)",

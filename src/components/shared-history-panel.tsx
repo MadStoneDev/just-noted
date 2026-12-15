@@ -43,7 +43,7 @@ export function SharedHistoryPanel({ shortcode, onClose }: { shortcode: string; 
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9000] flex justify-end">
+    <div className="fixed inset-0 z-[var(--z-modal)] flex justify-end">
       <div className="absolute inset-0 bg-[var(--color-bg-overlay)]" onClick={onClose} />
       <aside className="relative w-[320px] max-w-[90vw] h-full flex flex-col bg-[var(--color-panel-alt)] border-l border-[var(--color-hairline)] shadow-[var(--shadow-lg)]">
         <div className="flex-none flex items-center justify-between h-11 px-4 border-b border-[var(--color-hairline-soft)]">

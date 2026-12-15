@@ -415,7 +415,7 @@ export default function RoadmapView() {
 
       {showSuggest &&
         createPortal(
-          <div className="fixed inset-0 z-[9500] flex items-start justify-center px-4 pt-[12vh]">
+          <div className="fixed inset-0 z-[var(--z-modal)] flex items-start justify-center px-4 pt-[12vh]">
             <div className="absolute inset-0 bg-[var(--color-bg-overlay)]" onClick={() => setShowSuggest(false)} />
             <div className="relative w-full max-w-[460px] bg-[var(--color-panel-alt)] border border-[var(--color-hairline)] rounded-[16px] shadow-[0_24px_60px_rgba(0,0,0,.45)] overflow-hidden">
               <div className="flex items-center gap-2 px-4 h-12 border-b border-[var(--color-hairline-soft)]">

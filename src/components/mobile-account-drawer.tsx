@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import { useEscapeLayer } from "@/utils/escape-stack";
+import { LayerPortal } from "@/components/ds/layer";
 import { createClient } from "@/utils/supabase/client";
 import { getAccounts, switchToAccount, isOffline, OFFLINE_SWITCH_MESSAGE, type DeviceAccount } from "@/utils/accounts";
 import { useToast } from "@/components/ui/toast";
@@ -81,9 +82,10 @@ export function MobileAccountDrawer({ open, onClose }: { open: boolean; onClose:
         />
       )}
 
+      <LayerPortal>
       {/* Backdrop */}
       <div
-        className={`fixed inset-0 z-[9600] lg:hidden transition-opacity duration-[var(--duration-slow)] ${
+        className={`fixed inset-0 z-[var(--z-modal)] lg:hidden transition-opacity duration-[var(--duration-slow)] ${
           open ? "bg-[var(--color-bg-overlay)] opacity-100" : "opacity-0 pointer-events-none"
         }`}
         onClick={onClose}
@@ -93,7 +95,7 @@ export function MobileAccountDrawer({ open, onClose }: { open: boolean; onClose:
         role="dialog"
         aria-modal={open ? true : undefined}
         aria-label="Account"
-        className={`fixed inset-x-0 bottom-0 z-[9601] lg:hidden bg-[var(--color-panel-alt)] border-t border-[var(--color-hairline)] rounded-t-[var(--radius-xl)] shadow-[0_-16px_40px_rgba(0,0,0,.35)] transition-transform duration-[var(--duration-slow)] ${
+        className={`fixed inset-x-0 bottom-0 z-[var(--z-modal)] lg:hidden bg-[var(--color-panel-alt)] border-t border-[var(--color-hairline)] rounded-t-[var(--radius-xl)] shadow-[0_-16px_40px_rgba(0,0,0,.35)] transition-transform duration-[var(--duration-slow)] ${
           open ? "translate-y-0" : "translate-y-full"
         }`}
         style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 12px)", transitionTimingFunction: "var(--ease-spring)" }}
@@ -165,6 +167,7 @@ export function MobileAccountDrawer({ open, onClose }: { open: boolean; onClose:
           </button>
         </div>
       </div>
+      </LayerPortal>
     </>
   );
 }

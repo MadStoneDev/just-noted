@@ -184,7 +184,7 @@ export default function DockedToolbar({ getEditor, containerRef, onBeforeEdit }:
           // preventDefault keeps the editor selection while picking a swatch.
           onMouseDown={(e) => e.preventDefault()}
           style={{ position: "fixed", left: hlPos.left, bottom: hlPos.bottom, transform: "translateX(-50%)" }}
-          className="z-[60] flex items-center gap-1 p-1.5 rounded-[var(--radius-md)] border border-[var(--color-border-secondary)] bg-[var(--color-bg-secondary)] shadow-lg"
+          className="z-[var(--z-popover)] flex items-center gap-1 p-1.5 rounded-[var(--radius-md)] border border-[var(--color-border-secondary)] bg-[var(--color-bg-secondary)] shadow-lg"
         >
           {HIGHLIGHT_COLORS.map((c) => (
             <button

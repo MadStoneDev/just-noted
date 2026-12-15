@@ -4,6 +4,7 @@
 import React, { useEffect, useCallback } from "react";
 import { IconX } from "@tabler/icons-react";
 import { useEscapeLayer } from "@/utils/escape-stack";
+import { LayerPortal } from "@/components/ds/layer";
 
 interface ModalProps {
   isOpen: boolean;
@@ -53,8 +54,9 @@ export function Modal({
   };
 
   return (
+    <LayerPortal>
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4"
       onClick={handleBackdropClick}
       role="dialog"
       aria-modal="true"
@@ -91,6 +93,7 @@ export function Modal({
         <div className="p-4">{children}</div>
       </div>
     </div>
+    </LayerPortal>
   );
 }
 

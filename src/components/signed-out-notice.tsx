@@ -48,7 +48,7 @@ export function SignedOutNotice() {
       role="status"
       aria-live="polite"
       data-testid="signed-out-notice"
-      className="fixed inset-x-0 top-0 z-[9500] flex justify-center px-4 pt-[calc(env(safe-area-inset-top)+12px)] pointer-events-none print:hidden"
+      className="fixed inset-x-0 top-0 z-[var(--z-toast)] flex justify-center px-4 pt-[calc(env(safe-area-inset-top)+12px)] pointer-events-none print:hidden"
     >
       <div className="pointer-events-auto flex items-center gap-3 w-full sm:w-auto sm:max-w-[520px] rounded-[var(--radius-12)] border border-[var(--color-warn-tint-border)] bg-[var(--color-warn-tint)] shadow-[0_16px_40px_rgba(0,0,0,.25)] px-4 py-2.5">
         <IconCloudOff size={17} className="text-[var(--color-warn)] shrink-0" />

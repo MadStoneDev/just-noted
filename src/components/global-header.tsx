@@ -43,7 +43,7 @@ export default function GlobalHeader({
   ];
 
   return (
-    <header className="fixed w-full z-50 print:hidden">
+    <header className="fixed w-full z-[var(--z-sticky)] print:hidden">
       <nav className="px-4 md:px-6 flex items-center justify-between w-full h-14 bg-[var(--color-bg-primary)]/80 backdrop-blur-xl border-b border-[var(--color-border-secondary)]">
         {/* Left side */}
         <div className="flex items-center gap-2">

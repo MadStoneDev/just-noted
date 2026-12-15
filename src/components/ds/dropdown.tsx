@@ -16,6 +16,7 @@ import {
   type Placement,
 } from "@floating-ui/react";
 import { cn } from "@/lib/utils";
+import { useLayerRoot, Z } from "./layer";
 
 interface DropdownProps {
   trigger: React.ReactNode;
@@ -54,10 +55,14 @@ export function Dropdown({
     open: isOpen,
     onOpenChange: setIsOpen,
     placement,
+    strategy: "fixed",
     middleware: [offset(4), flip(), shift({ padding: 8 })],
     whileElementsMounted: autoUpdate,
   });
 
+  // The enclosing dialog's layer when inside one (so the menu stacks above
+  // that dialog), else <body>.
+  const layerRoot = useLayerRoot();
   const click = useClick(context);
   // Escape goes through the shared layer stack (utils/escape-stack) so only the
   // topmost layer closes; floating-ui's own Escape handler would race it.
@@ -78,16 +83,15 @@ export function Dropdown({
       </div>
 
       {isOpen && (
-        <FloatingPortal>
+        <FloatingPortal root={layerRoot ?? undefined}>
           <div
             ref={refs.setFloating}
             style={floatingStyles}
             {...getFloatingProps()}
             className={cn(
-              // Portaled to <body>, so it can't inherit a drawer/modal's stacking
-              // context — it needs an explicit tier above them (10000) and below
-              // toasts (10050). See the z-index scale note below.
-              "z-[10010] min-w-[180px] max-h-[min(400px,60vh)] overflow-y-auto py-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border-primary)] rounded-[var(--radius-lg)] shadow-[var(--shadow-lg)] transition-opacity duration-[var(--duration-fast)]",
+              // Portaled to the layer root (ds/layer.tsx), at the popover tier.
+              Z.popover,
+              "min-w-[180px] max-h-[min(400px,60vh)] overflow-y-auto py-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border-primary)] rounded-[var(--radius-lg)] shadow-[var(--shadow-lg)] transition-opacity duration-[var(--duration-fast)]",
               isPositioned ? "opacity-100" : "opacity-0",
               className,
             )}

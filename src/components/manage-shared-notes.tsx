@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useEscapeLayer } from "@/utils/escape-stack";
+import { LayerPortal } from "@/components/ds/layer";
 import { createClient } from "@/utils/supabase/client";
 import {
   IconLink,
@@ -138,8 +139,9 @@ function ConfirmModal({
       : "bg-[var(--color-warning)] hover:bg-[var(--color-warning)]";
 
   return (
+    <LayerPortal>
     <div
-      className="fixed inset-0 flex items-center justify-center bg-[var(--color-bg-overlay)] z-50"
+      className="fixed inset-0 flex items-center justify-center bg-[var(--color-bg-overlay)] z-[var(--z-modal)]"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -172,6 +174,7 @@ function ConfirmModal({
         </div>
       </div>
     </div>
+    </LayerPortal>
   );
 }
 
@@ -640,8 +643,9 @@ export default function ManageSharedNotes({ userId }: { userId: string }) {
 
       {/* Add user modal */}
       {addUserModal && (
+        <LayerPortal>
         <div
-          className="fixed inset-0 flex items-center justify-center bg-[var(--color-bg-overlay)] z-50"
+          className="fixed inset-0 flex items-center justify-center bg-[var(--color-bg-overlay)] z-[var(--z-modal)]"
           role="dialog"
           aria-modal="true"
           aria-label="Add user"
@@ -694,6 +698,7 @@ export default function ManageSharedNotes({ userId }: { userId: string }) {
             </div>
           </div>
         </div>
+        </LayerPortal>
       )}
 
       {/* Change share type confirmation */}

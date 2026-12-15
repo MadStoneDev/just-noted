@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { useEscapeLayer } from "@/utils/escape-stack";
+import { AnchoredPopover, useAnchoredPopover } from "@/components/ds/layer";
 import { useNotesStore } from "@/stores/notes-store";
 import { TAG_COLORS } from "@/types/tag";
 import {
@@ -31,6 +32,9 @@ export default function TagPicker({ noteId, assignedTagIds, onAssign, onRemove }
   );
   const menuRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Portaled (it opens from note cards in the side panel, which clips and
+  // layers its contents), anchored to the button.
+  const popover = useAnchoredPopover(isOpen, "bottom-end");
   // Escape leaves "new tag" first, then closes the picker.
   useEscapeLayer(isOpen, () => {
     if (isCreating) {
@@ -51,14 +55,14 @@ export default function TagPicker({ noteId, assignedTagIds, onAssign, onRemove }
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-        setIsCreating(false);
-      }
+      const target = e.target as Node;
+      if (menuRef.current?.contains(target) || popover.refs.floating.current?.contains(target)) return;
+      setIsOpen(false);
+      setIsCreating(false);
     };
     if (isOpen) document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [isOpen]);
+  }, [isOpen, popover.refs.floating]);
 
   useEffect(() => {
     if (isCreating && inputRef.current) inputRef.current.focus();
@@ -97,7 +101,9 @@ export default function TagPicker({ noteId, assignedTagIds, onAssign, onRemove }
   return (
     <div ref={menuRef} className="relative">
       <button
+        ref={popover.refs.setReference}
         onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
         className="group flex items-center gap-1.5 px-2 py-1.5 rounded-[var(--radius-md)] hover:bg-[var(--color-hover)] transition-colors duration-[var(--duration-fast)] text-[var(--color-text-tertiary)] hover:text-[var(--color-text-secondary)]"
         title="Tags"
       >
@@ -107,8 +113,12 @@ export default function TagPicker({ noteId, assignedTagIds, onAssign, onRemove }
         )}
       </button>
 
-      {isOpen && (
-        <div className="absolute top-full right-0 mt-1 w-56 bg-[var(--color-bg-elevated)] border border-[var(--color-border-secondary)] rounded-[var(--radius-lg)] shadow-[var(--shadow-lg)] z-50 overflow-hidden">
+      <AnchoredPopover
+        open={isOpen}
+        anchor={popover}
+        data-testid="tag-picker-menu"
+        className="w-56 bg-[var(--color-bg-elevated)] border border-[var(--color-border-secondary)] rounded-[var(--radius-lg)] shadow-[var(--shadow-lg)] overflow-hidden"
+      >
           <div className="p-2 max-h-60 overflow-y-auto">
             {tags.length === 0 && !isCreating && (
               <p className="text-xs text-[var(--color-text-tertiary)] px-2 py-3 text-center">
@@ -195,8 +205,7 @@ export default function TagPicker({ noteId, assignedTagIds, onAssign, onRemove }
               </button>
             </div>
           )}
-        </div>
-      )}
+      </AnchoredPopover>
     </div>
   );
 }

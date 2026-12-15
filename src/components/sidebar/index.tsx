@@ -60,6 +60,7 @@ import {
 } from "@tabler/icons-react";
 import { Dropdown, DropdownItem } from "@/components/ds/dropdown";
 import { ConfirmModal, Modal } from "@/components/ds/modal";
+import { LayerPortal } from "@/components/ds/layer";
 import { FullPageLink } from "@/components/ui/full-page-link";
 
 interface SidebarProps {
@@ -679,7 +680,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
     <>
       {/* Overlay for mobile — tap to close */}
       <div
-        className={`fixed inset-0 z-40 lg:hidden transition-opacity duration-[var(--duration-slow)] ${
+        className={`fixed inset-0 z-[var(--z-panel)] lg:hidden transition-opacity duration-[var(--duration-slow)] ${
           listOpen
             ? "bg-[var(--color-bg-overlay)] opacity-100"
             : "opacity-0 pointer-events-none"
@@ -688,10 +689,13 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
       />
 
       {/* Sidebar — full-width drawer on mobile (below the header); animates
-          between 0 and 248px on desktop. */}
+          between 0 and 248px on desktop. It is a stacking context (isolation),
+          so anything that must float over the note pane — dialogs, sheets,
+          menus — renders through LayerPortal (components/ds/layer.tsx), never
+          in place. */}
       <aside
         ref={sidebarRef}
-        className={`relative left-0 h-full z-40 lg:z-auto bg-[var(--color-panel)] border-r border-[var(--color-hairline)] overflow-hidden [isolation:isolate] ${
+        className={`relative left-0 h-full z-[var(--z-panel)] lg:z-auto bg-[var(--color-panel)] border-r border-[var(--color-hairline)] overflow-hidden [isolation:isolate] ${
           listOpen ? "w-full lg:w-[340px]" : "w-0 invisible lg:visible lg:w-14"
         }`}
         style={{
@@ -1205,9 +1209,12 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
               <SharedNavList onOpen={(sc) => onOpenShared?.(sc)} onOpenOwned={handleNoteClick} activeShortcode={activeShortcode} activeNoteId={activeNoteId} />
             )}
 
-            {/* ===== FILTER SHEET (mobile) / MODAL (desktop) ===== */}
+            {/* ===== FILTER SHEET (mobile) / MODAL (desktop) =====
+                Portaled: in place it was layered inside the sidebar's stacking
+                context, under the note pane at desktop widths. */}
+            <LayerPortal>
             <div
-              className={`fixed inset-0 z-50 flex items-end md:items-center justify-center ${filterSheetOpen ? "" : "pointer-events-none"}`}
+              className={`fixed inset-0 z-[var(--z-modal)] flex items-end md:items-center justify-center ${filterSheetOpen ? "" : "pointer-events-none"}`}
               aria-hidden={!filterSheetOpen}
             >
               <div
@@ -1215,6 +1222,9 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                 onClick={() => setFilterSheetOpen(false)}
               />
               <div
+                role={filterSheetOpen ? "dialog" : undefined}
+                aria-modal={filterSheetOpen ? true : undefined}
+                aria-label={filterSheetOpen ? "Filter & sort" : undefined}
                 className={`relative w-full md:w-[440px] md:max-w-[92vw] max-h-[85vh] bg-[var(--color-raised)] border-t md:border border-[var(--color-hairline)] rounded-t-[var(--radius-xl)] md:rounded-[var(--radius-xl)] shadow-[var(--shadow-lg)] transition-all duration-[var(--duration-slow)] flex flex-col ${filterSheetOpen ? "translate-y-0 opacity-100 md:scale-100" : "translate-y-full opacity-100 md:translate-y-0 md:opacity-0 md:scale-95"}`}
                 style={{ transitionTimingFunction: "var(--ease-spring)" }}
               >
@@ -1303,6 +1313,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
                 </div>
               </div>
             </div>
+            </LayerPortal>
           </div>
           )}
         </div>
@@ -1438,8 +1449,9 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
       })()}
 
       {/* Move-to-notebook sheet (mobile swipe-right → Move) */}
+      <LayerPortal>
       <div
-        className={`fixed inset-0 z-50 flex items-end md:items-center justify-center ${moveNoteId ? "" : "pointer-events-none"}`}
+        className={`fixed inset-0 z-[var(--z-modal)] flex items-end md:items-center justify-center ${moveNoteId ? "" : "pointer-events-none"}`}
         aria-hidden={!moveNoteId}
       >
         <div
@@ -1478,6 +1490,7 @@ export default function Sidebar({ onNoteClick, onBulkDelete, onDeleteNote, onMov
           </div>
         </div>
       </div>
+      </LayerPortal>
     </>
   );
 }
@@ -1539,6 +1552,7 @@ function FilterButton({
   return (
     <button
       onClick={onClick}
+      aria-pressed={active}
       className={`px-2.5 py-1.5 text-xs rounded-[var(--radius-md)] flex items-center gap-1 transition-colors duration-[var(--duration-fast)] ${
         active
           ? "bg-[var(--color-accent-fill)] text-[var(--color-accent-on-fill)]"

@@ -167,7 +167,7 @@ export function SkipLinks({ notes = true }: { notes?: boolean }) {
     <div className="sr-only focus-within:not-sr-only">
       <a
         href="#main-content"
-        className="absolute top-2 left-2 z-[100] px-4 py-2 bg-[var(--color-accent)] text-white rounded-[var(--radius-lg)] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[var(--color-accent)]"
+        className="absolute top-2 left-2 z-[var(--z-toast)] px-4 py-2 bg-[var(--color-accent)] text-white rounded-[var(--radius-lg)] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[var(--color-accent)]"
       >
         Skip to main content
       </a>
@@ -176,7 +176,7 @@ export function SkipLinks({ notes = true }: { notes?: boolean }) {
       {notes && (
         <a
           href="#notes-list"
-          className="absolute top-2 left-40 z-[100] px-4 py-2 bg-[var(--color-accent)] text-white rounded-[var(--radius-lg)] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[var(--color-accent)]"
+          className="absolute top-2 left-40 z-[var(--z-toast)] px-4 py-2 bg-[var(--color-accent)] text-white rounded-[var(--radius-lg)] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[var(--color-accent)]"
         >
           Skip to notes
         </a>

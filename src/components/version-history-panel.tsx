@@ -6,6 +6,7 @@ import { getVersions } from "@/app/actions/versionActions";
 import { stripEmptyLineMarkers } from "@/utils/empty-line-marker";
 import { IconHistory, IconX, IconArrowBackUp, IconCalendar, IconSparkles } from "@tabler/icons-react";
 import { ConfirmModal } from "@/components/ds/modal";
+import { LayerPortal } from "@/components/ds/layer";
 import { decodeHtmlEntities, stripContentToText } from "@/utils/html-utils";
 import { formatWhen } from "@/utils/format-date";
 import { FullPageLink } from "@/components/ui/full-page-link";
@@ -79,7 +80,8 @@ export default function VersionHistoryPanel({ noteId, open, onClose, onRestore }
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label="Version history">
+    <LayerPortal>
+    <div className="fixed inset-0 z-[var(--z-modal)] flex" role="dialog" aria-modal="true" aria-label="Version history">
       {/* The backdrop is its own layer under the panel, so an outside click lands
           here, never on the wrapper (a target === currentTarget check on the
           wrapper never fired). */}
@@ -220,5 +222,6 @@ export default function VersionHistoryPanel({ noteId, open, onClose, onRestore }
         />
       </div>
     </div>
+    </LayerPortal>
   );
 }

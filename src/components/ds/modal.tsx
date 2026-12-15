@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useCallback, useRef } from "react";
+import React, { useEffect, useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconX } from "@tabler/icons-react";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./icon-button";
 import { Button } from "./button";
 import { useEscapeLayer } from "@/utils/escape-stack";
+import { LayerRoot, Z } from "./layer";
 
 interface ModalProps {
   open: boolean;
@@ -29,6 +30,8 @@ export function Modal({
 }: ModalProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  // Popovers opened inside the modal portal here, so they stack above it.
+  const [layerEl, setLayerEl] = useState<HTMLDivElement | null>(null);
   useEscapeLayer(open, onClose);
 
   useEffect(() => {
@@ -91,7 +94,8 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[10000] flex items-center justify-center p-6 md:p-4"
+      ref={setLayerEl}
+      className={cn("fixed inset-0 flex items-center justify-center p-6 md:p-4", Z.modal)}
       onClick={handleBackdropClick}
       role="dialog"
       aria-modal="true"
@@ -136,7 +140,7 @@ export function Modal({
           </div>
         )}
 
-        <div className="px-5 py-4">{children}</div>
+        <div className="px-5 py-4"><LayerRoot node={layerEl}>{children}</LayerRoot></div>
       </div>
     </div>,
     document.body,

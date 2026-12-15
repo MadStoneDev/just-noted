@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { IconX } from "@tabler/icons-react";
 import { useEscapeLayer } from "@/utils/escape-stack";
+import { LayerRoot, Z } from "./layer";
 import { cn } from "@/lib/utils";
 import { IconButton } from "./icon-button";
 import { Button } from "./button";
@@ -66,6 +67,9 @@ export function Drawer({
   // `rendered` keeps the node mounted through the slide-out; `visible` drives the
   // enter/leave transform so it animates in both directions.
   const [rendered, setRendered] = useState(open);
+  // Popovers opened inside the drawer portal here (its outer fixed element, not
+  // the sliding sheet), so they stack above it.
+  const [layerEl, setLayerEl] = useState<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(false);
 
   const requestClose = useCallback(() => {
@@ -141,7 +145,8 @@ export function Drawer({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[10000] flex items-end justify-center"
+      ref={setLayerEl}
+      className={cn("fixed inset-0 flex items-end justify-center", Z.modal)}
       role="dialog"
       aria-modal="true"
       aria-labelledby={title ? "drawer-title" : undefined}
@@ -202,12 +207,12 @@ export function Drawer({
         )}
 
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin px-5 pb-5 pt-1">
-          <div className={cn("mx-auto w-full", contentClassName)}>{children}</div>
+          <div className={cn("mx-auto w-full", contentClassName)}><LayerRoot node={layerEl}>{children}</LayerRoot></div>
         </div>
 
         {footer && (
           <div className="shrink-0 border-t border-[var(--color-border-secondary)] px-5 py-3">
-            <div className={cn("mx-auto w-full", contentClassName)}>{footer}</div>
+            <div className={cn("mx-auto w-full", contentClassName)}><LayerRoot node={layerEl}>{footer}</LayerRoot></div>
           </div>
         )}
       </div>

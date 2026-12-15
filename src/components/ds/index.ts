@@ -12,3 +12,4 @@ export { ToastProvider as DSToastProvider, useToast as useDSToast } from "./toas
 export { Dropdown, DropdownItem, DropdownSeparator, DropdownLabel } from "./dropdown";
 export { ScrollArea, ScrollBar } from "./scroll-area";
 export { ThemeToggle, useTheme } from "./theme-toggle";
+export { LayerPortal, LayerRoot, AnchoredPopover, useAnchoredPopover, useLayerRoot, Z } from "./layer";

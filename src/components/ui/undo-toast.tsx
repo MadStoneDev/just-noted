@@ -65,10 +65,10 @@ export default function UndoDeleteToast({
   if (!isVisible || !recentlyDeleted) return null;
 
   return (
-    // The toast layer (z-[10050], as the other toasts): above the consent
+    // The toast layer (--z-toast, as the other toasts): above the consent
     // banner, the update banner and every other fixed bottom bar, so Undo and
     // ✕ are always clickable.
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10050] animate-slide-up">
+    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[var(--z-toast)] animate-slide-up">
       <div role={failed ? "alert" : "status"} className="relative bg-[var(--color-bg-elevated)] border border-[var(--color-border-primary)] text-[var(--color-text-primary)] px-4 py-3 rounded-[var(--radius-xl)] shadow-lg flex items-center gap-3 min-w-[280px] max-w-sm">
         <IconTrash size={16} className="text-[var(--color-danger)] flex-shrink-0" />
         <p className="flex-1 text-sm truncate">

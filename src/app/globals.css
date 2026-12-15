@@ -300,14 +300,21 @@
   /* Anchored popovers (filter, notifications). Dialogs keep --shadow-modal. */
   --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.06);
 
-  /* Overlay stacking order. Matches the values already in use, so adopting a
-     token never changes what sits on top: sheets/drawers and dialogs share a
-     level (the Escape stack decides which is "on top" for input), popovers and
-     dropdowns float above them (a dropdown inside a dialog), toasts above all. */
-  --z-drawer: 10000;
-  --z-dialog: 10000;
-  --z-popover: 10010;
-  --z-toast: 10050;
+  /* Overlay stacking order: one scale for the whole app, lowest to highest.
+     Popovers, menus, dialogs and toasts render through a portal at the
+     document root (components/ds/layer.tsx), so these compare directly; a
+     panel can't trap them. A popover opened inside a dialog portals into that
+     dialog's layer, so it still sits above its own dialog.
+       panel   — the side panel and its scrim where it overlays (below lg)
+       sticky  — fixed/sticky app chrome: header, bottom tab bar, FAB
+       popover — dropdowns, menus, anchored pickers
+       modal   — dialogs, sheets, drawers, full-screen takeovers
+       toast   — toasts and app notices (offline, update available) */
+  --z-panel: 40;
+  --z-sticky: 50;
+  --z-popover: 1000;
+  --z-modal: 2000;
+  --z-toast: 3000;
 }
 
 /* Dark values — kept in sync across the two selectors below. */

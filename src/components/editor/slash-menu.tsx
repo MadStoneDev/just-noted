@@ -244,7 +244,7 @@ export default function SlashMenu({ getEditor, containerRef, onBeforeEdit }: Sla
   return createPortal(
     <div
       ref={menuRef}
-      className="fixed z-[9999] min-w-[200px] max-h-[280px] overflow-y-auto py-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border-primary)] rounded-[var(--radius-lg)] shadow-lg animate-scale-in"
+      className="fixed z-[var(--z-popover)] min-w-[200px] max-h-[280px] overflow-y-auto py-1 bg-[var(--color-bg-elevated)] border border-[var(--color-border-primary)] rounded-[var(--radius-lg)] shadow-lg animate-scale-in"
       style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
     >
       {filteredItems.map((item, i) => (

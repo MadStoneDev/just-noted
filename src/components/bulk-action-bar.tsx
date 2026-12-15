@@ -6,6 +6,7 @@ import { useNotesStore } from "@/stores/notes-store";
 import { bulkAssignNotesToNotebook } from "@/app/actions/notebookActions";
 import NotebookMoveMenu from "@/components/notebook-move-menu";
 import { ConfirmModal } from "@/components/ds/modal";
+import { AnchoredPopover, useAnchoredPopover } from "@/components/ds/layer";
 import {
   IconX,
   IconNotebook,
@@ -37,8 +38,11 @@ export default function BulkActionBar({
 
   const count = selectedNoteIds.size;
 
-  // menuRef wraps the Move button and its menu, so pressing Move toggles.
-  useDismissableLayer({ open: showMoveMenu, onClose: () => setShowMoveMenu(false), inside: [menuRef] });
+  // Portaled above the Move button (the side panel clips and layers its
+  // contents). menuRef wraps the button, so pressing Move toggles; the menu
+  // itself is inside too.
+  const popover = useAnchoredPopover(showMoveMenu, "top");
+  useDismissableLayer({ open: showMoveMenu, onClose: () => setShowMoveMenu(false), inside: [menuRef, popover.refs.floating] });
 
   const handleAssign = async (notebookId: string | null) => {
     if (count === 0) return;
@@ -108,6 +112,7 @@ export default function BulkActionBar({
         {/* Move */}
         <div ref={menuRef} className="relative flex-1">
           <button
+            ref={popover.refs.setReference}
             onClick={() => setShowMoveMenu(!showMoveMenu)}
             disabled={isAssigning}
             className="w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-[var(--color-bg-primary)] border border-[var(--color-border-primary)] rounded-[var(--radius-md)] text-[var(--color-text-secondary)] hover:bg-[var(--color-hover)] transition-colors disabled:opacity-50"
@@ -116,14 +121,17 @@ export default function BulkActionBar({
             Move
           </button>
 
-          {showMoveMenu && (
-            <div data-testid="bulk-move-menu" className="absolute bottom-full left-0 right-0 mb-1 bg-[var(--color-bg-elevated)] rounded-[var(--radius-md)] shadow-[var(--shadow-lg)] border border-[var(--color-border-primary)] max-h-60 overflow-y-auto z-50">
-              <NotebookMoveMenu
-                notebooks={notebooks}
-                onMove={handleAssign}
-              />
-            </div>
-          )}
+          <AnchoredPopover
+            open={showMoveMenu}
+            anchor={popover}
+            data-testid="bulk-move-menu"
+            className="min-w-[200px] bg-[var(--color-bg-elevated)] rounded-[var(--radius-md)] shadow-[var(--shadow-lg)] border border-[var(--color-border-primary)] max-h-60 overflow-y-auto"
+          >
+            <NotebookMoveMenu
+              notebooks={notebooks}
+              onMove={handleAssign}
+            />
+          </AnchoredPopover>
         </div>
 
         {/* Delete */}

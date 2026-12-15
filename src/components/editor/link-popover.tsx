@@ -174,7 +174,7 @@ export default function LinkPopover({ getEditor, containerRef, onBeforeEdit }: L
       onMouseDown={(e) => {
         if (!(e.target as HTMLElement).closest("input")) e.preventDefault();
       }}
-      className="fixed z-[9999] animate-fade-in"
+      className="fixed z-[var(--z-popover)] animate-fade-in"
       style={{ left: pos.left, top: pos.top, bottom: pos.bottom }}
     >
       <div className="bg-[var(--color-bg-elevated)] border border-[var(--color-border-primary)] rounded-[var(--radius-lg)] shadow-lg overflow-hidden">

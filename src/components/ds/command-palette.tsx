@@ -225,7 +225,7 @@ export function CommandPalette({ open, onClose, page }: CommandPaletteProps) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[10000] flex items-start justify-center px-4 pt-[12vh]"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-start justify-center px-4 pt-[12vh]"
       role="dialog"
       aria-modal="true"
       aria-label={current.title}

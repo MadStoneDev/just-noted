@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
 // The version history panel closes on Escape and on a click outside it, and a
-// click inside it doesn't close it.
+// click inside it doesn't close it. It renders at the document root (LayerPortal),
+// so the queries look in the document, not the test's host element.
 
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -49,14 +50,14 @@ describe("VersionHistoryPanel", () => {
   it("closes on a click outside the panel", async () => {
     const onClose = vi.fn();
     await mount(onClose);
-    act(() => (host!.querySelector('[data-testid="version-history-backdrop"]') as HTMLElement).click());
+    act(() => (document.querySelector('[data-testid="version-history-backdrop"]') as HTMLElement).click());
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("stays open on a click inside the panel", async () => {
     const onClose = vi.fn();
     await mount(onClose);
-    act(() => (host!.querySelector("h3") as HTMLElement).click());
+    act(() => (document.querySelector('[role="dialog"][aria-label="Version history"] h3') as HTMLElement).click());
     expect(onClose).not.toHaveBeenCalled();
   });
 });
