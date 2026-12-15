@@ -5,6 +5,11 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.12 (2026-12-15)
+
+- First iOS build (TestFlight).
+- Voice messages can use the microphone again on Android.
+
 ## 0.5.11 (2026-12-14)
 
 - Notes ending in a list no longer save a stray empty line ("&nbsp;") after it; notes already saved that way are cleaned up when they open. Empty lines typed mid-note are kept.
