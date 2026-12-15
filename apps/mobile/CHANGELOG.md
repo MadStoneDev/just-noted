@@ -10,6 +10,8 @@ adds a heading here; each APK build adds its line.
 - First iOS build (TestFlight).
 - Voice messages can use the microphone again on Android.
 - In-app purchase SDK pinned to RevenueCat 11.1.1: version 12 installs on iOS through Swift Package Manager only, so EAS iOS builds 18 and 19 failed at pod install.
+- iOS build 20 (production, EAS) from fd58fb4, 2026-12-15.
+- Uploaded iOS build 20 to TestFlight, 2026-12-15.
 
 ## 0.5.11 (2026-12-14)
 
