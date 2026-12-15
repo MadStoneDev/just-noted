@@ -88,7 +88,7 @@ apps/mobile/           ← Expo app
 
 - Two React versions: the web is on React 19.0.x; the Expo SDK pins its own React and React Native. npm hoisting can put the wrong one in front of Metro or Next. Mitigation: keep `react` out of `packages/*` dependencies (peer deps only), pin the versions in each app, and add a CI check that `apps/mobile` resolves exactly one React. If that fights us, switching to pnpm (strict, per-package `node_modules`) is the fallback. Open question Q2.
 - Path aliases: the web imports `@/utils/...`. Code moved into `packages/core` must use relative imports or `@justnoted/core/...`; the web keeps working through re-export shims at the old paths during the move, so the extraction is one PR per module and each one is green on its own.
-- Coolify deploy: the web is deployed by Coolify, which auto-deploys `main`. The root stays the web app, so the build itself doesn't change. But a commit that only touches `apps/mobile` would still redeploy the web. Set Coolify's watch paths for the app (if available on our version) to skip `apps/mobile/**`; otherwise those redeploys are harmless, just wasted builds.
+- Coolify deploy: the web is deployed by Coolify, which auto-deploys `main`. The root stays the web app, so the build itself doesn't change. Every push to `main` deploys the web, including commits that only touch `apps/mobile`; those redeploys are harmless, just extra builds.
 
 ### What moves into `packages/core` (shared, verbatim or nearly)
 
