@@ -8,6 +8,8 @@ adds a heading here; each APK build adds its line.
 ## 0.5.14 (2026-12-16)
 
 - In-app purchase on iPhone: Get Scribe with App Store prices, Subscribe, Restore purchases and Manage in the App Store; the Plan screen says "billed through the App Store" for Apple subscribers.
+- iOS build 22 (production, EAS) from 2e45c8d, 2026-12-16.
+- Android build 23 (prod) from 2e45c8d, 2026-12-16: APK and App Bundle.
 
 ## 0.5.13 (2026-12-16)
 
