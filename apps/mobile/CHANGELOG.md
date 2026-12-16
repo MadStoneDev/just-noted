@@ -5,6 +5,10 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.14 (2026-12-16)
+
+- In-app purchase on iPhone: Get Scribe with App Store prices, Subscribe, Restore purchases and Manage in the App Store; the Plan screen says "billed through the App Store" for Apple subscribers.
+
 ## 0.5.13 (2026-12-16)
 
 - Moving a note to Trash while offline keeps your latest text: an edit or a new note made offline now reaches Trash and comes back on Restore (before, Trash held the old text, or the new note was lost). Also after restarting the app, and for bulk delete.
