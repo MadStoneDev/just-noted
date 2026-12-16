@@ -108,7 +108,7 @@ export default function PlanScreen() {
         </View>
       ) : null}
 
-      {/* Only where this build can sell it: no store key (iOS until RevenueCat's iOS app exists) means no Get Scribe. */}
+      {/* Only where this build can sell it: a build without its platform's RevenueCat key means no Get Scribe. */}
       {m.showUpgrade && billing.canUpsell ? (
         <Section title="Upgrade">
           <Row icon={IconSparkles} label="Get Scribe" detail="Unlimited notebooks, live collaboration, longer history" onPress={() => router.push("/scribe")} last testID="plan-get-scribe" />

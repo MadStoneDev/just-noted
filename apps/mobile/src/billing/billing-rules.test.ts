@@ -43,6 +43,31 @@ describe("planModel: what each kind of subscriber sees (PLAN.md §5)", () => {
     expect(m.showUpgrade).toBe(false);
   });
 
+  it("App Store subscriber on iPhone: billed through the App Store, manage in the App Store", () => {
+    const m = planModel(
+      status({ tier: "scribe", owner: "app_store", block: "already_scribe", plan: plan({ interval: "year", productId: "justnoted_scribe_yearly", periodEnd: "2027-12-16T00:00:00Z", willRenew: true }) }),
+      "ios",
+      PKG,
+    );
+    expect(m.title).toBe("Scribe");
+    expect(m.lines).toEqual(["Yearly, billed through the App Store.", "Renews 16 Dec 2027."]);
+    expect(m.manage).toEqual({ kind: "app_store", url: "https://apps.apple.com/account/subscriptions" });
+    expect(m.manageLabel).toBe("Manage in the App Store");
+    expect(m.otherPlatformNote).toBeNull();
+    expect(m.showUpgrade).toBe(false);
+    expect(m.warning).toBeNull();
+  });
+
+  it("App Store subscriber with a failed renewal: Apple payment warning", () => {
+    const m = planModel(status({ tier: "scribe", owner: "app_store", plan: plan({ interval: "month", billingIssue: true }) }), "ios", PKG);
+    expect(m.lines[0]).toBe("Monthly, billed through the App Store.");
+    expect(m.warning).toMatch(/^Apple couldn't take the last payment/);
+  });
+
+  it("Draft on iPhone with purchase allowed: Get Scribe", () => {
+    expect(planModel(status({ canPurchase: true }), "ios", PKG).showUpgrade).toBe(true);
+  });
+
   it("cancelled: keeps Scribe until the period ends", () => {
     const m = planModel(status({ tier: "scribe", owner: "app_store", plan: plan({ interval: "year", periodEnd: "2027-06-30T00:00:00Z", willRenew: false }) }), "ios", PKG);
     expect(m.lines).toContain("Cancelled. Scribe until 30 Jun 2027, then Draft.");

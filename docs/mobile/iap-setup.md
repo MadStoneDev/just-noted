@@ -24,7 +24,7 @@ _Written 2026-12-04 with app 0.5.0; product IDs updated 2026-12-05 (Play `justno
 | `REVENUECAT_WEBHOOK_SECRET` | A long random string (`openssl rand -hex 32`). The same value goes in RevenueCat's webhook "Authorization header value" |
 | `REVENUECAT_SECRET_API_KEY` | RevenueCat secret API key (V1, starts `sk_`). The server re-reads subscribers with it. Never put it in the app |
 | `IAP_ANDROID` | `1` = sell Scribe in the Android app. Unset = no paywall, prices or buy buttons in the app |
-| `IAP_IOS` | `1` = sell Scribe in the iOS app (only after Apple has approved the products) |
+| `IAP_IOS` | `1` = sell Scribe in the iOS app (TestFlight testing, App Review and launch) |
 | `REVENUECAT_ALLOW_SANDBOX` | `1` while testing: Play license-tester and Apple sandbox/TestFlight purchases count. **Remove at launch**, or TestFlight testers get Scribe free |
 
 Existing store subscribers keep syncing when `IAP_*` is off: the flags only hide buying.
@@ -129,7 +129,11 @@ Without the key a build works normally and the Scribe screen says buying isn't a
 21. **iOS key**: the App Store app's public SDK key (`appl_…`) → `apps/mobile/.env.local` as
     `EXPO_PUBLIC_REVENUECAT_IOS_KEY` (the EAS build in (g) needs it too: `eas env:create`).
 22. **Sandbox testers**: Users and Access › Sandbox › Test accounts.
-23. After the products are approved: Coolify `IAP_IOS=1`.
+23. **Switch it on for iOS**: Coolify `IAP_IOS=1` (with `REVENUECAT_ALLOW_SANDBOX=1` while testing), restart.
+    Check `curl https://justnoted.app/api/v1/config` shows `"ios":true`. It's needed for TestFlight testing
+    too (without it the app shows no Get Scribe, prices or Restore), and it must stay on for App Review,
+    which reviews the subscriptions with the build. Before that the App Store has no iOS users, so it's safe on.
+    TestFlight purchases are sandbox purchases: they renew fast (monthly ≈ every 5 minutes) and cost nothing.
 
 ### F. At launch
 

@@ -13,6 +13,7 @@ describe("iapConfig / platformOf", () => {
   it("per-platform switch, off unless set to 1", () => {
     expect(iapConfig({})).toEqual({ ios: false, android: false });
     expect(iapConfig({ IAP_ANDROID: "1" })).toEqual({ ios: false, android: true });
+    expect(iapConfig({ IAP_IOS: "1", IAP_ANDROID: "1" })).toEqual({ ios: true, android: true });
     expect(iapConfig({ IAP_IOS: "true" })).toEqual({ ios: false, android: false });
   });
   it("platform", () => {
