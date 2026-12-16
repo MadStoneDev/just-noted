@@ -79,10 +79,11 @@ npm run mobile:ios:submit
 
 It reads the key ID and issuer ID from `apps/mobile/.env.asc.local`, checks
 that the `.p8` is there (never opening it), and runs
-`eas submit -p ios --profile production --latest`: no Apple ID sign-in. The
-first time it finds the App Store Connect app by bundle ID (step 2 above);
-to skip that lookup, add `"ascAppId": "<the app's Apple ID, a number>"` to
-`eas.json` › `submit.production.ios`. `-- --id <EAS build id>` or
+`eas submit -p ios --profile production --latest`: no Apple ID sign-in. It finds
+the App Store Connect app by `eas.json` › `submit.production.ios.ascAppId`
+(`6847377501`, the app's Apple ID in App Information); without it, EAS looks
+the app up by bundle ID, which needs an Apple ID sign-in and fails when the
+command can't prompt. `-- --id <EAS build id>` or
 `-- --path <file>.ipa` submits a particular build.
 
 After Apple processes the build (5–30 minutes), add yourself to an

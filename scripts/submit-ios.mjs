@@ -21,7 +21,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import dotenv from "dotenv";
-import { addChangelogLine, CHANGELOG, localDate, MOBILE, readAppVersion, readBuildNumber, ROOT, versionSection } from "./lib/app-version.mjs";
+import { addChangelogLine, CHANGELOG, localDate, MOBILE, readAppVersion, ROOT, versionSection } from "./lib/app-version.mjs";
 
 const ENV_FILE = path.join(MOBILE, ".env.asc.local");
 const DEFAULT_KEY = path.join(os.homedir(), ".justnoted/apple/AuthKey_EAS.p8");
@@ -49,14 +49,18 @@ if ((st.mode & 0o077) !== 0) log(`NOTE: ${keyPath} is readable by other users on
 const passthrough = process.argv.slice(2);
 const which = passthrough.some((a) => a === "--id" || a === "--path" || a.startsWith("--id=") || a.startsWith("--path=")) ? [] : ["--latest"];
 const version = readAppVersion();
-log(`key ${keyId} (${path.basename(keyPath)}) · version ${version} · ${which.length ? `latest EAS build (newest build number here: ${readBuildNumber()})` : passthrough.join(" ")}`);
+// --latest uploads the newest EAS iOS build: the newest "iOS build N" line in
+// the CHANGELOG (newest first). Not build-number.json: an Android build made
+// after it has a higher number.
+const latestIos = fs.readFileSync(CHANGELOG, "utf8").match(/^- iOS build (\d+)/m)?.[1] ?? null;
+log(`key ${keyId} (${path.basename(keyPath)}) · version ${version} · ${which.length ? `latest EAS iOS build (${latestIos ? `build ${latestIos}` : "build number unknown"})` : passthrough.join(" ")}`);
 
 const env = { ...process.env, EXPO_ASC_KEY_ID: keyId, EXPO_ASC_ISSUER_ID: issuerId, EXPO_ASC_API_KEY_PATH: keyPath };
 const r = spawnSync("npx", ["eas-cli@latest", "submit", "-p", "ios", "--profile", "production", ...which, ...passthrough], { cwd: MOBILE, env, stdio: "inherit" });
 if (r.status !== 0) fail("eas submit failed");
 
 if (which.length && versionSection(fs.readFileSync(CHANGELOG, "utf8"), version) !== null) {
-  fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, `Uploaded iOS build ${readBuildNumber()} to TestFlight, ${localDate()}.`));
+  fs.writeFileSync(CHANGELOG, addChangelogLine(fs.readFileSync(CHANGELOG, "utf8"), version, `Uploaded iOS build ${latestIos ?? "(latest EAS build)"} to TestFlight, ${localDate()}.`));
   log("commit apps/mobile/CHANGELOG.md");
 }
 log("Apple processes the build for 5–30 minutes; then add it to an internal testing group in TestFlight.");
