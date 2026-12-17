@@ -12,6 +12,9 @@
  *
  * Without them a release build fails with that explanation instead of quietly using the debug
  * key (an APK signed with it can never be updated by the real one). Debug builds keep the debug key.
+ *
+ * On EAS Build (EAS_BUILD is set) the check is skipped: EAS appends its own signing config to
+ * app/build.gradle after prebuild and signs with the keystore stored on its servers.
  */
 const { withAppBuildGradle } = require("expo/config-plugins");
 
@@ -33,7 +36,7 @@ const RELEASE_GUARD = `
 ${MARKER}: never ship a debug-signed release by accident.
 gradle.taskGraph.whenReady { graph ->
     def releaseTask = graph.allTasks.any { it.project == project && it.name ==~ /(?i).*release.*/ && (it.name.startsWith('assemble') || it.name.startsWith('bundle') || it.name.startsWith('package')) }
-    if (releaseTask && !project.hasProperty('JUSTNOTED_UPLOAD_STORE_FILE')) {
+    if (releaseTask && System.getenv('EAS_BUILD') == null && !project.hasProperty('JUSTNOTED_UPLOAD_STORE_FILE')) {
         throw new GradleException("Release signing isn't set up. Add ${PROPS.join(", ")} to ~/.gradle/gradle.properties (see apps/mobile/plugins/with-release-signing.js).")
     }
 }
