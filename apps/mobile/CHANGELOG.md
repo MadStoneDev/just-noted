@@ -9,6 +9,9 @@ adds a heading here; each APK build adds its line.
 
 - Speak a note: tap the round microphone above New note and talk, and your words become a note; or tap the microphone in the formatting bar to add them where the cursor is. Up to 5 minutes at a time, works offline, and your voice never leaves the phone. (Shown once it's switched on for everyone.)
 - Undo and Redo work in a note others are editing live: they take back only your own changes.
+- Android build 24 (prod) from 0bb9f8f, 2026-12-18: APK and App Bundle.
+- iOS build 25 (production, EAS) from 0bb9f8f, 2026-12-18.
+- Uploaded iOS build 25 to TestFlight, 2026-12-18.
 
 ## 0.5.14 (2026-12-16)
 
