@@ -153,6 +153,66 @@ test.describe("live collaboration", () => {
     }
   });
 
+  test("speaking into a live note: the words land at the caret while a peer types, and one Undo takes back only them", async ({ browser }) => {
+    const ctxA = await browser.newContext();
+    const ctxB = await browser.newContext();
+    try {
+      const a = await openEditor(ctxA);
+      const b = await openEditor(ctxB);
+      const noteId = randomUUID();
+      // A peer's caret label is drawn inside the text: leave it out.
+      const plain = (p: Page) =>
+        p.evaluate(() => {
+          const el = document.querySelector(".ProseMirror")!.cloneNode(true) as HTMLElement;
+          el.querySelectorAll(".ProseMirror-yjs-cursor").forEach((c) => c.remove());
+          return [...el.children].map((c) => c.textContent).join("|");
+        });
+      await loadCollab(a, noteId, "Agenda\n\nBuy today\n\nEnd", "ann");
+      await loadCollab(b, noteId, "Agenda\n\nBuy today\n\nEnd", "bob");
+
+      // B (the phone) puts the caret after "Buy", types, and opens the sheet (which blurs the editor).
+      await b.locator(".ProseMirror p").nth(1).click();
+      await b.keyboard.press("Home");
+      for (let i = 0; i < 3; i++) await b.keyboard.press("ArrowRight");
+      await b.keyboard.type(" now");
+      await b.evaluate(() => (window as any).__jn.receive({ type: "blur" }));
+      // Meanwhile A types above it, and in the same line.
+      await a.locator(".ProseMirror p").first().click();
+      await a.keyboard.press("End");
+      await a.keyboard.type(" for Monday");
+      await a.locator(".ProseMirror p").nth(1).click();
+      await a.keyboard.press("End");
+      await a.keyboard.type(" please");
+      await expect.poll(() => plain(b)).toBe("Agenda for Monday|Buy now today please|End");
+
+      await b.evaluate((id) => (window as any).__jn.receive({ type: "insertText", noteId: id, requestId: "s1", text: "milk and eggs" }), noteId);
+      await expect.poll(async () => (await msgs(b)).find((m) => m.type === "textInserted")?.ok).toBe(true);
+      const spoken = "Agenda for Monday|Buy now milk and eggs today please|End";
+      expect(await plain(b)).toBe(spoken);
+      await expect.poll(() => plain(a)).toBe(spoken);
+      // B's own edit, so B saves it.
+      const change = (await msgs(b)).filter((m) => m.type === "change").at(-1);
+      expect(change.origin).toBe("local");
+      expect(change.markdown).toContain("Buy now milk and eggs today please");
+
+      // A types again, then B undoes: only the spoken words go, and everyone sees it.
+      await a.keyboard.type("!");
+      await expect.poll(() => plain(b)).toContain("please!");
+      await b.evaluate((id) => (window as any).__jn.receive({ type: "command", noteId: id, command: { name: "undo" } }), noteId);
+      const undone = "Agenda for Monday|Buy now today please!|End";
+      await expect.poll(() => plain(b)).toBe(undone);
+      await expect.poll(() => plain(a)).toBe(undone);
+      const after = (await msgs(b)).filter((m) => m.type === "change").at(-1);
+      expect(after.origin).toBe("local");
+      expect(after.markdown).not.toContain("milk");
+      await b.evaluate((id) => (window as any).__jn.receive({ type: "command", noteId: id, command: { name: "redo" } }), noteId);
+      await expect.poll(() => plain(a)).toBe("Agenda for Monday|Buy now milk and eggs today please!|End");
+    } finally {
+      await ctxA.close();
+      await ctxB.close();
+    }
+  });
+
   test("edits made offline merge on reconnect, with nothing lost or doubled", async ({ browser }) => {
     const ctxA = await browser.newContext();
     const ctxB = await browser.newContext();

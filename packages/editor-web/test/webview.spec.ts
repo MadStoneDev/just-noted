@@ -830,3 +830,60 @@ test("header: a remote rename never overwrites the title while it's being typed 
   await send(page, { type: "header", header: { ...HEADER, title: "Someone else's" } });
   await expect(page.locator("#title")).toHaveValue("Someone else's");
 });
+
+// ── Speak into this note (bridge `insertText`) ─────────────────────────────
+const insertWords = async (page: Page, text: string, noteId = "n1") => {
+  const requestId = `i${Math.random()}`;
+  await send(page, { type: "insertText", noteId, requestId, text });
+  await expect.poll(async () => (await msgs(page)).some((m) => m.type === "textInserted" && m.requestId === requestId)).toBe(true);
+  return (await msgs(page)).find((m) => m.type === "textInserted" && m.requestId === requestId).ok as boolean;
+};
+const lastMarkdown = async (page: Page) => (await msgs(page)).filter((m) => m.type === "change").at(-1)?.markdown.trim();
+const undo = (page: Page) => send(page, { type: "command", noteId: "n1", command: { name: "undo" } });
+
+test("spoken words go in where the caret was, after the app has blurred the editor", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "Buy today");
+  await page.click(".ProseMirror");
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(100); // the caret move reaches the editor (selectionchange is async)
+  await send(page, { type: "blur" }); // the speak sheet opens
+  expect(await insertWords(page, "milk and eggs")).toBe(true);
+  // Reported as an edit (input first), so it saves.
+  expect(await lastMarkdown(page)).toBe("Buy milk and eggs today");
+  const all = await msgs(page);
+  expect(all.findIndex((m) => m.type === "inputSeen")).toBeLessThan(all.findIndex((m) => m.type === "change"));
+});
+
+test("spoken words are one undo step, apart from the typing just before and after", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "Note:");
+  await page.click(".ProseMirror");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" typed");
+  await insertWords(page, "several spoken words. In two sentences.");
+  await page.keyboard.type("!!");
+  await undo(page);
+  await expect(page.locator(".ProseMirror")).toHaveText("Note: typed several spoken words. In two sentences.");
+  await undo(page);
+  await expect(page.locator(".ProseMirror")).toHaveText("Note: typed");
+  await send(page, { type: "command", noteId: "n1", command: { name: "redo" } });
+  await expect(page.locator(".ProseMirror")).toHaveText("Note: typed several spoken words. In two sentences.");
+});
+
+test("no caret yet: spoken words go at the end of the note", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "First line\n\nLast line");
+  expect(await insertWords(page, "Spoken at the end")).toBe(true);
+  expect(await lastMarkdown(page)).toBe("First line\n\nLast line\n\nSpoken at the end");
+});
+
+test("spoken words are refused, not misplaced, in another note or a read-only one", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "Mine");
+  expect(await insertWords(page, "words", "other")).toBe(false);
+  await send(page, { type: "readOnly", noteId: "n1", readOnly: true });
+  expect(await insertWords(page, "words")).toBe(false);
+  await expect(page.locator(".ProseMirror")).toHaveText("Mine");
+});

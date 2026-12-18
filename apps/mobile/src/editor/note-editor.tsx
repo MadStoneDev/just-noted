@@ -54,6 +54,7 @@ import { onRestoreRequest, takeRestore } from "./restore-bus";
 import NetInfo from "@react-native-community/netinfo";
 import type { EditorCollab } from "@/collab/use-collab";
 import type { NoteHeader, NoteViewState } from "@justnoted/editor-web/bridge";
+import { SpeakSheet } from "@/speak/speak-sheet";
 import { registerAnchors, registerHtmlExport } from "./html-bus";
 
 /** What the editor shows and where its edits go. */
@@ -133,6 +134,10 @@ export const NoteEditor = forwardRef<
     onTitleFocus?: (noteId: string) => void;
     onTitleInput?: (noteId: string, title: string) => void;
     onTitleDone?: (noteId: string, title: string) => void;
+    /** "Speak into this note" in the formatting bar (the server's switch). */
+    speakOn?: boolean;
+    /** Spoken words that couldn't go into the note: keep them somewhere else. */
+    onWordsNotInserted?: (text: string) => void;
     /** The header's sync dot was tapped. */
     onStatusTap?: () => void;
     /** The large title went out of sight under the bar (true), or came back. */
@@ -140,7 +145,7 @@ export const NoteEditor = forwardRef<
   }
 >(
   function NoteEditor(
-    { note, focusOnOpen = false, onFocusChange, adapter: adapterProp, collab = null, onCollabStatus, onUserInput, onRemoteTitle, header = null, ...headerEvents },
+    { note, focusOnOpen = false, onFocusChange, adapter: adapterProp, collab = null, onCollabStatus, onUserInput, onRemoteTitle, header = null, speakOn = false, onWordsNotInserted, ...headerEvents },
     ref,
   ) {
     const headerEventsRef = useRef(headerEvents);
@@ -340,6 +345,44 @@ export const NoteEditor = forwardRef<
       });
       return () => registerAnchors(null);
     }, [ready, send]);
+
+    // Speak into this note: the sheet belongs to the note it was opened from,
+    // and the words go in where its caret was. If they can't (the note was
+    // closed or turned read-only meanwhile, or the editor doesn't answer),
+    // they're handed over to be kept as a new note: never lost.
+    const [speakingInto, setSpeakingInto] = useState<string | null>(null);
+    const onWordsNotInsertedRef = useRef(onWordsNotInserted);
+    onWordsNotInsertedRef.current = onWordsNotInserted;
+    const openSpeak = useCallback(() => {
+      const n = loadedNote.current;
+      if (!n) return;
+      haptics.tap();
+      send({ type: "blur" });
+      Keyboard.dismiss();
+      setSpeakingInto(n.id);
+    }, [send]);
+    /** Back to typing once the sheet has slid away: the formatting bar (and its Undo) is there again. */
+    const backToTyping = useCallback(
+      (id: string) =>
+        setTimeout(() => {
+          if (loadedNote.current?.id === id && !adapterRef.current.readOnly) send({ type: "focus" });
+        }, 400),
+      [send],
+    );
+    const insertSpoken = useCallback(
+      async (id: string, text: string) => {
+        const ok =
+          loadedNote.current?.id === id &&
+          (await new Promise<boolean>((resolve) => {
+            const requestId = `t${++flushSeq.current}`;
+            const t = setTimeout(() => (anchorWaiters.current.delete(requestId), resolve(false)), 5000);
+            anchorWaiters.current.set(requestId, (v) => (clearTimeout(t), anchorWaiters.current.delete(requestId), resolve(v === true)));
+            send({ type: "insertText", noteId: id, requestId, text });
+          }));
+        if (!ok) onWordsNotInsertedRef.current?.(text);
+      },
+      [send],
+    );
 
     // Sign-out and account switches flush the editor first.
     useEffect(() => {
@@ -569,6 +612,7 @@ export const NoteEditor = forwardRef<
             anchorWaiters.current.get(m.requestId)?.(m.anchor);
             return;
           case "anchorShown":
+          case "textInserted":
             anchorWaiters.current.get(m.requestId)?.(m.ok);
             return;
           case "title":
@@ -763,6 +807,7 @@ export const NoteEditor = forwardRef<
             <FormatBar
               active={active}
               onCommand={onCommand}
+              onSpeak={speakOn && !readOnly ? openSpeak : null}
               onDismissKeyboard={() => {
                 send({ type: "blur" });
                 Keyboard.dismiss();
@@ -770,6 +815,17 @@ export const NoteEditor = forwardRef<
             />
           </Animated.View>
         ) : null}
+        <SpeakSheet
+          visible={!!speakingInto}
+          title="Speak into this note"
+          onClose={() => {
+            if (speakingInto) backToTyping(speakingInto);
+            setSpeakingInto(null);
+          }}
+          onWords={(text) => {
+            if (speakingInto) void insertSpoken(speakingInto, text);
+          }}
+        />
         <UrlPrompt
           label={urlAsk?.label ?? null}
           onDone={(url) => {

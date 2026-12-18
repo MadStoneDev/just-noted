@@ -367,7 +367,21 @@ So the rest of the app ships even if the Paid Apps Agreement is blocked:
 | **Biometric lock** | Yes | `expo-local-authentication` (Face ID / Touch ID / fingerprint), device passcode fallback. Off by default; settings: lock on launch, lock after 1/5/15 min in background. Blur the app-switcher snapshot when on. Works for guests. Background sync keeps running while locked. It's an access lock, not encryption: the SQLite files are protected by the OS's file protection, not by the lock (Q15: SQLCipher?) |
 | **Open share links in the app** (`justnoted.app/n/...`) | Nice to have | Universal links / App Links; falls back to the web page if the app isn't installed |
 | **Push notifications** (share invites, chat) | Q6 | Server-side notifications exist but are in-app only. Push needs `expo-notifications` token registration, a device-token table, and fan-out at the notification-creation points (`src/utils/notifications/create.ts`) |
+| **Speak a note** | Yes, behind a server switch | Speech to text **on the phone only** (`expo-speech-recognition`, `apps/mobile/src/speak/`): nothing is uploaded, works offline, free on every plan. A round mic above New note makes a new note; a mic at the right end of the formatting bar puts the words at the caret as one undo step, live notes included (bridge 8, `insertText`). 5 minutes per go. iPhone: a language iOS can recognise on the device. Android: 13 or later with the system's on-device recogniser; otherwise a message says so, never a cloud service. Switch: `SPEAK_NOTE=1` on the server (`speakNote` in `GET /api/v1/config`, read at run time); always on in dev and local-stack builds |
 | **Widgets** | Later | Needs a second process reading notes (App Group container); revisit after v1 |
+
+### Speak a note: checks on a real phone
+
+Only these need a person (the rest is tested). Use a build with the mic showing: `SPEAK_NOTE=1` on the server, or a dev / LAN build. Do them on one iPhone and one Android phone (13 or later).
+
+1. **Airplane mode on.** Speak a note for a minute, with a few pauses for breath. The words appear as you speak; Stop makes a new note with all of them, and no stretch is missing or doubled.
+2. **Into a note.** Put the cursor mid-sentence, tap the mic in the formatting bar, speak, Stop. The words land at the cursor; one tap on Undo removes just them. Do it again while someone else types in the same shared note.
+3. **Pause** for ten seconds: the phone's microphone light goes off. Resume and carry on. Then take a phone call part-way: it pauses and the words are still there.
+4. **Let it run to 5:00.** A gentle warning shows at 4:30; it stops by itself and the words are saved.
+5. **Permissions.** Read the wording of the first-time prompts. Refuse, check the message and its Open Settings button, allow it there, come back.
+6. **Phone language** set to something other than English: it listens in that language, or offers the download (Android).
+7. **Sound afterwards.** With music playing, speak a note: the music comes back, and a voice message in chat still plays out loud.
+8. **Old Android** (12 or earlier), if you have one: it says the phone can't do this offline, and nothing is recorded.
 
 ---
 

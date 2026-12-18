@@ -283,14 +283,16 @@ export function createApiClient(cfg: ClientConfig) {
     method: string,
     path: string,
     body?: unknown,
+    /** The route needs no sign-in (GET /config): sent without a token when there's none. */
+    open = false,
   ): Promise<ApiResult<T>> {
     const headers: Record<string, string> = { Accept: "application/json" };
     // A FormData body (an image upload) sets its own multipart Content-Type.
     const isForm = typeof FormData !== "undefined" && body instanceof FormData;
     if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
     const token = await cfg.accessToken();
-    if (!token) return { ok: false, status: 401, error: "User not authenticated" };
-    headers.Authorization = `Bearer ${token}`;
+    if (!token && !open) return { ok: false, status: 401, error: "User not authenticated" };
+    if (token) headers.Authorization = `Bearer ${token}`;
     const controller = typeof AbortController !== "undefined" ? new AbortController() : undefined;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
     try {
@@ -383,10 +385,11 @@ export function createApiClient(cfg: ClientConfig) {
      * (yjs) channels are private, as on the web (one setting for both;
      * `privateCollab` is absent on servers from before the yjs migration),
      * and whether Scribe is sold in the app on each platform (`iap`, absent on
-     * servers from before milestone (f): treat as off).
+     * servers from before milestone (f): treat as off), and "Speak a note"
+     * (`speakNote`, absent on older servers: off). Works signed out too.
      */
     config: () =>
-      call<{ realtime: { privatePresence: boolean; privateCollab?: boolean }; iap?: { ios: boolean; android: boolean } }>("GET", "/config"),
+      call<{ realtime: { privatePresence: boolean; privateCollab?: boolean }; iap?: { ios: boolean; android: boolean }; speakNote?: boolean }>("GET", "/config", undefined, true),
     /** In-app purchase of Scribe (milestone f). */
     billing: {
       /** The plan as the app shows it, and whether this account may buy here (the paywall guard). */

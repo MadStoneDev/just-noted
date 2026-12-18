@@ -168,4 +168,13 @@ describe("/api/v1/config", () => {
     expect(await (await config.GET()).json()).toMatchObject({ success: true, realtime: { privatePresence: true, privateCollab: true } });
     delete process.env.NEXT_PUBLIC_PRIVATE_REALTIME;
   });
+
+  it("speakNote: off in production until SPEAK_NOTE=1, read per request (no rebuild)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SPEAK_NOTE", "");
+    expect(await (await config.GET()).json()).toMatchObject({ speakNote: false });
+    vi.stubEnv("SPEAK_NOTE", "1");
+    expect(await (await config.GET()).json()).toMatchObject({ speakNote: true });
+    vi.unstubAllEnvs();
+  });
 });

@@ -31,7 +31,8 @@ import { trailing } from "@milkdown/plugin-trailing";
 import { indent, indentConfig } from "@milkdown/plugin-indent";
 import { cursor } from "@milkdown/plugin-cursor";
 import { collab } from "@milkdown/plugin-collab";
-import { ySyncPluginKey } from "y-prosemirror";
+import { redo as liveRedo, undo as liveUndo, ySyncPluginKey, yUndoPluginKey } from "y-prosemirror";
+import { closeHistory } from "@milkdown/prose/history";
 import { CollabBinding, setRealtimeToken, type CollabLoadAnswer } from "./collab";
 import { $prose, callCommand } from "@milkdown/utils";
 import { parserCtx } from "@milkdown/core";
@@ -59,6 +60,7 @@ import { taskSwipeCommits, taskSwipeMove, taskSwipeShift, type TaskSwipeState } 
 import { htmlToMarkdown } from "../html-to-markdown";
 import { computeActive, createFormatActions, type ActiveState } from "../format-commands";
 import { capsLockHint } from "../caps-hint";
+import { insertWordsTr } from "../insert-text";
 import { linkAtSelection, unlinkTr, updateLinkTr } from "../link-at-caret";
 import { BRIDGE_VERSION, type CollabConfig, type CaretLink, type NoteViewState, type EditorTheme, type FormatCommand, type FromEditor, type HScrollRect, type NoteHeader, type ToEditor } from "../bridge";
 
@@ -109,6 +111,8 @@ let loadSeq = 0;
 let binding: CollabBinding | null = null;
 /** Locked while a recipient's doc can't be loaded (collab.ts). */
 let collabLocked = false;
+/** The caret has been in this note since it opened (or was put back where it was): spoken words go there. */
+let hasCaret = false;
 // Since the last `change`: did this device edit, or did only peers' edits arrive?
 let localDirty = false;
 let remoteDirty = false;
@@ -152,8 +156,9 @@ const changeOrigin = $prose(
           if (!tr.docChanged) continue;
           // A plugin's follow-up (trailing paragraph, …) belongs to the transaction it answers.
           const root = (tr.getMeta("appendedTransaction") as typeof tr | undefined) ?? tr;
-          const y = root.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean } | undefined;
-          if (y?.isChangeOrigin) remoteDirty = true;
+          const y = root.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean; isUndoRedoOperation?: boolean } | undefined;
+          // (Undo on a live note comes back through the shared doc too, but it's this person's edit.)
+          if (y?.isChangeOrigin && !y.isUndoRedoOperation) remoteDirty = true;
           else {
             localDirty = true;
             // Not bound to the shared doc yet (still connecting): kept, to merge in on binding.
@@ -326,6 +331,7 @@ function restoreView(v: EditorView, st: NoteViewState): void {
     const sel = TextSelection.between(v.state.doc.resolve(clamp(st.anchor)), v.state.doc.resolve(clamp(st.head)));
     // State only: no focus, so the keyboard stays down.
     v.dispatch(v.state.tr.setSelection(sel).setMeta("addToHistory", false));
+    hasCaret = true;
   } catch {}
   const y = Math.max(0, st.scrollY);
   // After layout (and again once fonts settle), so the note is tall enough.
@@ -378,6 +384,7 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
   const oldBinding = binding;
   binding = null;
   collabLocked = false;
+  hasCaret = false;
   localDirty = false;
   remoteDirty = false;
   oldBinding?.destroy();
@@ -418,7 +425,10 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
           } catch {}
           post({ type: "change", noteId: id, markdown, origin: takeOrigin() });
         })
-        .focus(() => post({ type: "focus", noteId: id }))
+        .focus(() => {
+          hasCaret = true;
+          post({ type: "focus", noteId: id });
+        })
         .blur(() => post({ type: "blur", noteId: id }));
     })
     .use(commonmark)
@@ -555,12 +565,56 @@ function runCommand(c: FormatCommand): void {
     case "checklist": return actions.checklist();
     case "undo":
     case "redo":
-      inputSeen();
-      try {
-        editor.action(callCommand(c.name === "undo" ? undoCommand.key : redoCommand.key));
-      } catch {}
+      undoRedo(c.name);
       return;
   }
+}
+
+/** The shared doc's undo manager, while the note is live (null otherwise). */
+function liveUndoManager(v: EditorView): { stopCapturing(): void } | null {
+  return (yUndoPluginKey.getState(v.state) as { undoManager?: { stopCapturing(): void } } | undefined)?.undoManager ?? null;
+}
+
+/**
+ * Undo / redo. On a live note it goes through the shared doc, which takes
+ * back only this person's edits. The editor's own history can't: a peer's
+ * edit redraws the note under it, and Undo then did nothing.
+ */
+function undoRedo(which: "undo" | "redo"): void {
+  const v = view();
+  if (!v || !editor) return;
+  inputSeen();
+  try {
+    if (liveUndoManager(v)) {
+      (which === "undo" ? liveUndo : liveRedo)(v.state);
+      // It arrives as a shared-doc change, which the change listener skips: report it here.
+      flushNow();
+    } else editor.action(callCommand(which === "undo" ? undoCommand.key : redoCommand.key));
+  } catch {}
+}
+
+/** Spoken words into the note (insert-text.ts), as one undo step of their own. */
+function insertText(words: string): boolean {
+  const v = view();
+  if (!v || readOnly || collabLocked) return false;
+  try {
+    const tr = insertWordsTr(v.state, words, hasCaret);
+    if (!tr) return false;
+    inputSeen();
+    const live = liveUndoManager(v);
+    // Not joined to the typing before it…
+    live?.stopCapturing();
+    v.dispatch(closeHistory(tr).scrollIntoView());
+    // …nor to the typing after it.
+    liveUndoManager(v)?.stopCapturing();
+    v.dispatch(closeHistory(v.state.tr));
+    hasCaret = true;
+  } catch (e) {
+    post({ type: "error", message: `insertText: ${String(e)}` });
+    return false;
+  }
+  flushNow();
+  return true;
 }
 
 // Real input, in the capture phase: ahead of ProseMirror's handlers, so ahead
@@ -909,6 +963,11 @@ function receive(raw: ToEditor | string): void {
     case "replaceContent":
       if (msg.noteId === noteId) replaceContent(msg.markdown, msg.contentFormat);
       return;
+    case "insertText": {
+      const ok = msg.noteId === noteId && insertText(msg.text);
+      post({ type: "textInserted", noteId: msg.noteId, requestId: msg.requestId, ok });
+      return;
+    }
     case "collabLoaded":
     case "collabSaved":
       collabWaiters.get(msg.requestId)?.(msg);

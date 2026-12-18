@@ -23,6 +23,7 @@ import {
   IconList,
   IconListCheck,
   IconListNumbers,
+  IconMicrophone,
   IconStrikethrough,
 } from "@/components/icons";
 import * as haptics from "@/lib/haptics";
@@ -69,10 +70,13 @@ export function FormatBar({
   active,
   onCommand,
   onDismissKeyboard,
+  onSpeak,
 }: {
   active: ActiveState | null;
   onCommand: (c: FormatCommand) => void;
   onDismissKeyboard: () => void;
+  /** "Speak into this note" (null: switched off). */
+  onSpeak: (() => void) | null;
 }) {
   const theme = useTheme();
   const s = styles(theme);
@@ -103,6 +107,12 @@ export function FormatBar({
           );
         })}
       </ScrollView>
+      {/* Always in sight at the right end, outside the scrolling buttons. */}
+      {onSpeak ? (
+        <Pressable onPress={onSpeak} accessibilityRole="button" accessibilityLabel="Speak into this note" hitSlop={{ top: 4, bottom: 4 }} style={({ pressed }) => [s.hide, pressed && s.btnPressed]} testID="speak-into-note">
+          <IconMicrophone size={20} strokeWidth={1.8} color={theme.colors.accentText} />
+        </Pressable>
+      ) : null}
       <Pressable onPress={onDismissKeyboard} accessibilityRole="button" accessibilityLabel="Hide keyboard" hitSlop={4} style={s.hide}>
         <IconKeyboardHide size={20} strokeWidth={1.8} color={theme.colors.ink3} />
       </Pressable>

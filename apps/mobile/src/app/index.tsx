@@ -33,6 +33,9 @@ import { SharedNoteMenu } from "@/components/shared-note-menu";
 import type { CollabStatus } from "@/editor/note-editor";
 import { ChatSheet } from "@/components/chat-sheet";
 import { useChatBadge } from "@/collab/chat";
+import { SpeakSheet } from "@/speak/speak-sheet";
+import { useSpeakNoteOn } from "@/speak/speak-switch";
+import { wordsToMarkdown } from "@/speak/speak-rules";
 
 export default function Main() {
   const notes = useNotes();
@@ -95,12 +98,36 @@ export default function Main() {
     notes.setActiveNoteId(id);
   }, [notes, shared]);
 
+  // Speak a note (PLAN.md §6): the mic buttons, when the server's switch is on.
+  const speakOn = useSpeakNoteOn();
+  const [speaking, setSpeaking] = useState(false);
+  const onSpeak = speakOn ? () => setSpeaking(true) : null;
+  const open = useCallback(
+    (id: string) => {
+      setFocusNew(false);
+      shared.close();
+      notes.setActiveNoteId(id);
+    },
+    [notes, shared],
+  );
+  const keepWords = useCallback((text: string) => notes.newNote({ content: wordsToMarkdown(text) }), [notes]);
+  const wordsNotInserted = useCallback(
+    (text: string) => {
+      const id = keepWords(text);
+      showAlert("Saved as a new note", "Your words couldn't go into this note, so they're in a new one.", [
+        { text: "OK", style: "cancel" },
+        { text: "Open it", onPress: () => open(id) },
+      ]);
+    },
+    [keepWords, open],
+  );
+
   return (
     <TwoStageDrawer
       // Opening the drawer (swipe or button) blurs the editor: keyboard down,
       // selection cleared, so its Cut/Copy menu never shows over the drawer.
       onOpenStart={() => editor.current?.blur()}
-      rail={<RailContainer panel={panel} setPanel={setPanel} onNewNote={newNote} />}
+      rail={<RailContainer panel={panel} setPanel={setPanel} onNewNote={newNote} onSpeak={onSpeak} />}
       panel={
         <PanelContainer
           panel={panel}
@@ -117,15 +144,33 @@ export default function Main() {
             shared.open(shortcode);
           }}
           onNewNote={newNote}
+          onSpeak={onSpeak}
         />
       }
     >
-      <EditorScreen note={active} editorRef={editor} focusOnOpen={focusNew} onNewNote={newNote} onShowNotes={() => setPanel("notes")} />
+      <EditorScreen note={active} editorRef={editor} focusOnOpen={focusNew} onNewNote={newNote} onShowNotes={() => setPanel("notes")} speakOn={speakOn} onWordsNotInserted={wordsNotInserted} />
+      <SpeakNewNote visible={speaking} onClose={() => setSpeaking(false)} onWords={(text) => open(keepWords(text))} />
     </TwoStageDrawer>
   );
 }
 
-function RailContainer({ panel, setPanel, onNewNote }: { panel: PanelId; setPanel: (p: PanelId) => void; onNewNote: () => void }) {
+/** Speak a note: the words become a new note, which opens (no keyboard: they're there to be read). */
+function SpeakNewNote({ visible, onClose, onWords }: { visible: boolean; onClose: () => void; onWords: (text: string) => void }) {
+  const drawer = useDrawer();
+  return (
+    <SpeakSheet
+      visible={visible}
+      title="Speak a note"
+      onClose={onClose}
+      onWords={(text) => {
+        onWords(text);
+        drawer.close();
+      }}
+    />
+  );
+}
+
+function RailContainer({ panel, setPanel, onNewNote, onSpeak }: { panel: PanelId; setPanel: (p: PanelId) => void; onNewNote: () => void; onSpeak: (() => void) | null }) {
   const drawer = useDrawer();
   return (
     <Rail
@@ -136,6 +181,7 @@ function RailContainer({ panel, setPanel, onNewNote }: { panel: PanelId; setPane
         onNewNote();
         drawer.close();
       }}
+      onSpeak={onSpeak}
       onNavigate={drawer.close}
     />
   );
@@ -149,6 +195,7 @@ function PanelContainer(props: {
   onOpen: (n: CombinedNote) => void;
   onOpenShared: (shortcode: string) => void;
   onNewNote: () => void;
+  onSpeak: (() => void) | null;
 }) {
   const drawer = useDrawer();
   // The sticky Trash button (accounts) ends the Notes and Shared panels; the
@@ -171,6 +218,7 @@ function ActivePanel(props: {
   onOpen: (n: CombinedNote) => void;
   onOpenShared: (shortcode: string) => void;
   onNewNote: () => void;
+  onSpeak: (() => void) | null;
 }) {
   const drawer = useDrawer();
   if (props.panel === "notebooks") {
@@ -206,6 +254,7 @@ function ActivePanel(props: {
         props.onNewNote();
         drawer.close();
       }}
+      onSpeak={props.onSpeak}
     />
   );
 }
@@ -223,12 +272,16 @@ function EditorScreen({
   focusOnOpen,
   onNewNote,
   onShowNotes,
+  speakOn,
+  onWordsNotInserted,
 }: {
   note: CombinedNote | null;
   editorRef: React.RefObject<NoteEditorHandle | null>;
   focusOnOpen: boolean;
   onNewNote: () => void;
   onShowNotes: () => void;
+  speakOn: boolean;
+  onWordsNotInserted: (text: string) => void;
 }) {
   const notes = useNotes();
   const shared = useSharedNotes();
@@ -465,6 +518,8 @@ function EditorScreen({
             onTitleDone={(noteId, t) => {
               if (!sharedOpen) titleDone(noteId, t);
             }}
+            speakOn={speakOn}
+            onWordsNotInserted={onWordsNotInserted}
             onStatusTap={openStatus}
             onTitleCollapsed={setCollapsed}
             onRemoteTitle={(noteId, t) => {

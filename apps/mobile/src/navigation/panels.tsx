@@ -23,6 +23,7 @@ import {
   IconNote,
   IconPin,
   IconPlus,
+  IconMicrophone,
   IconSearch,
   IconAdjustmentsHorizontal,
 
@@ -72,11 +73,14 @@ export function NotesPanel({
   onClearNotebook,
   onOpen,
   onNewNote,
+  onSpeak,
 }: {
   notebookId: NotebookFilter;
   onClearNotebook: () => void;
   onOpen: (note: CombinedNote) => void;
   onNewNote: () => void;
+  /** "Speak a note" (null: switched off). */
+  onSpeak: (() => void) | null;
 }) {
   const notes = useNotes();
   const theme = useTheme();
@@ -320,6 +324,8 @@ export function NotesPanel({
       <DragReorderProvider api={drag.api}>
       <FlatList
         {...drag.listProps}
+        // The last note scrolls clear of the round mic button.
+        contentContainerStyle={onSpeak && !selecting ? s.listAboveSpeak : undefined}
         data={list}
         keyExtractor={(n) => `${n.source}:${n.id}`}
         keyboardShouldPersistTaps="handled"
@@ -398,6 +404,18 @@ export function NotesPanel({
         }}
       />
       </DragReorderProvider>
+      {onSpeak && !selecting ? (
+        <Pressable
+          onPress={() => (haptics.tap(), onSpeak())}
+          accessibilityRole="button"
+          accessibilityLabel="Speak a note"
+          hitSlop={6}
+          style={({ pressed }) => [s.speak, pressed && s.speakPressed]}
+          testID="speak-note"
+        >
+          <IconMicrophone size={22} color={theme.colors.accentOnFill} strokeWidth={1.9} />
+        </Pressable>
+      ) : null}
       </View>
       {selecting ? <BulkBar selected={selectedList} onDone={() => setSelecting(null)} /> : null}
       {menuNote ? (
@@ -815,6 +833,24 @@ const styles = ({ colors, space, type, radius }: Theme) =>
       borderTopColor: colors.hairline,
       backgroundColor: colors.panel,
     },
+    listAboveSpeak: { paddingBottom: 76 },
+    speak: {
+      position: "absolute",
+      right: space.lg,
+      bottom: space.lg,
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.accentFill,
+      elevation: 4,
+      shadowColor: "#000",
+      shadowOpacity: 0.2,
+      shadowRadius: 6,
+      shadowOffset: { width: 0, height: 2 },
+    },
+    speakPressed: { opacity: 0.85 },
     trashText: { color: colors.ink2, fontSize: type.body },
     // Notebooks panel
     viewRow: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingLeft: space.sm, paddingRight: space.lg, paddingVertical: space.md },

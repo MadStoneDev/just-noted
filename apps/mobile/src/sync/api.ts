@@ -3,6 +3,13 @@ import { env } from "@/lib/env";
 import { accountClient } from "@/lib/supabase";
 import { tokenFor } from "./token-guard";
 
+/** For the public routes (GET /config): no account, no token. */
+export const publicApi: ApiClient = createApiClient({
+  baseUrl: env.apiUrl,
+  fetch: (url, init) => fetch(url, init),
+  accessToken: async () => null,
+});
+
 /**
  * The /api/v1 client for ONE account, sending only that account's own access
  * token: each account's outbox is sent through its own client, so a queued

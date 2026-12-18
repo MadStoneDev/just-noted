@@ -2,6 +2,7 @@
 // Notifications, Roadmap, Settings, New note and the account button.
 import {
   IconBell,
+  IconMicrophone,
   IconNotebook,
   IconNotes,
   IconPlus,
@@ -33,9 +34,12 @@ function RailButton({
   onPress,
   onShowName,
   badge,
+  round,
 }: {
   icon: Icon;
   label: string;
+  /** A smaller, round, tinted button (Speak a note). */
+  round?: boolean;
   /** A dot (unread notifications). */
   badge?: boolean;
   active?: boolean;
@@ -61,7 +65,13 @@ function RailButton({
       accessibilityState={{ selected: !!active }}
       style={({ pressed }) => [s.btn, active && s.btnActive, pressed && s.btnPressed]}
     >
-      <I size={24} strokeWidth={1.8} color={active ? theme.colors.accentText : theme.colors.ink3} />
+      {round ? (
+        <View style={s.round}>
+          <I size={20} strokeWidth={1.8} color={theme.colors.accentText} />
+        </View>
+      ) : (
+        <I size={24} strokeWidth={1.8} color={active ? theme.colors.accentText : theme.colors.ink3} />
+      )}
       {badge ? <View style={s.badge} /> : null}
     </Pressable>
   );
@@ -71,11 +81,14 @@ export function Rail({
   panel,
   onPanel,
   onNewNote,
+  onSpeak,
   onNavigate,
 }: {
   panel: PanelId;
   onPanel: (p: PanelId) => void;
   onNewNote: () => void;
+  /** "Speak a note" (null: switched off). */
+  onSpeak: (() => void) | null;
   /** Called before leaving for another screen (closes the drawer). */
   onNavigate: () => void;
 }) {
@@ -117,6 +130,7 @@ export function Rail({
         <RailButton icon={IconUsers} label="Shared" active={panel === "shared"} onPress={() => onPanel("shared")} onShowName={showName("top")} />
       </View>
       <View style={s.group} onLayout={(e) => (groupTop.current.bottom = e.nativeEvent.layout.y)}>
+        {onSpeak ? <RailButton icon={IconMicrophone} label="Speak a note" round onPress={onSpeak} onShowName={showName("bottom")} /> : null}
         <RailButton icon={IconPlus} label="New note" onPress={onNewNote} onShowName={showName("bottom")} />
         <RailButton icon={IconBell} label="Notifications" badge={unread.count > 0} onPress={() => (onNavigate(), router.push("/notifications"))} onShowName={showName("bottom")} />
         <RailButton icon={IconRoute} label="Roadmap" onPress={() => (onNavigate(), router.push("/roadmap"))} onShowName={showName("bottom")} />
@@ -168,6 +182,7 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     },
     group: { gap: space.sm, alignItems: "center" },
     btn: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: radius.md },
+    round: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: colors.accentTint, borderWidth: 1, borderColor: colors.accentTintBorder },
     btnActive: { backgroundColor: colors.accentTint },
     btnPressed: { backgroundColor: colors.hairline },
     avatarWrap: { padding: space.xs, marginTop: space.xs },

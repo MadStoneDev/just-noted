@@ -71,6 +71,20 @@ describe("api client", () => {
   });
 });
 
+describe("api client: config", () => {
+  it("works signed out, with no Authorization header (a public route)", async () => {
+    const calls: any[] = [];
+    const api = createApiClient({
+      baseUrl: "https://x.test",
+      fetch: async (url, init) => (calls.push({ url, init }), { status: 200, json: async () => ({ success: true, speakNote: true }) }),
+      accessToken: async () => null,
+    });
+    expect(await api.config()).toMatchObject({ ok: true, speakNote: true });
+    expect(calls[0].url).toBe("https://x.test/api/v1/config");
+    expect(calls[0].init.headers.Authorization).toBeUndefined();
+  });
+});
+
 describe("api client: roadmap", () => {
   it("votes: GET /roadmap/votes", async () => {
     const { api, calls } = client(() => ({ status: 200, body: { success: true, itemIds: ["a", "b"] } }));

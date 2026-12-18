@@ -1,7 +1,8 @@
 # Store privacy answers: Google Play Data safety and Apple App Privacy
 
 Draft answers for the two store forms, based on what the app sends off the
-phone in version 0.5.x (checked against the code on 2026-12-05). Re-check
+phone in version 0.5.x (checked against the code on 2026-12-05; Speak a note
+added 2026-12-18, which changes no answer on either form). Re-check
 them whenever the app starts sending something new: a new SDK, analytics, or
 push notifications.
 
@@ -26,6 +27,10 @@ These never leave the phone:
 - The notes cache, the outbox, drafts and view state.
 - The photo library. Only the one photo you pick is uploaded.
 - The microphone. Only a recorded voice message you send is uploaded.
+- Your voice in **Speak a note** (0.5.15). It's turned into text on the phone
+  (on-device recognition is required, never a cloud service), never recorded to
+  a file and never sent: not to us, Apple or Google. The resulting words are an
+  ordinary note, covered by the notes row above (or, without an account, never sent).
 
 Not used at all:
 - Advertising and ad IDs
@@ -66,6 +71,11 @@ us) don't count as sharing under Google's definition, so every row is
 | App info and performance › Diagnostics | Collected automatically | Analytics (stability) | No |
 | Device or other IDs | **Not collected** (Sentry sends no device id; Turnstile uses no persistent id) | | |
 
+**Speak a note changes nothing here.** Google counts data as collected only when
+it's sent off the phone, and this audio isn't. "Voice or sound recordings" is
+already declared because of chat voice messages: leave it, with the same
+purpose. The app already had the `RECORD_AUDIO` permission.
+
 Not collected: location, web browsing, contacts, calendar, health and
 fitness, app activity (no analytics), and anything else not listed above.
 
@@ -89,6 +99,11 @@ except where the table says otherwise.
 | Diagnostics › Crash Data | App Functionality (stability) | **No** |
 | Diagnostics › Performance Data | App Functionality | **No** (only if Sentry tracing is turned on; the default sample rate is 0, so leave it off the form unless that changes) |
 | Diagnostics › Other Diagnostic Data | App Functionality | **No** |
+
+**Speak a note changes nothing here.** Apple's definition of "collect" is also
+sending data off the device. Audio Data stays declared for chat voice messages.
+The app now also asks for Speech Recognition (`NSSpeechRecognitionUsageDescription`
+in `app.json`); that's a prompt on the phone, not an App Privacy answer.
 
 Not collected: Health and Fitness, Financial Info (card details: the store
 handles payment), Location, Sensitive Info, Contacts, Browsing History, Search

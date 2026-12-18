@@ -19,12 +19,15 @@ export function BottomSheet({
   children,
   accessibilityLabel,
   maxHeight = "85%",
+  swipeToClose = true,
 }: {
   visible: boolean;
   onClose: () => void;
   children: ReactNode;
   accessibilityLabel?: string;
   maxHeight?: `${number}%` | number;
+  /** Off while a stray swipe would throw something away (speak-sheet.tsx). */
+  swipeToClose?: boolean;
 }) {
   const theme = useTheme();
   const s = styles(theme);
@@ -36,6 +39,7 @@ export function BottomSheet({
   }, [visible, dy]);
 
   const pan = Gesture.Pan()
+    .enabled(swipeToClose)
     .activeOffsetY(8)
     .failOffsetX([-20, 20])
     .onUpdate((e) => {

@@ -14,7 +14,7 @@
 import type { ActiveState } from "./active-state";
 
 /** Bump when a message changes shape. The app refuses a bundle with another version. */
-export const BRIDGE_VERSION = 7;
+export const BRIDGE_VERSION = 8;
 
 export interface EditorTheme {
   scheme: "light" | "dark";
@@ -177,6 +177,12 @@ export type ToEditor =
   /** The link popover: remove the caret's link (its text stays). */
   | { type: "unlink"; noteId: string }
   /**
+   * Speak into this note: put these words (plain text) where the caret was,
+   * or at the end of the note if there was none, as one undo step. Answered
+   * with `textInserted`.
+   */
+  | { type: "insertText"; noteId: string; requestId: string; text: string }
+  /**
    * Replace the whole note with this Markdown as a user edit (restoring a
    * version): reported as input, then sent back as a `change`, so it saves
    * like typing ("open never edits" still holds for plain opens).
@@ -211,6 +217,8 @@ export type FromEditor =
   | { type: "anchorShown"; noteId: string; requestId: string; ok: boolean }
   /** The answer to `exportHtml`: the note's body as HTML (null: not that note). */
   | { type: "html"; noteId: string; requestId: string; html: string | null }
+  /** The answer to `insertText`: false when the words didn't go in (another note is open, or it can't be edited). */
+  | { type: "textInserted"; noteId: string; requestId: string; ok: boolean }
   /** Live collaboration: someone else in the room renamed the note (they save it): show it. */
   | { type: "title"; noteId: string; title: string }
   /** Collaboration status: binding, bound (live), or the doc can't be loaded (retrying). */
@@ -271,6 +279,7 @@ const FROM_TYPES = new Set([
   "html",
   "anchor",
   "anchorShown",
+  "textInserted",
   "titleInput",
   "titleFocus",
   "titleDone",
