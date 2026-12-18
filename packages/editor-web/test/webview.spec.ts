@@ -887,3 +887,26 @@ test("spoken words are refused, not misplaced, in another note or a read-only on
   expect(await insertWords(page, "words")).toBe(false);
   await expect(page.locator(".ProseMirror")).toHaveText("Mine");
 });
+
+// The app asking after an unanswered request (apps/mobile/src/editor/spoken-insert.ts).
+const answersFor = async (page: Page, requestId: string) =>
+  (await msgs(page)).filter((m) => m.type === "textInserted" && m.requestId === requestId).map((m) => m.ok as boolean);
+
+test("spoken words asked after once they're in: yes again, and not put in twice", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "Note");
+  await send(page, { type: "insertText", noteId: "n1", requestId: "late", text: "spoken" });
+  await send(page, { type: "cancelInsert", noteId: "n1", requestId: "late" });
+  await send(page, { type: "insertText", noteId: "n1", requestId: "late", text: "spoken" });
+  await expect.poll(() => answersFor(page, "late")).toEqual([true, true, true]);
+  expect(await page.locator(".ProseMirror").innerText()).toBe("Note\n\nspoken");
+});
+
+test("spoken words asked after before they're in: no, and they never go in", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "Note");
+  await send(page, { type: "cancelInsert", noteId: "n1", requestId: "early" });
+  await send(page, { type: "insertText", noteId: "n1", requestId: "early", text: "spoken" });
+  await expect.poll(() => answersFor(page, "early")).toEqual([false, false]);
+  await expect(page.locator(".ProseMirror")).toHaveText("Note");
+});

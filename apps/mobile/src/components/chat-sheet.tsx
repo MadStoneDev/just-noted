@@ -60,6 +60,7 @@ import {
 } from "@/collab/chat-rules";
 import { captureAnchor, showAnchor } from "@/editor/html-bus";
 import * as haptics from "@/lib/haptics";
+import { micAudio } from "@/speak/audio-lease";
 import { accountApi } from "@/sync/api";
 import { useTheme, type Theme } from "@/theme";
 
@@ -117,6 +118,8 @@ export function ChatSheet({
   const [menuFor, setMenuFor] = useState<ChatMessage | null>(null);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recordStart = useRef(0);
+  /** Our claim on the microphone's audio session (Speak a note shares it). */
+  const micClaim = useRef(0);
   const list = useRef<FlatList<ChatMessage>>(null);
   const api = accountApi(accountId);
 
@@ -186,6 +189,7 @@ export function ChatSheet({
   const startRecording = async () => {
     const p = await requestRecordingPermissionsAsync();
     if (!p.granted) return showAlert("Couldn't access the microphone", "Allow JustNoted to use the microphone in your phone's settings.");
+    const claim = (micClaim.current = micAudio.acquire());
     try {
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
@@ -194,6 +198,7 @@ export function ChatSheet({
       setRecording(true);
       haptics.select();
     } catch {
+      if (micAudio.holds(claim)) void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
       showAlert("Couldn't access the microphone");
     }
   };
@@ -203,7 +208,7 @@ export function ChatSheet({
       await recorder.stop();
     } catch {}
     setRecording(false);
-    await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+    if (micAudio.holds(micClaim.current)) await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
     const uri = recorder.uri;
     if (!uri) return;
     const size = await fileSize(uri);

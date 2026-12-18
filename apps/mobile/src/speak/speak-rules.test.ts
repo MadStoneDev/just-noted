@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   androidCanListen, chooseLanguage, closest, errorMeaning, hearWords, languageName, levelOf, LEVEL_BARS, LIMIT_MS, limitWarning,
-  NO_WORDS, problemText, pushLevel, settleWords, timerLabel, WARN_MS, wordsText, wordsToMarkdown, type Words,
-} from "./speak-rules";
+  NO_WORDS, problemText, pushLevel, settleWords, timerLabel, WARN_MS, wordsText, wordsToMarkdown, type Words, keepWhere, wordsGoTo } from "./speak-rules";
 
 const hear = (events: [string, boolean?][], from: Words = NO_WORDS) => events.reduce((w, [t, f]) => hearWords(w, t, !!f), from);
 const heard = (events: [string, boolean?][]) => wordsText(hear(events));
@@ -131,5 +130,24 @@ describe("problems", () => {
     expect(problemText({ kind: "denied" }, "android").message).not.toContain("Speech Recognition");
     expect(problemText({ kind: "unsupported" }, "android").action).toBeNull();
     expect(problemText({ kind: "download", language: "en-AU" }, "android").title).toContain("English (Australia)");
+  });
+});
+
+describe("where the words go", () => {
+  it("a shared note says the words are shared, including when the 5 minutes save them", () => {
+    expect(wordsGoTo("shared")).toMatch(/shared with the people in this note/);
+    expect(wordsGoTo("shared")).toMatch(/5 minutes/);
+    expect(wordsGoTo("account")).toMatch(/your account/);
+    expect(wordsGoTo("phone")).toMatch(/only on this phone/);
+  });
+  it("words that couldn't go in keep their note's storage", () => {
+    expect(keepWhere({ place: "phone", accountId: "a" }, "a")).toBe("phone"); // signed in, a phone-only note
+    expect(keepWhere({ place: "phone", accountId: null }, null)).toBe("phone");
+    expect(keepWhere({ place: "account", accountId: "a" }, "a")).toBe("account");
+  });
+  it("never into another account: signed out or switched meanwhile, they stay on the phone", () => {
+    expect(keepWhere({ place: "account", accountId: "a" }, "b")).toBe("phone");
+    expect(keepWhere({ place: "account", accountId: "a" }, null)).toBe("phone");
+    expect(keepWhere({ place: "phone", accountId: null }, "b")).toBe("phone");
   });
 });

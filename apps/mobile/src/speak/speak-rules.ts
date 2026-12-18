@@ -8,6 +8,41 @@ export const DEFAULT_LANGUAGE = "en-AU";
 /** createOnDeviceSpeechRecognizer as the recognition library uses it: Android 13. */
 export const ANDROID_MIN_API = 33;
 
+// ── Where the words go ──────────────────────────────────────────────────────
+
+/** On the sheet, always, and read out by screen readers. True of the audio; the words are ordinary note text. */
+export const AUDIO_PROMISE = "Audio stays on this phone";
+
+/** Who gets the words once they're saved. */
+export type Audience = "phone" | "account" | "shared";
+
+/** Said on the sheet before and while listening. */
+export function wordsGoTo(audience: Audience): string {
+  switch (audience) {
+    case "shared":
+      return "The words will be shared with the people in this note when you tap Stop, or after 5 minutes.";
+    case "account":
+      return "The words are saved to your account when you tap Stop, or after 5 minutes.";
+    case "phone":
+      return "The words are saved only on this phone when you tap Stop, or after 5 minutes.";
+  }
+}
+
+/** Where spoken words belong: the storage of the note they were for, and the account open then. */
+export interface SpokenFrom {
+  place: "account" | "phone";
+  accountId: string | null;
+}
+
+/**
+ * Where to keep words that couldn't go into their note: the same storage.
+ * A phone-only note's words never go to an account, and an account's words
+ * never go to another one (signed out or switched meanwhile: the phone).
+ */
+export function keepWhere(from: SpokenFrom, accountNow: string | null): "account" | "phone" {
+  return from.place === "account" && from.accountId !== null && from.accountId === accountNow ? "account" : "phone";
+}
+
 /** 0:00 … 5:00 */
 export function timerLabel(ms: number): string {
   const s = Math.floor(Math.max(0, Math.min(ms, LIMIT_MS)) / 1000);
@@ -209,8 +244,8 @@ export function problemText(p: Problem, platform: "ios" | "android"): ProblemTex
         title: platform === "ios" ? "JustNoted can't hear you yet" : "JustNoted can't use the microphone",
         message:
           platform === "ios"
-            ? "To speak a note, allow Microphone and Speech Recognition for JustNoted in Settings. Your voice stays on this phone."
-            : "To speak a note, allow Microphone for JustNoted in Settings › Permissions. Your voice stays on this phone.",
+            ? "To speak a note, allow Microphone and Speech Recognition for JustNoted in Settings. Audio stays on this phone."
+            : "To speak a note, allow Microphone for JustNoted in Settings › Permissions. Audio stays on this phone.",
         action: "settings",
         actionLabel: "Open Settings",
       };

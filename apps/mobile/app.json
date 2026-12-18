@@ -51,13 +51,13 @@
         {
           "photosPermission": "JustNoted uses your photos so you can send pictures in a note's chat and choose notebook covers.",
           "cameraPermission": false,
-          "microphonePermission": "JustNoted uses the microphone so you can speak a note, which is turned into text on your phone and never uploaded, and send voice messages in a note's chat."
+          "microphonePermission": "JustNoted uses the microphone only when you choose to record or speak, such as a voice message in a note's chat."
         }
       ],
       [
         "expo-audio",
         {
-          "microphonePermission": "JustNoted uses the microphone so you can speak a note, which is turned into text on your phone and never uploaded, and send voice messages in a note's chat.",
+          "microphonePermission": "JustNoted uses the microphone only when you choose to record or speak, such as a voice message in a note's chat.",
           "enableBackgroundPlayback": false
         }
       ],
@@ -65,8 +65,8 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "JustNoted uses the microphone so you can speak a note, which is turned into text on your phone and never uploaded, and send voice messages in a note's chat.",
-          "speechRecognitionPermission": "JustNoted turns what you say into text for your notes. This happens on your phone: your voice is never uploaded."
+          "microphonePermission": "JustNoted uses the microphone only when you choose to record or speak, such as a voice message in a note's chat.",
+          "speechRecognitionPermission": "JustNoted turns what you say into text for your notes, on the phone itself. Audio stays on this phone."
         }
       ]
     ],

@@ -81,8 +81,8 @@ export interface NotesApi {
   setOnOpen: (v: OnOpen) => Promise<{ ok: boolean; error?: string }>;
   getNote: (id: string) => CombinedNote | null;
   syncState: (note: CombinedNote) => SyncState;
-  /** Create a note (in the account when signed in, else a local note). Returns its id. */
-  newNote: (opts?: { title?: string; content?: string }) => string;
+  /** Create a note (in the account when signed in, else a local note; `where: "phone"`: always a local one). Returns its id. */
+  newNote: (opts?: { title?: string; content?: string; where?: "account" | "phone" }) => string;
   edit: (note: CombinedNote, markdown: string) => boolean;
   /**
    * Live collaboration: other people's edits arrived in the open note (this
@@ -487,12 +487,12 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       },
       syncState: (n) => eng(n)?.syncState(n.id) ?? "synced",
       newNote: (opts) => {
-        const target = account ?? guest;
+        const target = opts?.where === "phone" ? guest : (account ?? guest);
         const now = Date.now();
         const id = Crypto.randomUUID();
         target.create({
           id,
-          author: accountId ?? "",
+          author: target === account ? (accountId ?? "") : "",
           title: opts?.title ?? "Untitled",
           content: opts?.content ?? "",
           isPinned: false,

@@ -14,7 +14,7 @@
 import type { ActiveState } from "./active-state";
 
 /** Bump when a message changes shape. The app refuses a bundle with another version. */
-export const BRIDGE_VERSION = 8;
+export const BRIDGE_VERSION = 9;
 
 export interface EditorTheme {
   scheme: "light" | "dark";
@@ -182,6 +182,12 @@ export type ToEditor =
    * with `textInserted`.
    */
   | { type: "insertText"; noteId: string; requestId: string; text: string }
+  /**
+   * No answer to that `insertText` yet: what became of it? Answered with its
+   * `textInserted` again if it has been done; if not, with ok false, and it
+   * never will be.
+   */
+  | { type: "cancelInsert"; noteId: string; requestId: string }
   /**
    * Replace the whole note with this Markdown as a user edit (restoring a
    * version): reported as input, then sent back as a `change`, so it saves

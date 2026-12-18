@@ -9,6 +9,9 @@
 //  - Stop waits for the last words to be settled, but never for long.
 //  - Anything that ends it early (a phone call, the app going to the
 //    background, the microphone taken) pauses with the words kept.
+//  - However it ends, the recogniser is told to abort: the microphone never
+//    outlives the session. An attempt that never said it started is aborted
+//    too, and nothing it says afterwards counts.
 
 import {
   errorMeaning,
@@ -48,7 +51,7 @@ export interface SessionState {
   language: string;
   problem: Problem | null;
   /** Why it's paused, when the person didn't pause it. */
-  pausedBy: "interruption" | "microphone" | null;
+  pausedBy: "interruption" | "microphone" | "denied" | "dictationOff" | null;
 }
 
 export interface SessionOptions {
@@ -59,6 +62,7 @@ export interface SessionOptions {
   onChange: (s: SessionState) => void;
   /** Stop, or the limit: the words (never empty). Called once. */
   onDone: (text: string, by: "stop" | "limit") => void;
+  /** Milliseconds that only ever go forward: never the phone's clock, which can be changed. */
   now?: () => number;
 }
 
@@ -77,14 +81,17 @@ export class SpeakSession {
   private state: SessionState;
   /** Should it be listening? (Between a start and a pause / stop.) */
   private want = false;
-  private native: "idle" | "starting" | "running" | "stopping" = "idle";
+  /** "aborting": cut off; only its end counts now (or no answer for SETTLE_MS). */
+  private native: "idle" | "starting" | "running" | "stopping" | "aborting" = "idle";
+  /** The recogniser has been asked to start at least once. */
+  private started = false;
   private languageAt = 0;
   private spentMs = 0;
   private runningSince: number | null = null;
   private startedAt = 0;
   private quickEnds = 0;
   private heardSinceStart = false;
-  private lastVolumeAt = 0;
+  private lastVolumeAt = -Infinity;
   private doneBy: "stop" | "limit" = "stop";
   private closed = false;
   private ticker: ReturnType<typeof setInterval> | null = null;
@@ -93,7 +100,7 @@ export class SpeakSession {
   private readonly now: () => number;
 
   constructor(private readonly o: SessionOptions) {
-    this.now = o.now ?? Date.now;
+    this.now = o.now ?? (() => performance.now());
     this.state = {
       phase: "starting",
       text: "",
@@ -124,6 +131,23 @@ export class SpeakSession {
     this.stopNative();
   }
 
+  /** The app left the screen: the microphone is off now, not once the recogniser gets round to it. */
+  interrupt(): void {
+    if (this.closed) return;
+    if (this.state.phase === "finishing") {
+      this.settleNow();
+      this.complete();
+    } else if (this.state.phase === "listening" || this.state.phase === "starting") this.stopFor("interruption");
+    else if (this.state.phase === "paused" && this.native === "stopping") this.settleNow();
+  }
+
+  /** Paused, and it can't go on until this is allowed in Settings (null: it is again). */
+  blocked(by: "denied" | null): void {
+    if (this.closed || this.state.phase !== "paused") return;
+    if (by) this.set({ pausedBy: by });
+    else if (this.state.pausedBy === "denied") this.set({ pausedBy: "interruption" });
+  }
+
   resume(): void {
     if (this.closed || this.state.phase !== "paused") return;
     this.quickEnds = 0;
@@ -140,15 +164,14 @@ export class SpeakSession {
     this.want = false;
     this.holdClock();
     this.set({ phase: "finishing" });
-    if (this.native === "idle") this.complete();
+    // Cut off already: nothing more is coming from it.
+    if (this.native === "idle" || this.native === "aborting") this.complete();
     else this.stopNative();
   }
 
   /** Cancel (or the sheet went away): stop listening, drop the words. */
   cancel(): void {
-    if (this.closed) return;
     this.close();
-    if (this.native !== "idle") this.quietly(() => this.o.recogniser.abort());
   }
 
   // ── The recogniser ────────────────────────────────────────────────────────
@@ -157,12 +180,16 @@ export class SpeakSession {
     this.clear("restart");
     if (this.closed || !this.want) return;
     this.native = "starting";
+    this.started = true;
     this.startedAt = this.now();
     this.heardSinceStart = false;
     this.set({ language: this.o.languages[this.languageAt] });
     this.clear("start");
     this.timers.start = setTimeout(() => {
-      if (this.native === "starting") this.ended();
+      if (this.native !== "starting") return;
+      // No word from it, but its microphone may be on: cut it off before anything else.
+      if (++this.quickEnds >= MAX_QUICK_ENDS) this.stopFor("microphone");
+      else this.cutOff();
     }, START_TIMEOUT_MS);
     try {
       this.o.recogniser.start(this.state.language);
@@ -175,21 +202,47 @@ export class SpeakSession {
   private stopNative(): void {
     this.clear("restart");
     this.clear("start");
-    if (this.native === "idle") return;
-    if (this.native !== "stopping") {
-      this.native = "stopping";
-      this.quietly(() => this.o.recogniser.stop());
+    if (this.native === "aborting") return;
+    if (this.native === "idle") {
+      // Between two tries: nothing should be running, and now nothing is.
+      this.quietly(() => this.o.recogniser.abort());
+      return;
     }
+    const asked = this.native === "stopping";
+    this.native = "stopping";
     this.clear("settle");
     this.timers.settle = setTimeout(() => {
       // It never said it ended. Cut it off; what it heard is kept.
       this.quietly(() => this.o.recogniser.abort());
       this.ended();
     }, SETTLE_MS);
+    // (Last: it may say it has ended before this returns.)
+    if (!asked) this.quietly(() => this.o.recogniser.stop());
+  }
+
+  /** Abort this attempt. Its late callbacks are ignored; its end (or silence) lets the next one start. */
+  private cutOff(): void {
+    this.clear("restart");
+    this.clear("start");
+    this.clear("settle");
+    this.native = "aborting";
+    this.words = settleWords(this.words);
+    this.timers.settle = setTimeout(() => this.ended(true), SETTLE_MS);
+    this.quietly(() => this.o.recogniser.abort());
+  }
+
+  /** Cut it off without waiting for anything; what it heard is kept. */
+  private settleNow(): void {
+    if (this.native !== "idle") this.cutOff();
+    this.holdClock();
   }
 
   private on(e: RecogniserEvent): void {
     if (this.closed) return;
+    if (this.native === "aborting") {
+      if (e.type === "end") this.ended(true);
+      return;
+    }
     switch (e.type) {
       case "start":
         if (this.native !== "starting") return;
@@ -281,13 +334,9 @@ export class SpeakSession {
   private stopFor(by: "interruption" | "microphone"): void {
     this.want = false;
     this.holdClock();
-    if (this.native !== "idle") {
-      this.native = "idle";
-      this.quietly(() => this.o.recogniser.abort());
-    }
+    if (this.native !== "idle") this.cutOff();
     this.words = settleWords(this.words);
     this.clear("restart");
-    this.clear("start");
     if (by === "interruption" || this.state.text) {
       this.set({ phase: "paused", pausedBy: by, levels: new Array<number>(LEVEL_BARS).fill(0) });
     } else this.fail({ kind: "microphone" });
@@ -298,13 +347,13 @@ export class SpeakSession {
     this.holdClock();
     if (this.state.text) {
       // Never throw words away over an error: they can still be saved.
-      if (this.native !== "idle") this.quietly(() => this.o.recogniser.abort());
-      this.native = "idle";
+      if (this.native !== "idle") this.cutOff();
       this.words = settleWords(this.words);
-      this.set({ phase: "paused", pausedBy: "microphone" });
+      // Why, where Settings can put it right (the sheet offers that).
+      const by = problem.kind === "denied" || problem.kind === "dictationOff" ? problem.kind : "microphone";
+      this.set({ phase: "paused", pausedBy: by, levels: new Array<number>(LEVEL_BARS).fill(0) });
       return;
     }
-    if (this.native !== "idle") this.quietly(() => this.o.recogniser.abort());
     this.set({ phase: "problem", problem });
     this.close();
   }
@@ -344,7 +393,9 @@ export class SpeakSession {
     if (this.timers[t]) clearTimeout(this.timers[t]);
     this.timers[t] = undefined;
   }
+  /** Over, whichever way: no timers, no callbacks, and the microphone off (aborting what has already ended does nothing). */
   private close(): void {
+    if (this.closed) return;
     this.closed = true;
     this.want = false;
     if (this.ticker) clearInterval(this.ticker);
@@ -353,6 +404,7 @@ export class SpeakSession {
     this.clear("settle");
     this.clear("start");
     this.unlisten();
+    if (this.started) this.quietly(() => this.o.recogniser.abort());
   }
   private quietly(fn: () => void): void {
     try {

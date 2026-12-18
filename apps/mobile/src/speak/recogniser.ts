@@ -6,14 +6,16 @@
 //  - iOS: requiresOnDeviceRecognition makes iOS refuse a language it would
 //    need the internet for.
 //  - The audio is never recorded to a file (recordingOptions is never passed).
+//  - Starting, stopping and everything around them: speak-run.ts.
 // speak-privacy.test.ts holds this file to that.
 
 import { getLocales } from "expo-localization";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import type { ExpoSpeechRecognitionModuleType, ExpoSpeechRecognitionOptions } from "expo-speech-recognition/build/ExpoSpeechRecognitionModule.types";
 import { setAudioModeAsync } from "expo-audio";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { androidCanListen, chooseLanguage, type Problem } from "./speak-rules";
+import type { Download, Ready, RunPhone } from "./speak-run";
 import type { Recogniser } from "./speak-session";
 
 // Optional: a build from before this feature (or Expo Go) has no module, and says so instead of crashing.
@@ -21,30 +23,43 @@ const native = requireOptionalNativeModule<ExpoSpeechRecognitionModuleType>("Exp
 
 export const platform: "ios" | "android" = Platform.OS === "ios" ? "ios" : "android";
 
-export type Ready = { ok: true; languages: string[]; phoneLanguage: string | null } | { ok: false; problem: Problem };
+/**
+ * Can this phone do it, and may we? Asks for the permissions the first time
+ * (iOS: microphone and speech recognition; Android: the microphone).
+ */
+async function permit(): Promise<Problem | null> {
+  if (!usable()) return { kind: "unsupported" };
+  if (await permitted()) return null;
+  const allowed = platform === "ios" ? await native!.requestPermissionsAsync() : await native!.requestMicrophonePermissionsAsync();
+  return allowed.granted ? null : { kind: "denied" };
+}
+
+/** The same permissions as they are now, without asking. */
+async function permitted(): Promise<boolean> {
+  if (!native) return false;
+  return (platform === "ios" ? await native.getPermissionsAsync() : await native.getMicrophonePermissionsAsync()).granted;
+}
 
 /**
- * Can this phone do it, may we, and in which language? Asks for the
- * permissions the first time. `onlyInstalled`: the language pack couldn't be
+ * The languages to listen in. `onlyInstalled`: the language pack couldn't be
  * downloaded, so make do with what's here (English).
  */
-export async function prepare(onlyInstalled = false): Promise<Ready> {
-  if (!native) return { ok: false, problem: { kind: "unsupported" } };
-  if (platform === "android" && !androidCanListen(Number(Platform.Version), onDevice())) {
-    return { ok: false, problem: { kind: "unsupported" } };
-  }
-  // iOS: microphone and speech recognition. Android: the microphone.
-  const allowed = platform === "ios" ? await native.requestPermissionsAsync() : await native.requestMicrophonePermissionsAsync();
-  if (!allowed.granted) return { ok: false, problem: { kind: "denied" } };
-
+async function languages(onlyInstalled: boolean): Promise<Ready> {
+  if (!usable()) return { ok: false, problem: { kind: "unsupported" } };
   const phoneLanguage = readPhoneLanguage();
-  const known = await native.getSupportedLocales({}).catch(() => null);
+  const known = await native!.getSupportedLocales({}).catch(() => null);
   // Android that can't list its languages: ask for the phone's, then English; it says no if it can't.
   const installed = platform === "android" && known ? known.installedLocales : null;
   const supported = known?.locales ?? (phoneLanguage ? [phoneLanguage, "en-AU", "en-US"] : []);
   const choice = chooseLanguage(phoneLanguage, onlyInstalled && installed?.length ? installed : supported, installed);
   if (choice.kind === "download") return { ok: false, problem: { kind: "download", language: choice.language } };
   return { ok: true, languages: choice.languages, phoneLanguage };
+}
+
+/** Asked again before each use: Android's recogniser can be updated, disabled or removed while the app runs. */
+function usable(): boolean {
+  if (!native) return false;
+  return platform !== "android" || androidCanListen(Number(Platform.Version), onDevice());
 }
 
 function onDevice(): boolean {
@@ -64,12 +79,14 @@ function readPhoneLanguage(): string | null {
 }
 
 /** Android: ask the system to download a language pack. "done": it's here already. */
-export async function downloadLanguage(language: string): Promise<"done" | "started" | "failed"> {
+async function download(language: string): Promise<Download> {
+  if (!usable()) return "unavailable";
   try {
     const r = await native!.androidTriggerOfflineModelDownload({ locale: language });
     return r.status === "download_success" ? "done" : "started";
   } catch {
-    return "failed";
+    // The recogniser may have gone while the question was on the screen (our patch makes that a rejection, not a crash).
+    return usable() ? "failed" : "unavailable";
   }
 }
 
@@ -85,7 +102,7 @@ const OPTIONS: ExpoSpeechRecognitionOptions = {
   volumeChangeEventOptions: { enabled: true, intervalMillis: 100 },
 };
 
-export const phoneRecogniser: Recogniser = {
+const recogniser: Recogniser = {
   start: (language) => {
     if (!native) throw new Error("no speech recognition in this build");
     native.start({ ...OPTIONS, lang: language });
@@ -103,6 +120,16 @@ export const phoneRecogniser: Recogniser = {
     ];
     return () => subs.forEach((s) => s.remove());
   },
+};
+
+export const phone: RunPhone = {
+  recogniser,
+  platform,
+  permit,
+  permitted,
+  languages,
+  download,
+  inFront: () => AppState.currentState === "active",
 };
 
 /** iOS: give the sound back (music goes on, voice messages play out loud) once it has stopped listening. */

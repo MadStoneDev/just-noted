@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LIMIT_MS } from "./speak-rules";
+import { LIMIT_MS, limitWarning, WARN_MS } from "./speak-rules";
 import { SETTLE_MS, SpeakSession, type Recogniser, type RecogniserEvent, type SessionState } from "./speak-session";
 
 class Fake implements Recogniser {
@@ -226,5 +226,157 @@ describe("SpeakSession", () => {
     vi.advanceTimersByTime(2000);
     r.say("hello");
     expect(s.snapshot.levels.at(-1)).toBe(0.5);
+  });
+
+  // ── The microphone never outlives the session (review #2) ──
+
+  /** A phone whose microphone is on from start() until it says it ended, or abort(). */
+  function silentStarter() {
+    const x = session();
+    x.r.auto = false;
+    let on = false;
+    const { start, abort } = { start: x.r.start.bind(x.r), abort: x.r.abort.bind(x.r) };
+    x.r.start = (l) => ((on = true), start(l));
+    x.r.abort = () => ((on = false), abort());
+    return { ...x, micOn: () => on };
+  }
+
+  it("an attempt that never says it started is aborted before the next one", () => {
+    const { r, s, micOn } = silentStarter();
+    s.start();
+    expect(micOn()).toBe(true);
+    vi.advanceTimersByTime(8000);
+    expect(r.calls).toEqual(["start en-AU", "abort"]);
+    expect(micOn()).toBe(false);
+    r.on?.({ type: "end" });
+    vi.advanceTimersByTime(1000);
+    expect(r.starts()).toBe(2);
+  });
+
+  it("every attempt timing out: one abort each, the microphone off, and it says so", () => {
+    const { r, s, micOn, states } = silentStarter();
+    s.start();
+    vi.advanceTimersByTime(120_000);
+    expect(r.starts()).toBe(4);
+    expect(r.calls.filter((c) => c === "abort").length).toBeGreaterThanOrEqual(4);
+    expect(micOn()).toBe(false);
+    expect(r.on).toBeNull();
+    expect(states.at(-1)).toMatchObject({ phase: "problem", problem: { kind: "microphone" } });
+  });
+
+  it("Cancel at any moment of the retries leaves the microphone off and starts nothing more", () => {
+    for (const at of [0, 4000, 8000, 8100, 10_600, 11_000, 19_000, 25_000, 40_000]) {
+      const { r, s, micOn } = silentStarter();
+      s.start();
+      vi.advanceTimersByTime(at);
+      s.cancel();
+      const starts = r.starts();
+      expect(r.calls.at(-1), `${at} ms`).toBe("abort");
+      expect(micOn(), `${at} ms`).toBe(false);
+      vi.advanceTimersByTime(LIMIT_MS);
+      expect(r.starts(), `${at} ms`).toBe(starts);
+    }
+  });
+
+  it("Cancel while waiting to start again after an error aborts too", () => {
+    const { r, s } = session();
+    s.start();
+    r.on?.({ type: "error", code: "no-speech", message: "" });
+    s.cancel();
+    expect(r.calls.at(-1)).toBe("abort");
+    vi.advanceTimersByTime(5000);
+    expect(r.starts()).toBe(1);
+  });
+
+  it("late callbacks of an aborted attempt don't count", () => {
+    const { r, s } = silentStarter();
+    s.start();
+    vi.advanceTimersByTime(8000);
+    r.on?.({ type: "start" });
+    r.say("from the dead attempt", true);
+    r.on?.({ type: "error", code: "audio-capture", message: "" });
+    expect(s.snapshot).toMatchObject({ phase: "starting", text: "" });
+    r.on?.({ type: "end" });
+    vi.advanceTimersByTime(1000);
+    r.on?.({ type: "end" }); // the old one again, after the new start
+    r.on?.({ type: "start" });
+    expect(s.snapshot.phase).toBe("listening");
+  });
+
+  it("leaving the app aborts at once and keeps the words", () => {
+    const { r, s, done } = session();
+    s.start();
+    r.say("so far");
+    r.auto = false;
+    s.interrupt();
+    expect(r.calls.at(-1)).toBe("abort");
+    expect(s.snapshot).toMatchObject({ phase: "paused", pausedBy: "interruption", text: "so far" });
+    s.finish();
+    expect(done).toEqual([["so far", "stop"]]);
+  });
+
+  it("leaving the app while Stop waits for the last words: cut off and saved", () => {
+    const { r, s, done } = session();
+    s.start();
+    r.say("nearly done");
+    r.auto = false;
+    s.finish();
+    s.interrupt();
+    expect(r.calls.at(-1)).toBe("abort");
+    expect(done).toEqual([["nearly done", "stop"]]);
+  });
+
+  // ── Permission taken away mid-way (review #6) ──
+
+  it("says why it paused when Settings can put it right, and goes on with the same words and time", () => {
+    const { r, s } = session();
+    s.start();
+    r.say("half");
+    vi.advanceTimersByTime(10_000);
+    r.on?.({ type: "error", code: "not-allowed", message: "Permission" });
+    expect(s.snapshot).toMatchObject({ phase: "paused", pausedBy: "denied", text: "half" });
+    s.blocked(null);
+    expect(s.snapshot.pausedBy).toBe("interruption");
+    s.resume();
+    vi.advanceTimersByTime(3000);
+    r.on?.({ type: "start" });
+    vi.advanceTimersByTime(5000);
+    expect(s.snapshot.text).toBe("half");
+    expect(s.snapshot.elapsedMs).toBeGreaterThanOrEqual(15_000);
+    expect(s.snapshot.elapsedMs).toBeLessThan(19_000);
+  });
+
+  it("dictation switched off mid-way is told apart", () => {
+    const { r, s } = session();
+    s.start();
+    r.say("half");
+    r.on?.({ type: "error", code: "service-not-allowed", message: "Siri and Dictation are disabled" });
+    expect(s.snapshot.pausedBy).toBe("dictationOff");
+  });
+
+  // ── The phone's clock changing (review #9) ──
+
+  it.each([-3_600_000, 3_600_000])("the phone's clock jumping %i ms changes nothing, across a pause and a restart", (jump) => {
+    const { r, s, done } = session();
+    s.start();
+    r.say("a long story");
+    vi.advanceTimersByTime(60_000);
+    vi.setSystemTime(Date.now() + jump);
+    vi.advanceTimersByTime(1000);
+    expect(s.snapshot.elapsedMs).toBe(61_000);
+    s.pause();
+    vi.setSystemTime(Date.now() + jump);
+    vi.advanceTimersByTime(30_000);
+    s.resume();
+    vi.advanceTimersByTime(60_000);
+    r.on?.({ type: "end" }); // stops by itself; started again after 200 ms
+    vi.setSystemTime(Date.now() + jump);
+    vi.advanceTimersByTime(WARN_MS - 121_000 - 1000);
+    expect(limitWarning(s.snapshot.elapsedMs)).toBeNull();
+    vi.advanceTimersByTime(1600);
+    expect(limitWarning(s.snapshot.elapsedMs)).not.toBeNull();
+    expect(done).toEqual([]);
+    vi.advanceTimersByTime(60_000);
+    expect(done).toEqual([["a long story", "limit"]]);
   });
 });

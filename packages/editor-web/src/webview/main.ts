@@ -593,10 +593,14 @@ function undoRedo(which: "undo" | "redo"): void {
   } catch {}
 }
 
+/** What became of each `insertText` (or `cancelInsert`), by request. */
+const insertAnswers = new Map<string, boolean>();
+
 /** Spoken words into the note (insert-text.ts), as one undo step of their own. */
 function insertText(words: string): boolean {
   const v = view();
   if (!v || readOnly || collabLocked) return false;
+  let inserted = false;
   try {
     const tr = insertWordsTr(v.state, words, hasCaret);
     if (!tr) return false;
@@ -605,13 +609,15 @@ function insertText(words: string): boolean {
     // Not joined to the typing before it…
     live?.stopCapturing();
     v.dispatch(closeHistory(tr).scrollIntoView());
+    inserted = true;
     // …nor to the typing after it.
     liveUndoManager(v)?.stopCapturing();
     v.dispatch(closeHistory(v.state.tr));
     hasCaret = true;
   } catch (e) {
     post({ type: "error", message: `insertText: ${String(e)}` });
-    return false;
+    // The words may already be in: only say no if they aren't.
+    if (!inserted) return false;
   }
   flushNow();
   return true;
@@ -964,7 +970,15 @@ function receive(raw: ToEditor | string): void {
       if (msg.noteId === noteId) replaceContent(msg.markdown, msg.contentFormat);
       return;
     case "insertText": {
-      const ok = msg.noteId === noteId && insertText(msg.text);
+      // Once per request: a cancelled one is never done, a repeated one isn't done twice.
+      const ok = insertAnswers.get(msg.requestId) ?? (msg.noteId === noteId && insertText(msg.text));
+      insertAnswers.set(msg.requestId, ok);
+      post({ type: "textInserted", noteId: msg.noteId, requestId: msg.requestId, ok });
+      return;
+    }
+    case "cancelInsert": {
+      const ok = insertAnswers.get(msg.requestId) ?? false;
+      insertAnswers.set(msg.requestId, ok);
       post({ type: "textInserted", noteId: msg.noteId, requestId: msg.requestId, ok });
       return;
     }

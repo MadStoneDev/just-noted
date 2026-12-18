@@ -1,0 +1,268 @@
+diff --git a/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechRecognitionModule.kt b/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechRecognitionModule.kt
+index 57be5fa..09edbcf 100644
+--- a/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechRecognitionModule.kt
++++ b/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechRecognitionModule.kt
+@@ -23,11 +23,19 @@ import expo.modules.interfaces.permissions.Permissions.getPermissionsWithPermiss
+ import expo.modules.kotlin.Promise
+ import expo.modules.kotlin.modules.Module
+ import expo.modules.kotlin.modules.ModuleDefinition
+-import java.util.concurrent.Executors
+ import java.util.concurrent.atomic.AtomicBoolean
+ 
+ private const val TAG = "ESRModule"
+ 
++/** How long the service gets to take a model download request that it never answers (API 33). */
++private const val DOWNLOAD_REQUEST_MILLIS = 10_000L
++
++/** A download with no word from the service for this long is left to it (API 34+). */
++private const val DOWNLOAD_SILENCE_MILLIS = 60_000L
++
++/** The service never answered a question about its languages. */
++private const val SUPPORT_CHECK_TIMEOUT_MILLIS = 10_000L
++
+ class ExpoSpeechRecognitionModule : Module() {
+     private val expoSpeechService by lazy {
+         ExpoSpeechService(appContext.reactContext!!) { name, body ->
+@@ -42,6 +50,49 @@ class ExpoSpeechRecognitionModule : Module() {
+         }
+     }
+ 
++    /**
++     * Recognizers made for one question (languages, a model download), not for listening.
++     * Only touched on the main thread.
++     */
++    private val temporaryRecognizers = mutableSetOf<SpeechRecognizer>()
++
++    /** Destroys a temporary recognizer, which unbinds its service connection. Safe to call again. */
++    private fun release(recognizer: SpeechRecognizer) {
++        if (!temporaryRecognizers.remove(recognizer)) {
++            return
++        }
++        try {
++            recognizer.destroy()
++        } catch (e: Throwable) {
++            // Ignore Android framework bug where unbindService throws IllegalArgumentException
++        }
++    }
++
++    /**
++     * Creates a temporary recognizer and uses it, on the main thread. The service can disappear at any
++     * time, and creating a recognizer without it throws: that goes to [onFailure] instead of crashing the app.
++     */
++    private fun withTemporaryRecognizer(
++        context: Context,
++        create: () -> SpeechRecognizer,
++        onFailure: (Throwable) -> Unit,
++        use: (SpeechRecognizer, Handler) -> Unit,
++    ) {
++        val handler = Handler(context.mainLooper)
++        handler.post {
++            var recognizer: SpeechRecognizer? = null
++            try {
++                recognizer = create()
++                temporaryRecognizers.add(recognizer)
++                use(recognizer, handler)
++            } catch (e: Throwable) {
++                Log.e(TAG, "The recognition service isn't available", e)
++                recognizer?.let { release(it) }
++                onFailure(e)
++            }
++        }
++    }
++
+     // Each module class must implement the definition function. The definition consists of components
+     // that describes the module's functionality and behavior.
+     // See https://docs.expo.dev/modules/module-api for more details about available components.
+@@ -58,6 +109,9 @@ class ExpoSpeechRecognitionModule : Module() {
+ 
+             OnDestroy {
+                 expoSpeechService.destroy()
++                appContext.reactContext?.let { context ->
++                    Handler(context.mainLooper).post { temporaryRecognizers.toList().forEach { release(it) } }
++                }
+             }
+ 
+             // Defines event names that the module can send to JavaScript.
+@@ -271,38 +325,66 @@ class ExpoSpeechRecognitionModule : Module() {
+                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, options.locale)
+ 
++                val context = appContext.reactContext!!
++                val settled = AtomicBoolean(false)
++                val create = { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }
++                val onFailure = { e: Throwable ->
++                    if (settled.compareAndSet(false, true)) {
++                        promise.reject("service_unavailable", "The on-device recognition service isn't available.", e)
++                    }
++                }
++
+                 // API 33 (Android 13) -- Trigger the model download but resolve immediately
+                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+-                    Handler(appContext.reactContext!!.mainLooper).post {
+-                        val recognizer =
+-                            SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext.reactContext!!)
++                    withTemporaryRecognizer(context, create, onFailure) { recognizer, handler ->
+                         recognizer.triggerModelDownload(intent)
++                        // It never answers: let go once the service has had time to take the request
++                        handler.postDelayed({ release(recognizer) }, DOWNLOAD_REQUEST_MILLIS)
++                        if (settled.compareAndSet(false, true)) {
++                            promise.resolve(
++                                mapOf(
++                                    "status" to "opened_dialog",
++                                    "message" to "Opened the model download dialog.",
++                                ),
++                            )
++                        }
+                     }
+-                    promise.resolve(
+-                        mapOf(
+-                            "status" to "opened_dialog",
+-                            "message" to "Opened the model download dialog.",
+-                        ),
+-                    )
+                     return@AsyncFunction
+                 }
+ 
+                 // API 34+ (Android 14+) -- Trigger the model download and listen to the progress
+-                val settled = AtomicBoolean(false)
+-                Handler(appContext.reactContext!!.mainLooper).post {
+-                    val recognizer =
+-                        SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext.reactContext!!)
++                withTemporaryRecognizer(context, create, onFailure) { recognizer, handler ->
++                    // Some services say nothing, e.g. when the model is already there or their dialog is dismissed
++                    val giveUp =
++                        Runnable {
++                            release(recognizer)
++                            if (settled.compareAndSet(false, true)) {
++                                promise.resolve(
++                                    mapOf(
++                                        "status" to "opened_dialog",
++                                        "message" to "Asked for the model download; the service hasn't said more.",
++                                    ),
++                                )
++                            }
++                        }
++                    handler.postDelayed(giveUp, DOWNLOAD_SILENCE_MILLIS)
++
+                     recognizer.triggerModelDownload(
+                         intent,
+-                        Executors.newSingleThreadExecutor(),
++                        // Callbacks on the main thread: no thread of their own to shut down
++                        context.mainExecutor,
+                         @SuppressLint("NewApi")
+                         object : ModelDownloadListener {
+                             override fun onProgress(p0: Int) {
+                                 // Todo: let user know the progress
++                                handler.removeCallbacks(giveUp)
++                                if (!settled.get()) {
++                                    handler.postDelayed(giveUp, DOWNLOAD_SILENCE_MILLIS)
++                                }
+                             }
+ 
+                             override fun onSuccess() {
+-                                recognizer.destroy()
++                                release(recognizer)
+                                 if (settled.compareAndSet(false, true)) {
+                                     promise.resolve(
+                                         mapOf(
+@@ -314,6 +396,8 @@ class ExpoSpeechRecognitionModule : Module() {
+                             }
+ 
+                             override fun onScheduled() {
++                                // The service downloads it later by itself, and has nothing more to say
++                                release(recognizer)
+                                 if (settled.compareAndSet(false, true)) {
+                                     promise.resolve(
+                                         mapOf(
+@@ -326,7 +410,7 @@ class ExpoSpeechRecognitionModule : Module() {
+ 
+                             override fun onError(error: Int) {
+                                 Log.e("ExpoSpeechService", "Error downloading model with code: $error")
+-                                recognizer.destroy()
++                                release(recognizer)
+                                 if (settled.compareAndSet(false, true)) {
+                                     promise.reject(
+                                         "error_$error",
+@@ -420,25 +504,36 @@ class ExpoSpeechRecognitionModule : Module() {
+         val settled = AtomicBoolean(false)
+ 
+         // Speech Recognizer can only be ran on main thread
+-        Handler(appContext.mainLooper).post {
+-            val recognizer =
++        withTemporaryRecognizer(
++            appContext,
++            create = {
+                 if (serviceComponent != null) {
+-                    SpeechRecognizer.createSpeechRecognizer(
+-                        appContext,
+-                        serviceComponent,
+-                    )
++                    SpeechRecognizer.createSpeechRecognizer(appContext, serviceComponent)
+                 } else {
+                     SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+                 }
++            },
++            onFailure = { e ->
++                if (settled.compareAndSet(false, true)) {
++                    promise.reject("service_unavailable", "The recognition service isn't available.", e)
++                }
++            },
++        ) { recognizer, handler ->
++            handler.postDelayed({
++                release(recognizer)
++                if (settled.compareAndSet(false, true)) {
++                    promise.reject("timeout", "The recognition service didn't say which locales it supports.", Throwable())
++                }
++            }, SUPPORT_CHECK_TIMEOUT_MILLIS)
+ 
+-            val recognizerIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+-
+-            recognizer?.checkRecognitionSupport(
+-                recognizerIntent,
+-                Executors.newSingleThreadExecutor(),
++            recognizer.checkRecognitionSupport(
++                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH),
++                // Callbacks on the main thread: no thread of their own to shut down
++                appContext.mainExecutor,
+                 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+                 object : RecognitionSupportCallback {
+                     override fun onSupportResult(recognitionSupport: RecognitionSupport) {
++                        release(recognizer)
+                         if (!settled.compareAndSet(false, true)) {
+                             return
+                         }
+@@ -456,11 +551,6 @@ class ExpoSpeechRecognitionModule : Module() {
+                                 "installedLocales" to installedLocales,
+                             ),
+                         )
+-                        try {
+-                            recognizer.destroy()
+-                        } catch (e: Throwable) {
+-                            // Ignore Android framework bug where unbindService throws IllegalArgumentException
+-                        }
+                     }
+ 
+                     override fun onError(error: Int) {
+@@ -468,7 +558,8 @@ class ExpoSpeechRecognitionModule : Module() {
+                         // Workaround: some packages (e.g. com.google.android.tts) fire both
+                         // onSupportResult and onError. Delay gives onSupportResult time to win the CAS.
+                         // note: if you're using com.samsung.android.bixby.agent, it usually errors though
+-                        Handler(appContext.mainLooper).postDelayed({
++                        handler.postDelayed({
++                            release(recognizer)
+                             if (!settled.compareAndSet(false, true)) {
+                                 return@postDelayed
+                             }
+@@ -478,12 +569,6 @@ class ExpoSpeechRecognitionModule : Module() {
+                                 Throwable(),
+                             )
+                         }, 50)
+-
+-                        try {
+-                            recognizer.destroy()
+-                        } catch (e: Throwable) {
+-                            // Ignore Android framework bug where unbindService throws IllegalArgumentException
+-                        }
+                     }
+                 },
+             )

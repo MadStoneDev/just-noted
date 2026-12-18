@@ -47,6 +47,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "patch-package": "8.0.1",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"
   },
@@ -59,6 +60,7 @@
     "typecheck": "npm run editor && tsc --noEmit",
     "doctor": "expo-doctor",
     "editor": "npm run build -w @justnoted/editor-web",
+    "postinstall": "cd ../.. && patch-package --patch-dir apps/mobile/patches --error-on-fail",
     "eas-build-post-install": "npm run editor"
   },
   "private": true

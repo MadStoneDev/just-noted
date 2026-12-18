@@ -1,27 +1,34 @@
 // The speak sheet: "Speak a note" (a new note) and "Speak into this note".
 // The words appear as they're heard; Stop hands them over. What can go wrong
-// with the words is in speak-session.ts; this file draws it and deals with the
-// phone (permissions, language packs, the app leaving the screen).
+// with the words is in speak-session.ts, and with the phone (permissions,
+// language packs, the app leaving the screen) in speak-run.ts; this file draws it.
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BottomSheet } from "@/components/bottom-sheet";
 import { IconLock, IconMicrophone, IconPlayerPauseFilled, IconPlayerPlayFilled, IconPlayerStopFilled } from "@/components/icons";
 import * as haptics from "@/lib/haptics";
 import { useTheme, type Theme } from "@/theme";
-import { downloadLanguage, phoneRecogniser, platform, prepare, releaseAudio } from "./recogniser";
-import { languageName, limitWarning, problemText, sameLanguage, timerLabel, type Problem } from "./speak-rules";
-import { SpeakSession, type SessionState } from "./speak-session";
+import { micAudio } from "./audio-lease";
+import { phone, platform, releaseAudio } from "./recogniser";
+import { AUDIO_PROMISE, languageName, limitWarning, problemText, sameLanguage, timerLabel, wordsGoTo, type Audience, type Problem } from "./speak-rules";
+import { SpeakRun, type RunView } from "./speak-run";
 
 const KEEP_AWAKE = "speak-note";
 
 export function SpeakSheet({
   visible,
+  enabled,
+  audience,
   title,
   onClose,
   onWords,
 }: {
   visible: boolean;
+  /** The server's switch. Turned off while open: the microphone stops, words already said can still be saved. */
+  enabled: boolean;
+  /** Who gets the words. "shared": said first, and listening waits for Start. */
+  audience: Audience;
   title: "Speak a note" | "Speak into this note";
   /** The sheet is closing (Cancel, or just before onWords). */
   onClose: () => void;
@@ -41,6 +48,8 @@ export function SpeakSheet({
       {visible ? (
         <SpeakBody
           title={title}
+          enabled={enabled}
+          audience={audience}
           asking={asking}
           onKeepGoing={() => setAsking(false)}
           onHasWords={setHasWords}
@@ -57,6 +66,8 @@ export function SpeakSheet({
 
 function SpeakBody({
   title,
+  enabled,
+  audience,
   asking,
   onKeepGoing,
   onHasWords,
@@ -64,6 +75,8 @@ function SpeakBody({
   onWords,
 }: {
   title: string;
+  enabled: boolean;
+  audience: Audience;
   asking: boolean;
   onKeepGoing: () => void;
   onHasWords: (has: boolean) => void;
@@ -72,74 +85,53 @@ function SpeakBody({
 }) {
   const theme = useTheme();
   const s = styles(theme);
-  const session = useRef<SpeakSession | null>(null);
-  const [state, setState] = useState<SessionState | null>(null);
-  const [problem, setProblem] = useState<Problem | null>(null);
-  const [phoneLanguage, setPhoneLanguage] = useState<string | null>(null);
-  const attempt = useRef(0);
   const onWordsRef = useRef(onWords);
   onWordsRef.current = onWords;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const [view, setView] = useState<RunView>({ session: null, problem: null, phoneLanguage: null, waiting: null, off: false });
+  const running = useRef<SpeakRun | null>(null);
+  const audienceRef = useRef(audience);
 
-  const begin = useCallback(async (onlyInstalled = false) => {
-    const mine = ++attempt.current;
-    session.current?.cancel();
-    session.current = null;
-    setProblem(null);
-    setState(null);
-    const ready = await prepare(onlyInstalled).catch(() => ({ ok: false as const, problem: { kind: "microphone" } as Problem }));
-    if (attempt.current !== mine) return; // closed, or started again meanwhile
-    if (!ready.ok) return setProblem(ready.problem);
-    setPhoneLanguage(ready.phoneLanguage);
-    const run = new SpeakSession({
-      recogniser: phoneRecogniser,
-      languages: ready.languages,
-      platform,
-      onChange: (st) => {
-        if (attempt.current !== mine) return;
-        setState(st);
-        if (st.problem) setProblem(st.problem);
-      },
+  useEffect(() => {
+    const claim = micAudio.acquire();
+    const run = new SpeakRun({
+      phone,
+      onView: setView,
       onDone: (text) => {
         haptics.success();
         onWordsRef.current(text);
       },
+      onOff: () => onCloseRef.current(),
     });
-    session.current = run;
-    run.start();
-  }, []);
-
-  useEffect(() => {
-    void begin();
+    running.current = run;
+    run.open(audienceRef.current === "shared");
     void activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
-    return () => {
-      // A counter, not a node: whatever it's at now, anything still on its way is out of date.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-      attempt.current++;
-      session.current?.cancel();
-      session.current = null;
-      void deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
-      // Once the recogniser has let go of the microphone.
-      setTimeout(() => void releaseAudio(), 400);
-    };
-  }, [begin]);
-
-  // Leaving the app turns the microphone off (the words stay). Coming back
-  // from Settings with what was missing now allowed: carry on by itself.
-  const problemRef = useRef(problem);
-  problemRef.current = problem;
-  useEffect(() => {
     const sub = AppState.addEventListener("change", (st) => {
-      if (st === "background") session.current?.pause("interruption");
-      else if (st === "active" && problemRef.current && ["denied", "dictationOff"].includes(problemRef.current.kind)) void begin();
+      if (st === "background") run.background();
+      else if (st === "active") void run.foreground();
     });
-    return () => sub.remove();
-  }, [begin]);
+    return () => {
+      sub.remove();
+      running.current = null;
+      run.close();
+      void deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
+      // Once the recogniser has let go of the microphone, unless something else is using it by then.
+      micAudio.releaseLater(claim, () => void releaseAudio(), 400);
+    };
+  }, []);
+  useEffect(() => running.current?.setOff(!enabled), [enabled]);
+  useEffect(() => {
+    if (audience === "shared" && audienceRef.current !== "shared") running.current?.askAgain();
+    audienceRef.current = audience;
+  }, [audience]);
 
+  const { session: state, problem, phoneLanguage, waiting, off } = view;
   const text = state?.text ?? "";
   const hasWords = !!text;
   useEffect(() => onHasWords(hasWords), [hasWords, onHasWords]);
   useEffect(() => {
-    if (asking) session.current?.pause();
+    if (asking) running.current?.pause();
   }, [asking]);
 
   if (problem) {
@@ -148,25 +140,31 @@ function SpeakBody({
         title={title}
         problem={problem}
         onClose={onClose}
-        onRetry={() => void begin()}
-        onDownload={async (language) => {
-          setProblem({ kind: "downloading", language });
-          const mine = attempt.current;
-          const r = await downloadLanguage(language);
-          if (attempt.current !== mine) return;
-          if (r === "done") void begin();
-          else if (r === "failed") void begin(true);
-        }}
+        audience={audience}
+        onRetry={() => void running.current?.begin()}
+        onDownload={(language) => void running.current?.download(language)}
       />
     );
   }
 
   const phase = state?.phase ?? "starting";
   const paused = phase === "paused";
+  const needsSettings = state?.pausedBy === "denied";
   const busy = phase === "starting" || phase === "finishing";
   const warning = limitWarning(state?.elapsedMs ?? 0);
   const language = state && (!phoneLanguage || !sameLanguage(state.language, phoneLanguage)) ? `Listening in ${languageName(state.language)}` : null;
   const line =
+    (off
+      ? "Speaking was switched off: your words are safe"
+      : waiting
+        ? waiting === "interrupted"
+          ? "Paused while you were away"
+          : null
+        : needsSettings
+          ? "Microphone access is off: your words are safe"
+          : state?.pausedBy === "dictationOff"
+            ? "Dictation is off in Settings: your words are safe"
+            : null) ??
     warning ??
     (phase === "finishing"
       ? "Finishing…"
@@ -189,7 +187,7 @@ function SpeakBody({
         </Text>
       </View>
       <Level levels={state?.levels ?? []} on={phase === "listening"} />
-      <Words text={text} placeholder={phase === "listening" ? "Start speaking…" : phase === "starting" ? "Getting ready…" : paused ? "Paused" : ""} />
+      <Words text={text} placeholder={waiting ? "Tap the microphone to start" : phase === "listening" ? "Start speaking…" : phase === "starting" ? "Getting ready…" : paused ? "Paused" : ""} />
       <Text style={[s.line, warning ? s.lineWarn : null]} accessibilityLiveRegion="polite" numberOfLines={1}>
         {line ?? " "}
       </Text>
@@ -212,44 +210,75 @@ function SpeakBody({
               <Text style={s.sideText}>Cancel</Text>
             </Pressable>
           </View>
-          <Pressable
-            onPress={() => session.current?.finish()}
-            disabled={!state || phase === "finishing"}
-            accessibilityRole="button"
-            accessibilityLabel="Stop and save"
-            style={({ pressed }) => [s.stop, pressed && s.stopPressed]}
-            testID="speak-stop"
-          >
-            {phase === "finishing" ? <ActivityIndicator color={theme.colors.accentOnFill} /> : <IconPlayerStopFilled size={34} color={theme.colors.accentOnFill} />}
-          </Pressable>
-          <View style={s.side}>
+          {waiting ? (
             <Pressable
-              onPress={() => (haptics.select(), paused ? session.current?.resume() : session.current?.pause())}
-              disabled={busy}
+              onPress={() => (haptics.select(), void running.current?.resume())}
               accessibilityRole="button"
-              accessibilityLabel={paused ? "Resume" : "Pause"}
-              accessibilityState={{ disabled: busy }}
-              style={({ pressed }) => [s.sideBtn, s.pause, pressed && s.pressed, busy && s.dim]}
-              testID="speak-pause"
+              accessibilityLabel="Start listening"
+              accessibilityHint={wordsGoTo(audience)}
+              style={({ pressed }) => [s.stop, pressed && s.stopPressed]}
+              testID="speak-start"
             >
-              {paused ? <IconPlayerPlayFilled size={18} color={theme.colors.ink2} /> : <IconPlayerPauseFilled size={18} color={theme.colors.ink2} />}
-              <Text style={s.sideText}>{paused ? "Resume" : "Pause"}</Text>
+              <IconMicrophone size={34} color={theme.colors.accentOnFill} strokeWidth={1.8} />
             </Pressable>
+          ) : (
+            <Pressable
+              onPress={() => running.current?.finish()}
+              disabled={!state || phase === "finishing"}
+              accessibilityRole="button"
+              accessibilityLabel="Stop and save"
+              style={({ pressed }) => [s.stop, pressed && s.stopPressed]}
+              testID="speak-stop"
+            >
+              {phase === "finishing" ? <ActivityIndicator color={theme.colors.accentOnFill} /> : <IconPlayerStopFilled size={34} color={theme.colors.accentOnFill} />}
+            </Pressable>
+          )}
+          <View style={s.side}>
+            {off || waiting ? null : needsSettings ? (
+              <Pressable
+                onPress={() => void Linking.openSettings().catch(() => {})}
+                accessibilityRole="button"
+                accessibilityLabel="Open Settings"
+                style={({ pressed }) => [s.sideBtn, pressed && s.pressed]}
+                testID="speak-settings"
+              >
+                <Text style={s.sideText}>Settings</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={() => (haptics.select(), paused ? void running.current?.resume() : running.current?.pause())}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel={paused ? "Resume" : "Pause"}
+                accessibilityState={{ disabled: busy }}
+                style={({ pressed }) => [s.sideBtn, s.pause, pressed && s.pressed, busy && s.dim]}
+                testID="speak-pause"
+              >
+                {paused ? <IconPlayerPlayFilled size={18} color={theme.colors.ink2} /> : <IconPlayerPauseFilled size={18} color={theme.colors.ink2} />}
+                <Text style={s.sideText}>{paused ? "Resume" : "Pause"}</Text>
+              </Pressable>
+            )}
           </View>
         </View>
       )}
-      <NothingUploaded />
+      <WhereItGoes audience={audience} />
     </View>
   );
 }
 
-function NothingUploaded() {
+/** The audio stays; the words go where the note goes. */
+function WhereItGoes({ audience }: { audience: Audience }) {
   const theme = useTheme();
   const s = styles(theme);
   return (
-    <View style={s.promise} accessible accessibilityLabel="Nothing is uploaded">
-      <IconLock size={13} color={theme.colors.ink4} strokeWidth={1.8} />
-      <Text style={s.promiseText}>Nothing is uploaded</Text>
+    <View style={s.goes}>
+      <Text style={[s.goesText, audience === "shared" && s.goesShared]} testID="speak-audience">
+        {wordsGoTo(audience)}
+      </Text>
+      <View style={s.promise} accessible accessibilityLabel={AUDIO_PROMISE}>
+        <IconLock size={13} color={theme.colors.ink4} strokeWidth={1.8} />
+        <Text style={s.promiseText}>{AUDIO_PROMISE}</Text>
+      </View>
     </View>
   );
 }
@@ -291,12 +320,14 @@ function Level({ levels, on }: { levels: number[]; on: boolean }) {
 
 function ProblemView({
   title,
+  audience,
   problem,
   onClose,
   onRetry,
   onDownload,
 }: {
   title: string;
+  audience: Audience;
   problem: Problem;
   onClose: () => void;
   onRetry: () => void;
@@ -336,7 +367,7 @@ function ProblemView({
           <Text style={s.sideText}>Close</Text>
         </Pressable>
       </View>
-      <NothingUploaded />
+      <WhereItGoes audience={audience} />
     </View>
   );
 }
@@ -374,6 +405,9 @@ const styles = ({ colors, space, type, radius }: Theme) =>
     askDiscard: { color: colors.dangerStrong, fontSize: type.body, fontWeight: "600" },
     askKeep: { backgroundColor: colors.accentFill },
     askKeepText: { color: colors.accentOnFill, fontSize: type.body, fontWeight: "600" },
+    goes: { paddingTop: space.xs },
+    goesText: { color: colors.ink3, fontSize: type.meta, lineHeight: 18, textAlign: "center" },
+    goesShared: { color: colors.ink, fontWeight: "600" },
     promise: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.xs, paddingVertical: space.sm },
     promiseText: { color: colors.ink4, fontSize: type.meta },
     problem: { alignItems: "center", gap: space.md, paddingTop: space.lg },

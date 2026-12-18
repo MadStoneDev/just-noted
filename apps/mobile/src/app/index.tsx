@@ -35,7 +35,7 @@ import { ChatSheet } from "@/components/chat-sheet";
 import { useChatBadge } from "@/collab/chat";
 import { SpeakSheet } from "@/speak/speak-sheet";
 import { useSpeakNoteOn } from "@/speak/speak-switch";
-import { wordsToMarkdown } from "@/speak/speak-rules";
+import { keepWhere, wordsToMarkdown, type SpokenFrom } from "@/speak/speak-rules";
 
 export default function Main() {
   const notes = useNotes();
@@ -100,8 +100,9 @@ export default function Main() {
 
   // Speak a note (PLAN.md §6): the mic buttons, when the server's switch is on.
   const speakOn = useSpeakNoteOn();
-  const [speaking, setSpeaking] = useState(false);
-  const onSpeak = speakOn ? () => setSpeaking(true) : null;
+  // Where the words were said to go when the sheet opened; null: not speaking.
+  const [speaking, setSpeaking] = useState<SpokenFrom | null>(null);
+  const onSpeak = speakOn ? () => setSpeaking({ place: notes.accountId ? "account" : "phone", accountId: notes.accountId }) : null;
   const open = useCallback(
     (id: string) => {
       setFocusNew(false);
@@ -110,16 +111,20 @@ export default function Main() {
     },
     [notes, shared],
   );
-  const keepWords = useCallback((text: string) => notes.newNote({ content: wordsToMarkdown(text) }), [notes]);
+  const keepWords = useCallback(
+    (text: string, from: SpokenFrom) => notes.newNote({ content: wordsToMarkdown(text), where: keepWhere(from, notes.accountId) }),
+    [notes],
+  );
   const wordsNotInserted = useCallback(
-    (text: string) => {
-      const id = keepWords(text);
-      showAlert("Saved as a new note", "Your words couldn't go into this note, so they're in a new one.", [
+    (text: string, from: SpokenFrom) => {
+      const id = keepWords(text, from);
+      const where = keepWhere(from, notes.accountId) === "account" ? "a new private note in your account" : "a new note on this phone only";
+      showAlert("Saved as a new note", `Your words couldn't go into the note, so they're in ${where}.`, [
         { text: "OK", style: "cancel" },
         { text: "Open it", onPress: () => open(id) },
       ]);
     },
-    [keepWords, open],
+    [keepWords, open, notes.accountId],
   );
 
   return (
@@ -149,21 +154,23 @@ export default function Main() {
       }
     >
       <EditorScreen note={active} editorRef={editor} focusOnOpen={focusNew} onNewNote={newNote} onShowNotes={() => setPanel("notes")} speakOn={speakOn} onWordsNotInserted={wordsNotInserted} />
-      <SpeakNewNote visible={speaking} onClose={() => setSpeaking(false)} onWords={(text) => open(keepWords(text))} />
+      <SpeakNewNote from={speaking} enabled={speakOn} onClose={() => setSpeaking(null)} onWords={(text, from) => open(keepWords(text, from))} />
     </TwoStageDrawer>
   );
 }
 
 /** Speak a note: the words become a new note, which opens (no keyboard: they're there to be read). */
-function SpeakNewNote({ visible, onClose, onWords }: { visible: boolean; onClose: () => void; onWords: (text: string) => void }) {
+function SpeakNewNote({ from, enabled, onClose, onWords }: { from: SpokenFrom | null; enabled: boolean; onClose: () => void; onWords: (text: string, from: SpokenFrom) => void }) {
   const drawer = useDrawer();
   return (
     <SpeakSheet
-      visible={visible}
+      visible={!!from}
+      enabled={enabled}
+      audience={from?.place ?? "phone"}
       title="Speak a note"
       onClose={onClose}
       onWords={(text) => {
-        onWords(text);
+        if (from) onWords(text, from);
         drawer.close();
       }}
     />
@@ -281,7 +288,7 @@ function EditorScreen({
   onNewNote: () => void;
   onShowNotes: () => void;
   speakOn: boolean;
-  onWordsNotInserted: (text: string) => void;
+  onWordsNotInserted: (text: string, from: SpokenFrom) => void;
 }) {
   const notes = useNotes();
   const shared = useSharedNotes();
@@ -519,6 +526,8 @@ function EditorScreen({
               if (!sharedOpen) titleDone(noteId, t);
             }}
             speakOn={speakOn}
+            // Shared with anyone (their note or mine): they get the words too.
+            spokenTo={sharedOpen || ownShared || collab ? "shared" : note?.source === "supabase" ? "account" : "phone"}
             onWordsNotInserted={onWordsNotInserted}
             onStatusTap={openStatus}
             onTitleCollapsed={setCollapsed}

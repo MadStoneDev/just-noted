@@ -29,8 +29,10 @@ These never leave the phone:
 - The microphone. Only a recorded voice message you send is uploaded.
 - Your voice in **Speak a note** (0.5.15). It's turned into text on the phone
   (on-device recognition is required, never a cloud service), never recorded to
-  a file and never sent: not to us, Apple or Google. The resulting words are an
-  ordinary note, covered by the notes row above (or, without an account, never sent).
+  a file and never sent: not to us, Apple or Google. The app says "Audio stays on
+  this phone". The resulting words are ordinary note text: synced with an
+  account, seen by the people a note is shared with (the sheet says so first),
+  and never sent from a phone-only note.
 
 Not used at all:
 - Advertising and ad IDs
