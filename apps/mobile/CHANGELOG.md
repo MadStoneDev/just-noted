@@ -5,6 +5,13 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.16 (2026-12-18)
+
+- Speak a note says exactly what stays and what goes: audio stays on this phone, and the sheet tells you where the words are saved. In a shared note it tells you the words will be shared before it listens, and waits for you to start.
+- Speak a note: the microphone always turns off when you close the sheet or leave the app, and never starts while the app is in the background.
+- Speak a note: words that can't go into a note are kept in the same place as that note (a note kept only on this phone stays on this phone), and never end up in both.
+- Speak a note: if microphone access is taken away part-way, you can open Settings and carry on with your words; safer language downloads on Android; a new recording is no longer cut off on iPhone.
+
 ## 0.5.15 (2026-12-18)
 
 - Speak a note: tap the round microphone above New note and talk, and your words become a note; or tap the microphone in the formatting bar to add them where the cursor is. Up to 5 minutes at a time, works offline, and your voice never leaves the phone. (Shown once it's switched on for everyone.)
