@@ -5,6 +5,11 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.15 (2026-12-18)
+
+- Speak a note: tap the round microphone above New note and talk, and your words become a note; or tap the microphone in the formatting bar to add them where the cursor is. Up to 5 minutes at a time, works offline, and your voice never leaves the phone. (Shown once it's switched on for everyone.)
+- Undo and Redo work in a note others are editing live: they take back only your own changes.
+
 ## 0.5.14 (2026-12-16)
 
 - In-app purchase on iPhone: Get Scribe with App Store prices, Subscribe, Restore purchases and Manage in the App Store; the Plan screen says "billed through the App Store" for Apple subscribers.
