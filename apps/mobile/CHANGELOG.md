@@ -11,6 +11,9 @@ adds a heading here; each APK build adds its line.
 - Speak a note: the microphone always turns off when you close the sheet or leave the app, and never starts while the app is in the background.
 - Speak a note: words that can't go into a note are kept in the same place as that note (a note kept only on this phone stays on this phone), and never end up in both.
 - Speak a note: if microphone access is taken away part-way, you can open Settings and carry on with your words; safer language downloads on Android; a new recording is no longer cut off on iPhone.
+- Android build 26 (prod) from 09038fa, 2026-12-18: APK and App Bundle.
+- iOS build 27 (production, EAS) from 09038fa, 2026-12-18.
+- Uploaded iOS build 27 to TestFlight, 2026-12-18.
 
 ## 0.5.15 (2026-12-18)
 
