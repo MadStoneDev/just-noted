@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  androidCanListen, chooseLanguage, closest, errorMeaning, hearWords, languageName, levelOf, LEVEL_BARS, LIMIT_MS, limitWarning,
-  NO_WORDS, problemText, pushLevel, settleWords, timerLabel, WARN_MS, wordsText, wordsToMarkdown, type Words, keepWhere, wordsGoTo } from "./speak-rules";
+  androidCanListen, chooseLanguage, closest, errorMeaning, hearTimed, hearWords, languageName, levelOf, LEVEL_BARS, LIMIT_MS, limitWarning,
+  NO_WORDS, problemText, pushLevel, sameSpoken, settleWords, timerLabel, WARN_MS, wordsText, wordsToMarkdown, type Words, keepWhere, wordsGoTo } from "./speak-rules";
 
 const hear = (events: [string, boolean?][], from: Words = NO_WORDS) => events.reduce((w, [t, f]) => hearWords(w, t, !!f), from);
 const heard = (events: [string, boolean?][]) => wordsText(hear(events));
@@ -53,9 +53,68 @@ describe("the words", () => {
     const w = settleWords(hear([["First part.", true], ["second part"]]));
     expect(wordsText(hear([["Third."]], w))).toBe("First part. second part Third.");
   });
+  // ── The recogniser saying it again (0.5.16: one spoken sentence, in the note twice) ──
+  const S = "Pick up the kids at three.";
+  const again = (events: ([string, boolean?] | "restart")[]) => wordsText(events.reduce<Words>((w, e) => (e === "restart" ? settleWords(w) : hearWords(w, e[0], !!e[1])), NO_WORDS));
+  it.each<[string, ([string, boolean?] | "restart")[], string]>([
+    ["a second final", [["pick up"], [S, true], [S, true]], S],
+    ["a second final with other punctuation", [["pick up"], [S, true], ["Pick up the kids, at three", true]], "Pick up the kids, at three"],
+    ["a second final with a word heard differently", [["pick up"], [S, true], ["Pick up the kids at tree.", true]], "Pick up the kids at tree."],
+    ["the same words as a guess, then final again", [["pick up"], [S, true], ["pick up the kids at three"], [S, true]], S],
+    ["the same words as a guess, and nothing after", [["pick up"], [S, true], ["pick up the kids at three"]], "pick up the kids at three"],
+    ["the final again after listening restarted", [["pick up"], [S, true], "restart", [S, true]], S],
+    ["a guess kept at a restart, then its final", [["pick up the kids at three"], "restart", [S, true]], S],
+    ["a guess kept at a restart, then a longer final", [["pick up the kids"], "restart", [S, true]], S],
+    ["two restarts in a row", [["pick up the kids at three"], "restart", [S, true], "restart", [S, true]], S],
+    ["a guess with the finished stretch still in front", [["pick up"], [S, true], ["pick up the kids at three and"], ["Pick up the kids at three and buy milk.", true]], "Pick up the kids at three and buy milk."],
+    ["only the final has the finished stretch in front", [["pick up"], [S, true], ["and buy"], ["Pick up the kids at three and buy milk.", true]], "Pick up the kids at three and buy milk."],
+    ["everything since the start again", [["pick up"], [S, true], ["then"], ["Then go home.", true], ["Pick up the kids at three. Then go home.", true]], "Pick up the kids at three. Then go home."],
+    ["without spaces between words", [["牛乳を買う"], ["牛乳を買う。", true], ["牛乳を買う", true]], "牛乳を買う"],
+  ])("%s isn't added twice", (_name, events, want) => expect(again(events)).toBe(want));
+
+  it("new words straight after a repeat are all kept", () => {
+    expect(again([["pick up"], [S, true], ["pick up the kids at three"], ["then"], ["then go home now please"], ["Then go home now please.", true]])).toBe("pick up the kids at three Then go home now please.");
+    expect(again([["pick up"], [S, true], ["pick up the kids at three"], ["and after that we go home"]])).toBe("pick up the kids at three and after that we go home");
+  });
+  it("someone who does say it twice gets it twice", () => {
+    expect(again([["pick up"], [S, true], ["pick"], ["pick up the kids"], ["pick up the kids at three"], [S, true]])).toBe(`${S} ${S}`);
+    expect(again([["pick up"], [S, true], "restart", ["pick"], ["pick up the kids at three"], [S, true]])).toBe(`${S} ${S}`);
+  });
+  it("sentences that start alike are different sentences", () => {
+    expect(again([["one"], ["One hundred and two.", true], ["one hundred and three"], ["One hundred and three.", true]])).toBe("One hundred and two. One hundred and three.");
+    expect(again([["pick"], ["Pick up the kids.", true], ["pick up the dog"], ["Pick up the dog.", true]])).toBe("Pick up the kids. Pick up the dog.");
+  });
+
   it("no spaces are put into Japanese, Chinese or Thai", () => {
     expect(heard([["牛乳を買う。", true], ["卵も"]])).toBe("牛乳を買う。卵も");
     expect(heard([["今日は牛乳を買う"], ["卵"], ["卵も買う"]])).toBe("今日は牛乳を買う卵も買う");
+  });
+});
+
+describe("results that say which audio they're for (iOS 26)", () => {
+  type T = [text: string, from: number, to: number, isFinal?: boolean];
+  const timed = (events: (T | "restart")[]) => wordsText(events.reduce<Words>((w, e) => (e === "restart" ? settleWords(w) : hearTimed(w, e[0], !!e[3], e[1], e[2])), NO_WORDS));
+  it("guesses grow, then become final, phrase after phrase", () => {
+    expect(timed([["buy", 0, 0.5], ["by milk", 0, 1], ["Buy milk.", 0, 1.2, true], ["and", 1.2, 1.6], ["And eggs.", 1.2, 2, true]])).toBe("Buy milk. And eggs.");
+  });
+  it("a final for audio that's finished already is never added again", () => {
+    expect(timed([["Buy milk.", 0, 1.2, true], ["Buy milk.", 0, 1.2, true], ["buy milk", 0, 1.2]])).toBe("Buy milk.");
+  });
+  it("the same words said twice are there twice", () => {
+    expect(timed([["Yes it is.", 0, 1, true], ["Yes it is.", 1, 2], ["Yes it is.", 1, 2, true]])).toBe("Yes it is. Yes it is.");
+  });
+  it("a guess for later audio outlives the final before it; one over the same audio doesn't", () => {
+    expect(timed([["buy milk", 0, 1], ["and eggs", 1, 2], ["Buy milk", 0, 1, true]])).toBe("Buy milk and eggs");
+    expect(timed([["buy milk and", 0, 2], ["Buy milk.", 0, 1, true], ["and eggs", 1, 2.5]])).toBe("Buy milk. and eggs");
+  });
+  it("a guess that never became final is kept", () => {
+    expect(timed([["buy milk", 0, 1], ["and eggs", 1, 2], ["And eggs.", 1, 2, true]])).toBe("buy milk And eggs.");
+  });
+  it("a very short first guess is replaced, not kept beside the longer one", () => {
+    expect(timed([["b", 0, 0.05], ["buy", 0, 0.4]])).toBe("buy");
+  });
+  it("after a restart the audio starts from zero again, and nothing is lost or repeated", () => {
+    expect(timed([["Buy milk.", 0, 4, true], ["and eggs", 4, 5], "restart", ["then", 0, 0.5], ["Then go home.", 0, 1, true]])).toBe("Buy milk. and eggs Then go home.");
   });
 });
 
@@ -74,6 +133,16 @@ describe("the level meter", () => {
     expect([levelOf(-2), levelOf(5), levelOf(12), levelOf(NaN)]).toEqual([0, 0.5, 1, 0]);
     expect(pushLevel(new Array(LEVEL_BARS).fill(0), 1)).toHaveLength(LEVEL_BARS);
     expect(pushLevel([0], 1)).toEqual([0, 1]);
+  });
+});
+
+describe("sameSpoken", () => {
+  it("en-AU isn't en-US, however it's written; no place fits any", () => {
+    expect(sameSpoken("en-AU", "en_AU")).toBe(true);
+    expect(sameSpoken("en-AU", "en-US")).toBe(false);
+    expect(sameSpoken("en", "en-AU")).toBe(true);
+    expect(sameSpoken("zh-Hans-CN", "zh_CN")).toBe(true);
+    expect(sameSpoken("fr-FR", "de-DE")).toBe(false);
   });
 });
 

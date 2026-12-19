@@ -28,7 +28,9 @@ These never leave the phone:
 - The photo library. Only the one photo you pick is uploaded.
 - The microphone. Only a recorded voice message you send is uploaded.
 - Your voice in **Speak a note** (0.5.15). It's turned into text on the phone
-  (on-device recognition is required, never a cloud service), never recorded to
+  (on-device recognition is required, never a cloud service; on iOS 26+ it's
+  Apple's SpeechTranscriber, whose language model iOS may fetch from Apple the
+  first time: a download, with no audio or text sent), never recorded to
   a file and never sent: not to us, Apple or Google. The app says "Audio stays on
   this phone". The resulting words are ordinary note text: synced with an
   account, seen by the people a note is shared with (the sheet says so first),

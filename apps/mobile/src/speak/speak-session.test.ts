@@ -130,6 +130,83 @@ describe("SpeakSession", () => {
     expect(s.snapshot.text).toBe("before the silence after it");
   });
 
+  // ── One sentence, once (0.5.16 wrote it twice) ──
+
+  const S = "Pick up the kids at three.";
+  it("the final sent before the pause comes again on Stop: there once", () => {
+    const { r, s, done } = session();
+    s.start();
+    r.say("pick up the kids");
+    r.say(S, true);
+    vi.advanceTimersByTime(4000);
+    r.lastWords = "Pick up the kids, at three";
+    s.finish();
+    expect(done).toEqual([["Pick up the kids, at three", "stop"]]);
+  });
+
+  it("…and on Pause, and once more after Resume: there once, the next words after it", () => {
+    const { r, s, done } = session();
+    s.start();
+    r.say("pick up");
+    r.say(S, true);
+    r.lastWords = S;
+    s.pause();
+    s.resume();
+    r.say(S, true);
+    r.say("then");
+    r.lastWords = "Then go home.";
+    s.finish();
+    expect(done).toEqual([[`${S} Then go home.`, "stop"]]);
+  });
+
+  it("stops by itself in a silence with only a guess, and its final turns up after the restart: there once", () => {
+    const { r, s } = session();
+    s.start();
+    r.say("pick up the kids at three");
+    vi.advanceTimersByTime(5000);
+    r.on?.({ type: "error", code: "no-speech", message: "" });
+    r.say(S, true); // between two runs
+    r.auto = false;
+    vi.advanceTimersByTime(300);
+    expect(r.starts()).toBe(2);
+    r.say(S, true); // before the new run has started
+    expect(s.snapshot.text).toBe("pick up the kids at three");
+    r.on?.({ type: "start" });
+    r.say(S, true); // and after
+    expect(s.snapshot.text).toBe(S);
+    r.say("then");
+    expect(s.snapshot.text).toBe(`${S} then`);
+  });
+
+  it("many silences, a restart after each: every sentence once, in order", () => {
+    const { r, s, done } = session();
+    s.start();
+    const said = ["First we call the plumber.", "Then we buy the paint.", "The blue one, not the green one.", "Last of all we clean up."];
+    for (const line of said) {
+      for (let n = 1; n < line.split(" ").length; n++) r.say(line.toLowerCase().split(" ").slice(0, n).join(" "));
+      r.say(line, true);
+      vi.advanceTimersByTime(6000);
+      r.say(line, true);
+      r.on?.({ type: "end" });
+      vi.advanceTimersByTime(300);
+    }
+    s.finish();
+    expect(done).toEqual([[said.join(" "), "stop"]]);
+  });
+
+  it("results that say which audio they're for: exact, across a restart too", () => {
+    const { r, s, done } = session();
+    s.start();
+    r.on?.({ type: "result", transcript: "Yes it is.", isFinal: true, from: 0, to: 1 });
+    r.on?.({ type: "result", transcript: "Yes it is.", isFinal: true, from: 0, to: 1 });
+    r.on?.({ type: "result", transcript: "Yes it is.", isFinal: true, from: 1, to: 2 });
+    r.on?.({ type: "end" });
+    vi.advanceTimersByTime(300);
+    r.on?.({ type: "result", transcript: "Good.", isFinal: true, from: 0, to: 0.8 });
+    s.finish();
+    expect(done).toEqual([["Yes it is. Yes it is. Good.", "stop"]]);
+  });
+
   it("one that can't start gives up after a few tries and says so", () => {
     const { r, s, states } = session();
     r.auto = false;

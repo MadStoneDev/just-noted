@@ -113,6 +113,8 @@ let binding: CollabBinding | null = null;
 let collabLocked = false;
 /** The caret has been in this note since it opened (or was put back where it was): spoken words go there. */
 let hasCaret = false;
+/** The app was last told the text has the focus (its formatting bar is up). */
+let focusSaid = false;
 // Since the last `change`: did this device edit, or did only peers' edits arrive?
 let localDirty = false;
 let remoteDirty = false;
@@ -427,9 +429,13 @@ async function load(msg: Extract<ToEditor, { type: "load" }>): Promise<void> {
         })
         .focus(() => {
           hasCaret = true;
+          focusSaid = true;
           post({ type: "focus", noteId: id });
         })
-        .blur(() => post({ type: "blur", noteId: id }));
+        .blur(() => {
+          focusSaid = false;
+          post({ type: "blur", noteId: id });
+        });
     })
     .use(commonmark)
     .use(gfm)
@@ -527,6 +533,25 @@ function focusEnd(): void {
   const v = view();
   if (!v) return;
   v.focus();
+}
+
+/**
+ * The caret as it is on the page, into the editor. It's told of a moved caret
+ * a moment late (WebKit: over 100 ms), and spoken words go in where it last was.
+ */
+function takeCaret(): void {
+  const v = view();
+  const dom = window.getSelection();
+  if (!v || !v.hasFocus() || !dom?.anchorNode || !dom.focusNode || !v.dom.contains(dom.anchorNode) || !v.dom.contains(dom.focusNode)) return;
+  try {
+    const at = [v.posAtDOM(dom.anchorNode, dom.anchorOffset), v.posAtDOM(dom.focusNode, dom.focusOffset)];
+    const { anchor, head } = v.state.selection;
+    if (v.state.selection instanceof TextSelection && (at[0] !== anchor || at[1] !== head)) {
+      v.dispatch(v.state.tr.setSelection(TextSelection.between(v.state.doc.resolve(at[0]), v.state.doc.resolve(at[1]))));
+    }
+  } catch {
+    // Not a place in the text: the last one known stands.
+  }
 }
 
 function setReadOnly(value: boolean): void {
@@ -630,7 +655,16 @@ for (const t of EDITING_INPUT_EVENTS) {
   host.addEventListener(
     t,
     (e) => {
-      if (!readOnly && isEditingInputEvent(e as KeyboardEvent)) inputSeen();
+      if (readOnly || !isEditingInputEvent(e as KeyboardEvent)) return;
+      inputSeen();
+      // Being typed in, so it has the focus, whatever was last said: a blur
+      // with no focus after it (the app left and come back to) had the
+      // keyboard up with no formatting bar.
+      if (noteId && !focusSaid && view()?.hasFocus()) {
+        hasCaret = true;
+        focusSaid = true;
+        post({ type: "focus", noteId });
+      }
     },
     true,
   );
@@ -947,6 +981,7 @@ function receive(raw: ToEditor | string): void {
       // Cut/Copy/Select all bar (and its handles) on screen over the drawer.
       // ProseMirror doesn't put it back while unfocused, so the keyboard stays
       // down until the user taps the note again.
+      takeCaret();
       (document.activeElement as HTMLElement | null)?.blur();
       window.getSelection()?.removeAllRanges();
       return;

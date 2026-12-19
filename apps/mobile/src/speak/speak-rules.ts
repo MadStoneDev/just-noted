@@ -58,10 +58,26 @@ export function limitWarning(ms: number): string | null {
 
 // ── The words ───────────────────────────────────────────────────────────────
 // Recognisers send a growing guess for what's being said (interim), then a
-// final version of it, and start again for the next stretch. Some (iOS before
-// 18, on-device) start again after a pause without ever sending the final one:
-// the guess just shrinks to the new stretch. Those earlier words are held, and
-// kept as soon as it's clear a new stretch began.
+// final version of it, and start again for the next stretch. Two things go
+// wrong with that, and both are dealt with here:
+//  - Some (iOS before 18, on-device) start again after a pause without ever
+//    sending the final one: the guess just shrinks to the new stretch. Those
+//    earlier words are held, and kept as soon as it's clear a new stretch began.
+//  - Some send a finished stretch over again: a second final when listening
+//    stops or starts again (often with other punctuation), the same words once
+//    more as a guess, or a "whole" version that still has the last stretch in
+//    front. That takes the first one's place: it isn't more words. Someone who
+//    really repeats themselves is told apart by the guess growing word by word;
+//    a repeat by the recogniser arrives all at once.
+// iOS 26's transcriber says which part of the audio each result is for, so
+// nothing there has to be worked out: hearTimed.
+
+/** A guess for one piece of the audio (seconds since listening started). */
+interface Part {
+  from: number;
+  to: number;
+  text: string;
+}
 
 export interface Words {
   /** Finished stretches. */
@@ -70,10 +86,19 @@ export interface Words {
   held: string;
   /** The current guess. */
   now: string;
-  /** The last final stretch (some recognisers send it twice). */
-  lastFinal: string;
+  /** The last finished stretch, the end of `done` (while `reopened`: taken off it). "": none yet. */
+  last: string;
+  /** `done` without `last`. */
+  before: string;
+  /** How much of `done` is from before the recogniser last started. */
+  base: number;
+  /** The guess is `last` coming again: it takes its place. */
+  reopened: boolean;
+  /** hearTimed only: the guesses that make up `now`, and how far the audio is finished. */
+  parts: Part[];
+  through: number;
 }
-export const NO_WORDS: Words = { done: "", held: "", now: "", lastFinal: "" };
+export const NO_WORDS: Words = { done: "", held: "", now: "", last: "", before: "", base: 0, reopened: false, parts: [], through: 0 };
 
 const CJK = /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef\u0e00-\u0e7f]/;
 function join(a: string, b: string): string {
@@ -84,33 +109,115 @@ function join(a: string, b: string): string {
 const clean = (t: string) => t.replace(/\s+/g, " ").trim();
 /** How many words, roughly: two characters each in scripts without spaces. */
 const count = (t: string) => (!t ? 0 : CJK.test(t) ? Math.ceil(t.length / 2) : t.split(" ").length);
-const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "");
+const key = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{M}\p{N} ]/gu, "");
 const continues = (longer: string, start: string) => key(longer).startsWith(key(start));
+/** The words to compare, without punctuation or capitals (characters, in scripts without spaces). */
+const units = (t: string) => (CJK.test(t) ? [...key(t).replace(/ /g, "")] : key(t).split(" ").filter(Boolean));
+
+/** How many words differ (added, missing or changed). */
+function differing(a: string[], b: string[]): number {
+  let row = b.map((_, i) => i + 1);
+  a.forEach((x, i) => {
+    let diagonal = i;
+    let left = i + 1;
+    row = row.map((up, j) => {
+      const here = Math.min(up + 1, left + 1, diagonal + (x === b[j] ? 0 : 1));
+      diagonal = up;
+      left = here;
+      return here;
+    });
+  });
+  return b.length ? row[b.length - 1] : a.length;
+}
+
+/**
+ * Is `text` the stretch `last` over again: the same words, or those and then
+ * more? `nearly`: a word in four may have been heard differently this time
+ * (not for a new guess: "one hundred and two", "one hundred and three").
+ */
+function repeats(text: string, last: string, isFinal: boolean, nearly: boolean): boolean {
+  const l = units(last);
+  const t = units(text);
+  if (!l.length || !t.length) return false;
+  const same = t.length === l.length && t.every((x, i) => x === l[i]);
+  // Short ones ("Yes.") may well be said twice: only a final with no guess before it is a repeat.
+  if (count(last) < 3) return same && isFinal;
+  if (same || l.every((x, i) => x === t[i])) return true;
+  const slack = nearly ? Math.floor(l.length / 4) : 0;
+  return slack > 0 && differing(l, t.slice(0, l.length)) <= slack;
+}
+
+/** `text` is finished, after `before`. */
+function finished(w: Words, before: string, text: string): Words {
+  return { ...NO_WORDS, done: join(before, text), before, last: text, base: Math.min(w.base, before.length), through: w.through };
+}
 
 export function hearWords(w: Words, transcript: string, isFinal: boolean): Words {
   const text = clean(transcript);
+  if (w.reopened) {
+    if (!text && !isFinal) return w;
+    if (text && repeats(text, w.last, isFinal, true)) return isFinal ? finished(w, w.done, text) : { ...w, now: text };
+    // Something new after all: the repeat stands for the stretch it repeated.
+    const kept = finished(w, w.done, w.now);
+    return text ? hearWords(kept, text, isFinal) : kept;
+  }
+  if (text && w.last && !w.held) {
+    const run = w.done.slice(w.base).trim();
+    // All since it started listening, or just the last stretch.
+    const again = [{ before: w.done.slice(0, w.base).trim(), last: run }, { before: w.before, last: w.last }].find((x) => x.last && repeats(text, x.last, isFinal, isFinal && !w.now));
+    // With a guess already going it's only a repeat if that guess didn't start with those words itself.
+    if (again && (!w.now || (count(again.last) >= 3 && !continues(w.now, firstWords(again.last, 1))))) {
+      const base = Math.min(w.base, again.before.length);
+      if (isFinal) return finished({ ...w, base }, again.before, text);
+      return { ...w, done: again.before, before: again.before, last: again.last, base, now: text, reopened: true };
+    }
+  }
   if (isFinal) {
-    if (!text) return { done: join(join(w.done, w.held), w.now), held: "", now: "", lastFinal: "" };
-    // The same final again, with nothing said in between.
-    if (!w.now && !w.held && text === w.lastFinal) return w;
+    const guess = join(w.held, w.now);
+    if (!text) return guess ? finished(w, w.done, guess) : w;
     const held = w.held && !continues(text, w.held) ? w.held : "";
     // The guess had started again just now, and this is the new stretch's final.
     const shrank = !held && startedAgain(w.now, text) ? w.now : "";
-    return { done: join(join(join(w.done, held), shrank), text), held: "", now: "", lastFinal: text };
+    return finished(w, join(join(w.done, held), shrank), text);
   }
   if (!text) return w;
   if (w.held) {
     // Grew back into the held words: it was only a wobble.
     if (count(text) >= count(w.held) / 2 && continues(text, firstWords(w.held, 3))) return { ...w, held: "", now: text };
     // Shrank again: one more stretch is over.
-    if (startedAgain(w.now, text)) return { ...w, done: join(w.done, w.held), held: w.now, now: text };
+    if (startedAgain(w.now, text)) return { ...finished(w, w.done, w.held), held: w.now, now: text };
     return { ...w, now: text };
   }
   if (startedAgain(w.now, text)) return { ...w, held: w.now, now: text };
   return { ...w, now: text };
 }
 
-const firstWords = (t: string, n: number) => (CJK.test(t) ? t.slice(0, n * 2) : t.split(" ").slice(0, n).join(" "));
+/** Two results this close (seconds) are next to each other, not over the same audio. */
+const TOUCHING = 0.1;
+
+/**
+ * The same, from a recogniser that says which audio each result is for: a
+ * result replaces the guesses for its own audio and nothing else, and audio
+ * that's finished is never added again. Words said twice are there twice.
+ */
+export function hearTimed(w: Words, transcript: string, isFinal: boolean, from: number, to: number): Words {
+  if (to <= w.through + 0.01) return w;
+  const text = clean(transcript);
+  const earlier = w.parts.filter((p) => p.to <= from + TOUCHING && p.from < from);
+  const later = w.parts.filter((p) => p.from >= to - TOUCHING && p.from > from);
+  const all = (parts: Part[]) => parts.reduce((t, p) => join(t, p.text), "");
+  if (!isFinal) {
+    const parts = [...earlier, ...(text ? [{ from, to, text }] : []), ...later];
+    return { ...w, parts, now: all(parts) };
+  }
+  // A guess isn't always followed by a final one: earlier ones are kept as they are.
+  const done = join(join(w.done, all(earlier)), text);
+  return { ...w, done, parts: later, now: all(later), through: to };
+}
+
+function firstWords(t: string, n: number): string {
+  return CJK.test(t) ? t.slice(0, n * 2) : t.split(" ").slice(0, n).join(" ");
+}
 
 /** The guess went from several words to half as many or fewer: a new stretch. */
 function startedAgain(before: string, now: string): boolean {
@@ -125,9 +232,11 @@ export function wordsText(w: Words): string {
   return join(join(w.done, w.held), w.now);
 }
 
-/** The recogniser stopped (pause, a restart): what it had so far is kept. */
+/** The recogniser stopped (pause, a restart): what it had so far is kept, and a late or second final of it isn't added again. */
 export function settleWords(w: Words): Words {
-  return { done: wordsText(w), held: "", now: "", lastFinal: "" };
+  const guess = join(w.held, w.now);
+  const kept = guess ? finished(w, w.done, guess) : w;
+  return { ...kept, base: kept.done.length, parts: [], through: 0 };
 }
 
 /** The words as a new note's Markdown: plain text, never headings, lists or links by accident. */
@@ -160,6 +269,11 @@ function parts(tag: string): { lang: string; region: string } {
 }
 export function sameLanguage(a: string, b: string): boolean {
   return parts(a).lang === parts(b).lang;
+}
+/** The same language as spoken in the same place (en-AU isn't en-US). A tag without a place fits any. */
+export function sameSpoken(a: string, b: string): boolean {
+  const [x, y] = [parts(a), parts(b)];
+  return x.lang === y.lang && (!x.region || !y.region || x.region === y.region);
 }
 /** Which of `tags` best stands in for `want`: itself, else its language (for English: Australian, British, American first). */
 export function closest(want: string, tags: readonly string[]): string | null {

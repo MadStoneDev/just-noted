@@ -11,7 +11,7 @@ import * as haptics from "@/lib/haptics";
 import { useTheme, type Theme } from "@/theme";
 import { micAudio } from "./audio-lease";
 import { phone, platform, releaseAudio } from "./recogniser";
-import { AUDIO_PROMISE, languageName, limitWarning, problemText, sameLanguage, timerLabel, wordsGoTo, type Audience, type Problem } from "./speak-rules";
+import { AUDIO_PROMISE, languageName, limitWarning, problemText, sameSpoken, timerLabel, wordsGoTo, type Audience, type Problem } from "./speak-rules";
 import { SpeakRun, type RunView } from "./speak-run";
 
 const KEEP_AWAKE = "speak-note";
@@ -152,7 +152,7 @@ function SpeakBody({
   const needsSettings = state?.pausedBy === "denied";
   const busy = phase === "starting" || phase === "finishing";
   const warning = limitWarning(state?.elapsedMs ?? 0);
-  const language = state && (!phoneLanguage || !sameLanguage(state.language, phoneLanguage)) ? `Listening in ${languageName(state.language)}` : null;
+  const language = state && (!phoneLanguage || !sameSpoken(state.language, phoneLanguage)) ? `Listening in ${languageName(state.language)}` : null;
   const line =
     (off
       ? "Speaking was switched off: your words are safe"

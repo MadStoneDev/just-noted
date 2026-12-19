@@ -185,6 +185,10 @@ export const NoteEditor = forwardRef<
     webKeyRef.current = webKey;
     const [ready, setReady] = useState(false);
     const [focused, setFocused] = useState(false);
+    /** The large title (in the page too) has the keyboard. It never sends `focus`: that's the text's. */
+    const [inTitle, setInTitle] = useState(false);
+    /** The keyboard is in the note, text or title: the formatting bar shows, with its microphone. */
+    const editing = focused || inTitle;
     const [active, setActive] = useState<ActiveState>(EMPTY_ACTIVE);
     const [urlAsk, setUrlAsk] = useState<{ requestId: string; label: string } | null>(null);
     const [link, setLink] = useState<CaretLink | null>(null);
@@ -212,8 +216,8 @@ export const NoteEditor = forwardRef<
     const keyboard = useReanimatedKeyboardAnimation();
     const barShown = useSharedValue(0);
     useEffect(() => {
-      barShown.value = focused ? 1 : 0;
-    }, [focused, barShown]);
+      barShown.value = editing ? 1 : 0;
+    }, [editing, barShown]);
     const contentStyle = useAnimatedStyle(() => {
       const lift = Math.max(0, -keyboard.height.value);
       const bar = barShown.value ? FORMAT_BAR_HEIGHT + barBottomPadding(insets.bottom, keyboard.progress.value) : 0;
@@ -437,7 +441,7 @@ export const NoteEditor = forwardRef<
     // the note (a checkbox included) brought the keyboard back and scrolled
     // the note to the caret.
     const focusedRef = useRef(false);
-    focusedRef.current = focused;
+    focusedRef.current = editing;
     const urlAskRef = useRef(urlAsk);
     urlAskRef.current = urlAsk;
     useEffect(() => {
@@ -667,12 +671,14 @@ export const NoteEditor = forwardRef<
             if (m.show) capsTimer.current = setTimeout(() => setCapsHint(false), CAPS_HINT_MS);
             return;
           case "titleFocus":
+            setInTitle(true);
             headerEventsRef.current.onTitleFocus?.(m.noteId);
             return;
           case "titleInput":
             headerEventsRef.current.onTitleInput?.(m.noteId, m.title);
             return;
           case "titleDone":
+            setInTitle(false);
             headerEventsRef.current.onTitleDone?.(m.noteId, m.title);
             return;
           case "statusTap":
@@ -703,6 +709,7 @@ export const NoteEditor = forwardRef<
       headerEventsRef.current.onTitleCollapsed?.(false);
       setCrashing(false);
       setFocused(false);
+      setInTitle(false);
       onFocusChange?.(false);
       loadedNote.current = null;
       session.current = null;
@@ -805,7 +812,7 @@ export const NoteEditor = forwardRef<
             }}
           />
         </Animated.View>
-        {focused ? (
+        {editing ? (
           <Animated.View style={[styles.bar, { backgroundColor: theme.colors.panel }, barStyle]}>
             {capsHint ? (
               <Animated.View
@@ -820,6 +827,7 @@ export const NoteEditor = forwardRef<
             ) : null}
             <FormatBar
               active={active}
+              inTitle={inTitle && !focused}
               onCommand={onCommand}
               onSpeak={speakOn && !readOnly ? openSpeak : null}
               onDismissKeyboard={() => {

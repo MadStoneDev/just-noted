@@ -19,9 +19,15 @@ describe("speech stays on the phone", () => {
     expect(src).toContain("androidCanListen(Number(Platform.Version), onDevice())");
     expect(src).not.toContain("androidRecognitionServicePackage");
   });
+  it("iOS 26's engine is the on-phone one: no file, no network, no other recogniser", () => {
+    const dir = path.join(__dirname, "../../modules/jn-speech/ios");
+    const swift = fs.readdirSync(dir).filter((f) => f.endsWith(".swift")).map((f) => fs.readFileSync(path.join(dir, f), "utf8").replace(/\/\/.*$/gm, "")).join("\n");
+    expect(swift).toContain("SpeechTranscriber(locale:");
+    expect(swift).not.toMatch(/SFSpeech|URLSession|URLRequest|AVAudioFile|ExtAudioFile|AVAudioRecorder|FileManager|https?:|print\(|NSLog|Logger/);
+  });
   it("no audio file is ever made, and nothing here talks to a server", () => {
     expect(src).not.toMatch(/recordingOptions|persist/);
-    for (const f of ["recogniser.ts", "speak-session.ts", "speak-rules.ts", "speak-run.ts", "speak-sheet.tsx"]) {
+    for (const f of ["recogniser.ts", "speech-engine.ts", "speak-session.ts", "speak-rules.ts", "speak-run.ts", "speak-sheet.tsx"]) {
       expect(code(f), f).not.toMatch(/fetch\(|publicApi|accountApi|supabase|console\./i);
     }
   });

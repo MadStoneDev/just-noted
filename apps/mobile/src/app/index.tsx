@@ -98,7 +98,7 @@ export default function Main() {
     notes.setActiveNoteId(id);
   }, [notes, shared]);
 
-  // Speak a note (PLAN.md §6): the mic buttons, when the server's switch is on.
+  // Speak a note (PLAN.md §6): the mic beside New note in the rail, when the server's switch is on.
   const speakOn = useSpeakNoteOn();
   // Where the words were said to go when the sheet opened; null: not speaking.
   const [speaking, setSpeaking] = useState<SpokenFrom | null>(null);
@@ -149,7 +149,6 @@ export default function Main() {
             shared.open(shortcode);
           }}
           onNewNote={newNote}
-          onSpeak={onSpeak}
         />
       }
     >
@@ -202,7 +201,6 @@ function PanelContainer(props: {
   onOpen: (n: CombinedNote) => void;
   onOpenShared: (shortcode: string) => void;
   onNewNote: () => void;
-  onSpeak: (() => void) | null;
 }) {
   const drawer = useDrawer();
   // The sticky Trash button (accounts) ends the Notes and Shared panels; the
@@ -225,7 +223,6 @@ function ActivePanel(props: {
   onOpen: (n: CombinedNote) => void;
   onOpenShared: (shortcode: string) => void;
   onNewNote: () => void;
-  onSpeak: (() => void) | null;
 }) {
   const drawer = useDrawer();
   if (props.panel === "notebooks") {
@@ -261,7 +258,6 @@ function ActivePanel(props: {
         props.onNewNote();
         drawer.close();
       }}
-      onSpeak={props.onSpeak}
     />
   );
 }

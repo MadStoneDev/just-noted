@@ -831,6 +831,34 @@ test("header: a remote rename never overwrites the title while it's being typed 
   await expect(page.locator("#title")).toHaveValue("Someone else's");
 });
 
+test("typing always has the app told the text is focused, even after a blur with no focus after it", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "Buy");
+  await page.click(".ProseMirror");
+  const last = async () => (await msgs(page)).filter((m) => m.type === "focus" || m.type === "blur").at(-1)?.type;
+  await expect.poll(last).toBe("focus");
+  // WebKit sends this to the page when the app leaves the screen; the element keeps the focus.
+  await page.evaluate(() => document.querySelector(".ProseMirror")!.dispatchEvent(new FocusEvent("blur")));
+  await expect.poll(last).toBe("blur");
+  await page.keyboard.type(" milk");
+  await expect.poll(last).toBe("focus");
+  expect((await msgs(page)).filter((m) => m.type === "focus")).toHaveLength(2);
+});
+
+test("spoken words asked for from the title go into the text, at its end or last caret", async ({ page }) => {
+  await open(page);
+  await loadNote(page, "Buy today");
+  await send(page, { type: "header", header: { noteId: "n1", title: "Shop", placeholder: "Untitled", editable: true, banner: [], status: null } });
+  await page.click("#title");
+  await expect.poll(async () => (await msgs(page)).at(-1)?.type).toBe("titleFocus");
+  await send(page, { type: "blur" }); // the speak sheet opens
+  await expect.poll(async () => (await msgs(page)).some((m) => m.type === "titleDone")).toBe(true);
+  expect(await insertWords(page, "and tomorrow")).toBe(true);
+  // No caret in the text yet: a paragraph of their own at the end.
+  expect(await lastMarkdown(page)).toBe("Buy today\n\nand tomorrow");
+  await expect(page.locator("#title")).toHaveValue("Shop");
+});
+
 // ── Speak into this note (bridge `insertText`) ─────────────────────────────
 const insertWords = async (page: Page, text: string, noteId = "n1") => {
   const requestId = `i${Math.random()}`;
@@ -847,7 +875,7 @@ test("spoken words go in where the caret was, after the app has blurred the edit
   await page.click(".ProseMirror");
   await page.keyboard.press("Home");
   for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
-  await page.waitForTimeout(100); // the caret move reaches the editor (selectionchange is async)
+  // Straight away: the editor hears of a moved caret late (selectionchange is async), and must still use it.
   await send(page, { type: "blur" }); // the speak sheet opens
   expect(await insertWords(page, "milk and eggs")).toBe(true);
   // Reported as an edit (input first), so it saves.

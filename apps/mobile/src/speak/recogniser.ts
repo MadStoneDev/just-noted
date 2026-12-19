@@ -3,8 +3,10 @@
 //  - Android: only where the system's on-device recogniser exists (Android
 //    13+, createOnDeviceSpeechRecognizer). Anywhere else the library would use
 //    the default one, which may send audio to Google, so we don't start at all.
-//  - iOS: requiresOnDeviceRecognition makes iOS refuse a language it would
-//    need the internet for.
+//  - iOS 26+: Apple's SpeechTranscriber (modules/jn-speech), which only runs on
+//    the phone, where the phone has it and its model (speech-engine.ts).
+//  - iOS otherwise: SFSpeechRecognizer; requiresOnDeviceRecognition makes iOS
+//    refuse a language it would need the internet for.
 //  - The audio is never recorded to a file (recordingOptions is never passed).
 //  - Starting, stopping and everything around them: speak-run.ts.
 // speak-privacy.test.ts holds this file to that.
@@ -16,10 +18,22 @@ import { setAudioModeAsync } from "expo-audio";
 import { AppState, Platform } from "react-native";
 import { androidCanListen, chooseLanguage, type Problem } from "./speak-rules";
 import type { Download, Ready, RunPhone } from "./speak-run";
-import type { Recogniser } from "./speak-session";
+import type { Recogniser, RecogniserEvent } from "./speak-session";
+import { SpeechEngines, type Transcriber } from "./speech-engine";
 
 // Optional: a build from before this feature (or Expo Go) has no module, and says so instead of crashing.
 const native = requireOptionalNativeModule<ExpoSpeechRecognitionModuleType>("ExpoSpeechRecognition");
+
+/** modules/jn-speech, iOS only. */
+interface TranscriberModule {
+  check(language: string): ReturnType<Transcriber["check"]>;
+  install(language: string): Promise<boolean>;
+  start(language: string): void;
+  stop(): void;
+  abort(): void;
+  addListener(name: string, on: (e: Record<string, unknown>) => void): { remove(): void };
+}
+const newer = Platform.OS === "ios" ? requireOptionalNativeModule<TranscriberModule>("JnSpeech") : null;
 
 export const platform: "ios" | "android" = Platform.OS === "ios" ? "ios" : "android";
 
@@ -53,6 +67,7 @@ async function languages(onlyInstalled: boolean): Promise<Ready> {
   const supported = known?.locales ?? (phoneLanguage ? [phoneLanguage, "en-AU", "en-US"] : []);
   const choice = chooseLanguage(phoneLanguage, onlyInstalled && installed?.length ? installed : supported, installed);
   if (choice.kind === "download") return { ok: false, problem: { kind: "download", language: choice.language } };
+  await engines.prepare(choice.languages);
   return { ok: true, languages: choice.languages, phoneLanguage };
 }
 
@@ -102,7 +117,7 @@ const OPTIONS: ExpoSpeechRecognitionOptions = {
   volumeChangeEventOptions: { enabled: true, intervalMillis: 100 },
 };
 
-const recogniser: Recogniser = {
+const standard: Recogniser = {
   start: (language) => {
     if (!native) throw new Error("no speech recognition in this build");
     native.start({ ...OPTIONS, lang: language });
@@ -122,8 +137,40 @@ const recogniser: Recogniser = {
   },
 };
 
+const transcriber: Transcriber | null = newer && {
+  check: (language) => newer.check(language),
+  install: (language) => newer.install(language),
+  start: (language) => newer.start(language),
+  stop: () => newer.stop(),
+  abort: () => newer.abort(),
+  listen: (on) => {
+    const subs = [
+      newer.addListener("start", () => on({ type: "start" })),
+      newer.addListener("result", (e) => on({ type: "result", ...(e as Pick<Extract<RecogniserEvent, { type: "result" }>, "transcript" | "isFinal" | "from" | "to">) })),
+      newer.addListener("volumechange", (e) => on({ type: "volume", value: Number(e.value) })),
+      newer.addListener("error", (e) => on({ type: "error", code: String(e.error), message: String(e.message ?? "") })),
+      newer.addListener("end", () => on({ type: "end" })),
+    ];
+    return () => subs.forEach((s) => s.remove());
+  },
+};
+
+const engines = new SpeechEngines(standard, transcriber);
+
+/** For Settings › About › Testing: the engine and language Speak a note uses here. Asks for no permission and downloads nothing. */
+export async function engineInfo(): Promise<string> {
+  if (!usable()) return "None: this phone has no on-device speech recognition";
+  const language = chooseLanguage(readPhoneLanguage(), (await native!.getSupportedLocales({}).catch(() => null))?.locales ?? [], null);
+  const tag = language.kind === "use" ? language.languages[0] : language.language;
+  if (platform === "android") return `Android's on-device recogniser, ${tag}`;
+  const has = transcriber ? await transcriber.check(tag).catch(() => null) : null;
+  const name = has?.state === "ready" ? "SpeechTranscriber" : "SFSpeechRecognizer (on-device)";
+  const why = has?.state === "download" ? "; SpeechTranscriber's model isn't on this phone yet" : has?.state === "ready" ? "" : "; this phone has no SpeechTranscriber for it";
+  return `${name}, ${tag}, iOS ${Platform.Version}${why}`;
+}
+
 export const phone: RunPhone = {
-  recogniser,
+  recogniser: engines,
   platform,
   permit,
   permitted,

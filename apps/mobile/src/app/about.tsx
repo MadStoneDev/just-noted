@@ -2,12 +2,14 @@
 // (after seven taps on the version) the Testing menu with the commit and server.
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ABOUT_LINKS, aboutLinkUrl, commitLine, DEV_MENU_TAPS, versionLine, type AboutLink } from "@/lib/app-info";
 import { crashEditorForTest } from "@/editor/recovery";
 import { env } from "@/lib/env";
 import { crashForTest, sendTestError, sentryEnabled } from "@/lib/sentry";
+import { engineInfo } from "@/speak/recogniser";
+import { useSpeakNoteOn } from "@/speak/speak-switch";
 import { showAlert } from "@/components/dialog";
 import * as haptics from "@/lib/haptics";
 import { Row, Section } from "@/components/settings-rows";
@@ -17,6 +19,7 @@ import {
   IconInfoCircle,
   IconLicense,
   IconLifebuoy,
+  IconMicrophone,
   IconServer,
   IconShieldLock,
   IconVibration,
@@ -38,6 +41,12 @@ export default function About() {
   const [hapticInfo, setHapticInfo] = useState("");
   const [sentryInfo, setSentryInfo] = useState("");
   const devMenu = __DEV__ || taps >= DEV_MENU_TAPS;
+  const speakOn = useSpeakNoteOn();
+  const [speech, setSpeech] = useState("");
+  const showSpeech = devMenu && speakOn;
+  useEffect(() => {
+    if (showSpeech) void engineInfo().then(setSpeech, () => setSpeech("Couldn't tell"));
+  }, [showSpeech]);
 
   return (
     <ScrollView style={s.screen} contentContainerStyle={{ paddingBottom: 48 }}>
@@ -74,6 +83,7 @@ export default function About() {
         <Section title="Testing">
           <Row icon={IconInfoCircle} label={commitLine(extra?.commit)} />
           <Row icon={IconServer} label="Server" detail={env.apiUrl} />
+          {speakOn ? <Row icon={IconMicrophone} label="Speak a note: speech engine" detail={speech || "Checking…"} testID="testing-speech-engine" /> : null}
           <Row
             icon={IconVibration}
             label="Haptics: tap, tick, warning"

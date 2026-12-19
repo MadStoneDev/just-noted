@@ -3,6 +3,9 @@
 // (packages/editor-web/format-commands.ts) and reports input first, so a tap
 // in the first second after opening still saves. Lit buttons follow the
 // editor's `selection` messages.
+//
+// It's there whenever the note is being edited, the title included (the
+// buttons rest then: a title has no formatting), so the microphone always is.
 import type { ActiveState } from "@justnoted/editor-web/active-state";
 import type { FormatCommand } from "@justnoted/editor-web/bridge";
 import {
@@ -68,11 +71,14 @@ export const FORMAT_BAR_HEIGHT = 46;
 
 export function FormatBar({
   active,
+  inTitle,
   onCommand,
   onDismissKeyboard,
   onSpeak,
 }: {
   active: ActiveState | null;
+  /** The title is being typed: nothing to format, the microphone stays. */
+  inTitle: boolean;
   onCommand: (c: FormatCommand) => void;
   onDismissKeyboard: () => void;
   /** "Speak into this note" (null: switched off). */
@@ -85,8 +91,8 @@ export function FormatBar({
     <View style={s.bar} accessibilityRole="toolbar">
       <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={s.row}>
         {BUTTONS.map((b) => {
-          const on = !!(active && b.active?.(active));
-          const enabled = !b.enabled || (!!active && b.enabled(active));
+          const on = !inTitle && !!(active && b.active?.(active));
+          const enabled = !inTitle && (!b.enabled || (!!active && b.enabled(active)));
           const I = b.icon;
           return (
             <Pressable

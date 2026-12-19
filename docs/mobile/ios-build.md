@@ -25,7 +25,7 @@ Store Connect API key.
 
 Platform-specific code has an iOS path everywhere: haptics (Taptic Engine;
 the Android vibrator module `modules/jn-haptics` is Android-only and never
-loaded on iOS), background time to finish a sync (`modules/background-time`,
+loaded on iOS), speech to text (`modules/jn-speech`, needs the iOS 26 SDK to build), background time to finish a sync (`modules/background-time`,
 iOS only), keyboard avoidance, the date picker and Manage subscription.
 
 `npm run mobile:ios -- --dry-run` checks the version and prints what it would run.

@@ -4,7 +4,7 @@
 //
 //  - A recogniser stops by itself now and then (silence, a hiccup). While the
 //    person is still speaking their note it's started again; the words so far
-//    are kept.
+//    are kept, once: what it sends again doesn't count twice (speak-rules.ts).
 //  - Pause stops the recogniser (the microphone is off); Resume starts it.
 //  - Stop waits for the last words to be settled, but never for long.
 //  - Anything that ends it early (a phone call, the app going to the
@@ -15,6 +15,7 @@
 
 import {
   errorMeaning,
+  hearTimed,
   hearWords,
   LEVEL_BARS,
   levelOf,
@@ -29,7 +30,8 @@ import {
 
 export type RecogniserEvent =
   | { type: "start" }
-  | { type: "result"; transcript: string; isFinal: boolean }
+  /** from, to: the audio it's for, in seconds since the start, where the recogniser says. */
+  | { type: "result"; transcript: string; isFinal: boolean; from?: number; to?: number }
   | { type: "volume"; value: number }
   | { type: "error"; code: string; message: string }
   | { type: "end" };
@@ -256,10 +258,14 @@ export class SpeakSession {
         return;
       case "result":
         // (Also after Pause or Stop: the last stretch settling.)
-        if (this.native === "idle") return;
+        // Before it has said it started, it's the previous run's, kept already.
+        if (this.native === "idle" || this.native === "starting") return;
         this.heardSinceStart = true;
         this.quickEnds = 0;
-        this.words = hearWords(this.words, e.transcript, e.isFinal);
+        this.words =
+          e.from !== undefined && e.to !== undefined
+            ? hearTimed(this.words, e.transcript, e.isFinal, e.from, e.to)
+            : hearWords(this.words, e.transcript, e.isFinal);
         this.set({
           text: wordsText(this.words),
           // A recogniser that never reports the volume still shows it's hearing something.
