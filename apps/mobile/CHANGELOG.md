@@ -11,6 +11,9 @@ adds a heading here; each APK build adds its line.
 - Speak a note: the microphone in the toolbar is there whenever you're editing a note, the title included, and your words go in where the cursor is.
 - Speak a note: a sentence is no longer written twice after a pause or when you stop.
 - Speak a note on iPhone: uses Apple's newer, more accurate speech recognition on iOS 26 and later, still entirely on the phone. It tells you if it has to listen in a different kind of English from your phone's.
+- iOS build 28 (production, EAS) from d9db055, 2026-12-19.
+- Uploaded iOS build 28 to TestFlight, 2026-12-19.
+- Android build 29 (prod) from d9db055, 2026-12-19: APK and App Bundle.
 
 ## 0.5.16 (2026-12-18)
 
