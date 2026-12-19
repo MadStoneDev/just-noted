@@ -5,6 +5,13 @@ milestones, patch versions are fix builds; every build has its own build
 number (docs/mobile/PLAN.md, "Versions"). `npm run mobile:version patch|minor`
 adds a heading here; each APK build adds its line.
 
+## 0.5.17 (2026-12-19)
+
+- Speak a note: the microphone for a new note is now beside New note in the side rail, and no longer floats over your notes.
+- Speak a note: the microphone in the toolbar is there whenever you're editing a note, the title included, and your words go in where the cursor is.
+- Speak a note: a sentence is no longer written twice after a pause or when you stop.
+- Speak a note on iPhone: uses Apple's newer, more accurate speech recognition on iOS 26 and later, still entirely on the phone. It tells you if it has to listen in a different kind of English from your phone's.
+
 ## 0.5.16 (2026-12-18)
 
 - Speak a note says exactly what stays and what goes: audio stays on this phone, and the sheet tells you where the words are saved. In a shared note it tells you the words will be shared before it listens, and waits for you to start.
